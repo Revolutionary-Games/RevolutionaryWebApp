@@ -278,12 +278,23 @@ public class ProcessUploadedImageJob
             await OnError(mediaFile);
         }
 
-        // This is not cancelled as the data is already handled
-        // ReSharper disable once MethodSupportsCancellation
-        await database.SaveChangesAsync();
+        // Folder listeners refetch the file from another connection, so publish only after commit.
+        var sender = database.AutoSendNotifications;
+        var notifications = database.RunPreSaveChecks();
+        database.AutoSendNotifications = null;
+        try
+        {
+            await database.SaveChangesAsync(CancellationToken.None);
+            if (transaction != null)
+                await transaction.CommitAsync(CancellationToken.None);
+        }
+        finally
+        {
+            database.AutoSendNotifications = sender;
+        }
 
-        if (transaction != null)
-            await transaction.CommitAsync(CancellationToken.None);
+        if (sender != null && notifications != null)
+            await sender.SendNotifications(notifications);
     }
 
     internal static Image? CreateStaticPreviewSource(Image image)

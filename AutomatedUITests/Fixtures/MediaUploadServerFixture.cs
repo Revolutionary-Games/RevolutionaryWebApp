@@ -3,6 +3,7 @@ namespace AutomatedUITests.Fixtures;
 using System;
 using System.Collections.Concurrent;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using Hangfire;
 using Hangfire.Common;
@@ -20,6 +21,7 @@ public sealed class MediaUploadServerFixture : WebHostServerFixture<Startup>
     private const string UploadUrlPrefix = "/test-media-upload/";
 
     private readonly ConcurrentDictionary<string, byte[]> uploadedObjects = new();
+    private readonly ConcurrentDictionary<string, byte[]> processedObjects = new();
     private readonly TaskCompletionSource<Job> processingJob = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public Task<Job> WaitForProcessingJob()
@@ -32,15 +34,11 @@ public sealed class MediaUploadServerFixture : WebHostServerFixture<Startup>
         return uploadedObjects[path];
     }
 
-    public Task InterceptStorageRequests(IPage page, byte[] thumbnail)
+    public Task InterceptStorageRequests(IPage page)
     {
         return Task.WhenAll(
             page.RouteAsync("**" + UploadUrlPrefix + "**", StoreBrowserUpload),
-            page.RouteAsync("**/thumb.webp", route => route.FulfillAsync(new()
-            {
-                ContentType = "image/png",
-                BodyBytes = thumbnail,
-            })));
+            page.RouteAsync("**/thumb.webp", ServeThumbnail));
     }
 
     protected override void ConfigureTestServices(IServiceCollection services)
@@ -68,6 +66,15 @@ public sealed class MediaUploadServerFixture : WebHostServerFixture<Startup>
             return Task.CompletedTask;
         });
 
+        var mediaStorage = Substitute.For<IMediaStorage>();
+        mediaStorage.UploadFile(Arg.Any<string>(), Arg.Any<Stream>(), Arg.Any<string>(), false,
+            Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            using var content = new MemoryStream();
+            await call.Arg<Stream>().CopyToAsync(content, call.Arg<CancellationToken>());
+            processedObjects[call.ArgAt<string>(0)] = content.ToArray();
+        });
+
         var jobs = Substitute.For<IBackgroundJobClient>();
         jobs.Create(Arg.Any<Job>(), Arg.Any<IState>()).Returns(call =>
         {
@@ -81,7 +88,7 @@ public sealed class MediaUploadServerFixture : WebHostServerFixture<Startup>
         services.RemoveAll<IUploadFileStorage>();
         services.AddSingleton(storage);
         services.RemoveAll<IMediaStorage>();
-        services.AddSingleton(Substitute.For<IMediaStorage>());
+        services.AddSingleton(mediaStorage);
         services.RemoveAll<IBackgroundJobClient>();
         services.AddSingleton(jobs);
     }
@@ -96,5 +103,14 @@ public sealed class MediaUploadServerFixture : WebHostServerFixture<Startup>
         var path = new Uri(request.Url).AbsolutePath[UploadUrlPrefix.Length..];
         uploadedObjects[path] = content;
         return route.FulfillAsync(new() { Status = 200 });
+    }
+
+    private Task ServeThumbnail(IRoute route)
+    {
+        var path = new Uri(route.Request.Url).AbsolutePath.TrimStart('/');
+        if (!processedObjects.TryGetValue(path, out var thumbnail))
+            return route.FulfillAsync(new() { Status = 404 });
+
+        return route.FulfillAsync(new() { ContentType = "image/webp", BodyBytes = thumbnail });
     }
 }

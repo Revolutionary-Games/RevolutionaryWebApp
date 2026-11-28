@@ -3,8 +3,8 @@ namespace AutomatedUITests.Tests;
 using System;
 using System.IO;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
-using DevCenterCommunication.Models;
 using Fixtures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -65,7 +65,7 @@ public class MediaUploadTests : IClassFixture<MediaUploadServerFixture>, IClassF
         var page = await driver.NewPage(new Uri(root, "login"));
         try
         {
-            await server.InterceptStorageRequests(page, png);
+            await server.InterceptStorageRequests(page);
             await driver.WaitUntilBlazorIsLoaded(page);
             await page.Locator(".login-form input[type=email]").FillAsync(user.Email);
             await page.Locator(".login-form input[type=password]").FillAsync(password);
@@ -120,12 +120,9 @@ public class MediaUploadTests : IClassFixture<MediaUploadServerFixture>, IClassF
             Assert.Equal(processingPath, Assert.IsType<string>(job.Args[1]));
             Assert.Equal(png, server.ReadUploadedObject(processingPath));
 
-            // Simulate successful processing and let the real model notifications refresh the open page.
-            file.OriginalWidth = image.Width;
-            file.OriginalHeight = image.Height;
-            file.Processed = true;
-            file.BumpUpdatedAt();
-            await notificationsDb.SaveChangesAsync();
+            // Run the queued job once the pending state is visible, then wait for its live update.
+            var processor = ActivatorUtilities.CreateInstance<ProcessUploadedImageJob>(scope.ServiceProvider);
+            await processor.Execute(file.Id, processingPath, CancellationToken.None);
 
             await Assertions.Expect(thumbnail).ToBeVisibleAsync();
             await Assertions.Expect(thumbnail).ToHaveJSPropertyAsync("naturalWidth", image.Width);
