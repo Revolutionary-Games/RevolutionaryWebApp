@@ -530,6 +530,11 @@ public class NotificationsHub : Hub<INotifications>
             // should not be a security problem
             case NotificationGroups.PageEditNotice:
                 return RequireAccessLevel(GroupType.User, user);
+            case NotificationGroups.PrivateWikiEditNotice:
+                return RequireAccessLevel(GroupType.Developer, user) &&
+                    (RequireAccessLevel(GroupType.Admin, user) || RequireGroup(GroupType.WikiEditor, user));
+            case NotificationGroups.WikiCategoriesUpdated:
+                return RequireAccessLevel(GroupType.Admin, user) || RequireGroup(GroupType.WikiEditor, user);
             case NotificationGroups.LFSListUpdated:
             case NotificationGroups.CIProjectListUpdated:
             case NotificationGroups.CrashReportListUpdatedPublic:
@@ -947,6 +952,13 @@ public class NotificationsHub : Hub<INotifications>
                 return true;
 
             return RequireGroup(GroupType.WikiEditor, user);
+        }
+
+        if (groupName == NotificationGroups.PrivateWikiPageListUpdated ||
+            groupName.StartsWith(NotificationGroups.PrivateWikiPageUpdatedPrefix))
+        {
+            return RequireAccessLevel(GroupType.Developer, user) &&
+                (RequireAccessLevel(GroupType.Admin, user) || RequireGroup(GroupType.WikiEditor, user));
         }
 
         if (groupName.StartsWith(NotificationGroups.FeedUpdatedPrefix) ||

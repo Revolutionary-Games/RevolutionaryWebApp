@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
+using NpgsqlTypes;
 using RevolutionaryWebApp.Server.Models;
 
 #nullable disable
@@ -3740,6 +3741,10 @@ namespace RevolutionaryWebApp.Server.Migrations
                         .HasColumnType("character varying(2129920)")
                         .HasColumnName("reverse_diff");
 
+                    b.Property<int?>("WikiVisibility")
+                        .HasColumnType("integer")
+                        .HasColumnName("wiki_visibility");
+
                     b.HasKey("PageId", "Version")
                         .HasName("pk_page_versions");
 
@@ -3865,6 +3870,19 @@ namespace RevolutionaryWebApp.Server.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("published_at");
 
+                    b.Property<string>("ThriveopediaInternalName")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("thriveopedia_internal_name");
+
+                    b.Property<int>("ThriveopediaNotice")
+                        .HasColumnType("integer")
+                        .HasColumnName("thriveopedia_notice");
+
+                    b.Property<int>("ThriveopediaStages")
+                        .HasColumnType("integer")
+                        .HasColumnName("thriveopedia_stages");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(120)
@@ -3883,6 +3901,25 @@ namespace RevolutionaryWebApp.Server.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("visibility");
 
+                    b.Property<long?>("WikiCategoryId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("wiki_category_id");
+
+                    b.Property<string>("WikiSearchText")
+                        .HasColumnType("text")
+                        .HasColumnName("wiki_search_text");
+
+                    b.Property<NpgsqlTsVector>("WikiSearchVector")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("tsvector")
+                        .HasColumnName("wiki_search_vector")
+                        .HasAnnotation("Npgsql:TsVectorConfig", "simple")
+                        .HasAnnotation("Npgsql:TsVectorProperties", new[] { "Title", "WikiSearchText" });
+
+                    b.Property<bool>("WikiWebOnly")
+                        .HasColumnType("boolean")
+                        .HasColumnName("wiki_web_only");
+
                     b.HasKey("Id")
                         .HasName("pk_versioned_pages");
 
@@ -3892,18 +3929,102 @@ namespace RevolutionaryWebApp.Server.Migrations
                     b.HasIndex("LastEditorId")
                         .HasDatabaseName("ix_versioned_pages_last_editor_id");
 
-                    b.HasIndex("Permalink")
-                        .IsUnique()
-                        .HasDatabaseName("ix_versioned_pages_permalink");
+                    b.HasIndex("WikiCategoryId")
+                        .HasDatabaseName("ix_versioned_pages_wiki_category_id");
 
-                    b.HasIndex("Title")
-                        .IsUnique()
-                        .HasDatabaseName("ix_versioned_pages_title");
+                    b.HasIndex("WikiSearchVector")
+                        .HasDatabaseName("ix_versioned_pages_wiki_search_vector")
+                        .HasFilter("type = 3 AND NOT deleted");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("WikiSearchVector"), "GIN");
 
                     b.HasIndex("PublishedAt", "Visibility")
                         .HasDatabaseName("ix_versioned_pages_published_at_visibility");
 
+                    b.HasIndex(new[] { "Permalink" }, "IX_VersionedPages_Permalink")
+                        .IsUnique()
+                        .HasDatabaseName("ix_versioned_pages_permalink")
+                        .HasFilter("type <> 3 AND permalink IS NOT NULL");
+
+                    b.HasIndex(new[] { "Title" }, "IX_VersionedPages_Title")
+                        .IsUnique()
+                        .HasDatabaseName("ix_versioned_pages_title")
+                        .HasFilter("type <> 3");
+
+                    b.HasIndex(new[] { "Permalink" }, "IX_VersionedPages_WikiPermalink")
+                        .IsUnique()
+                        .HasDatabaseName("ix_versioned_pages_permalink1")
+                        .HasFilter("type = 3 AND permalink IS NOT NULL");
+
+                    b.HasIndex(new[] { "Title" }, "IX_VersionedPages_WikiTitle")
+                        .IsUnique()
+                        .HasDatabaseName("ix_versioned_pages_title1")
+                        .HasFilter("type = 3");
+
                     b.ToTable("versioned_pages", (string)null);
+                });
+
+            modelBuilder.Entity("RevolutionaryWebApp.Server.Models.Pages.WikiCategory", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Introduction")
+                        .HasMaxLength(16000)
+                        .HasColumnType("character varying(16000)")
+                        .HasColumnName("introduction");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("name");
+
+                    b.Property<long?>("ParentId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("parent_id");
+
+                    b.Property<string>("Permalink")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("permalink");
+
+                    b.Property<int?>("ThriveopediaSection")
+                        .HasColumnType("integer")
+                        .HasColumnName("thriveopedia_section");
+
+                    b.Property<int>("ThriveopediaStages")
+                        .HasColumnType("integer")
+                        .HasColumnName("thriveopedia_stages");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_wiki_categories");
+
+                    b.HasIndex("ParentId")
+                        .HasDatabaseName("ix_wiki_categories_parent_id");
+
+                    b.HasIndex("Permalink")
+                        .IsUnique()
+                        .HasDatabaseName("ix_wiki_categories_permalink");
+
+                    b.HasIndex("ThriveopediaSection")
+                        .IsUnique()
+                        .HasDatabaseName("ix_wiki_categories_thriveopedia_section");
+
+                    b.ToTable("wiki_categories", (string)null);
                 });
 
             modelBuilder.Entity("RevolutionaryWebApp.Server.Models.PatreonSettings", b =>
@@ -7756,9 +7877,28 @@ namespace RevolutionaryWebApp.Server.Migrations
                         .OnDelete(DeleteBehavior.SetNull)
                         .HasConstraintName("fk_versioned_pages_users_last_editor_id");
 
+                    b.HasOne("RevolutionaryWebApp.Server.Models.Pages.WikiCategory", "WikiCategory")
+                        .WithMany()
+                        .HasForeignKey("WikiCategoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_versioned_pages_wiki_categories_wiki_category_id");
+
                     b.Navigation("Creator");
 
                     b.Navigation("LastEditor");
+
+                    b.Navigation("WikiCategory");
+                });
+
+            modelBuilder.Entity("RevolutionaryWebApp.Server.Models.Pages.WikiCategory", b =>
+                {
+                    b.HasOne("RevolutionaryWebApp.Server.Models.Pages.WikiCategory", "Parent")
+                        .WithMany()
+                        .HasForeignKey("ParentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_wiki_categories_wiki_categories_parent_id");
+
+                    b.Navigation("Parent");
                 });
 
             modelBuilder.Entity("RevolutionaryWebApp.Server.Models.PendingUserModeration", b =>

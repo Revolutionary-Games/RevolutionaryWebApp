@@ -36,6 +36,22 @@ public static class ConfigurationHelpers
         return new Uri(live);
     }
 
+    public static Uri? GetWikiCDNBaseUrl(this IConfiguration configuration)
+    {
+        var value = configuration["CDN:WikiUrl"];
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
+
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) ||
+            uri.Scheme is not ("https" or "http") || !uri.AbsolutePath.EndsWith('/') ||
+            uri.Query.Length != 0 || uri.Fragment.Length != 0 || uri.UserInfo.Length != 0)
+        {
+            throw new InvalidOperationException("CDN:WikiUrl must be an HTTP(S) base URL ending in a slash");
+        }
+
+        return uri;
+    }
+
     public static string GetCDNPrefixWWW(this IConfiguration configuration)
     {
         var value = configuration["CDN:ContentBase"];

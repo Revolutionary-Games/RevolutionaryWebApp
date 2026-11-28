@@ -1,0 +1,49 @@
+@using System.Globalization
+@using RevolutionaryWebApp.Shared.Models.Pages
+@model RevolutionaryWebApp.Server.Controllers.Pages.WikiViewModel
+@{
+    Layout = "_WikiLayout";
+    var historyUrl = Model.PublicBase + "history/" + Uri.EscapeDataString(Model.Slug!);
+    var articleUrl = Model.PublicBase + WikiRoutes.Article(Model.Slug!);
+}
+<header class="wiki-article-header">
+    <h1>@Model.Title</h1>
+    <a href="@articleUrl">Read current page</a>
+</header>
+@if (Model.Revisions.Count == 0)
+{
+    <p>There are no earlier public revisions.</p>
+}
+else
+{
+    <ol class="wiki-revisions">
+        @foreach (var revision in Model.Revisions)
+        {
+            <li>
+                @if (revision.Version == Model.CurrentRevision)
+                {
+                    <strong><a href="@articleUrl">Current revision</a></strong>
+                }
+                else
+                {
+                    <strong><a href="@(historyUrl + "/" + revision.Version)">Revision @revision.Version</a></strong>
+                }
+                <time datetime="@revision.At.ToString("O", CultureInfo.InvariantCulture)">
+                    @revision.At.ToString("d MMM yyyy, HH:mm 'UTC'", CultureInfo.InvariantCulture)
+                </time>
+                @if (revision.Author != null)
+                {
+                    <span>@revision.Author</span>
+                }
+                @if (revision.Comment != null)
+                {
+                    <p>@revision.Comment</p>
+                }
+            </li>
+        }
+    </ol>
+    @if (Model.NextRevisionCursor is { } cursor)
+    {
+        <a href="@(historyUrl + "?before=" + cursor)">Older revisions</a>
+    }
+}

@@ -206,6 +206,10 @@ public class PageListUpdated : ListUpdated<VersionedPageInfo>
 {
 }
 
+public class WikiCategoryListUpdated : ListUpdated<WikiCategoryDTO>
+{
+}
+
 public class SiteLayoutListUpdated : ListUpdated<SiteLayoutPartDTO>
 {
 }

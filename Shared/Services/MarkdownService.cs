@@ -17,6 +17,7 @@ public class MarkdownService
 
     private readonly MarkdownPipeline advancedPipeline;
     private readonly MarkdownPipeline basicPipeline;
+    private readonly MarkdownPipeline wikiPipeline;
 
     public MarkdownService(HtmlSanitizerService sanitizer, IMarkdownBbCodeService markdownBbCodeService)
     {
@@ -29,19 +30,18 @@ public class MarkdownService
         advancedPipeline = new MarkdownPipelineBuilder().UseEmojiAndSmiley().UseSmartyPants().UseAdvancedExtensions()
             .Build();
 
-        basicPipeline = new MarkdownPipelineBuilder()
-            .UseEmphasisExtras()
-            .UseAutoLinks()
-            .UseFootnotes()
-            .UseMediaLinks()
-            .UseCitations()
-            .UsePipeTables()
-            .UseGridTables()
-            .UseListExtras()
-            .UseEmojiAndSmiley()
-            .UseSmartyPants()
-            .UseMathematics()
-            .Build();
+        basicPipeline = CreateBasicPipeline().Build();
+
+        var wikiBuilder = CreateBasicPipeline().UseCustomContainers();
+        wikiBuilder.InlineParsers.Insert(0, new WikiIconParser());
+        wikiPipeline = wikiBuilder.Build();
+    }
+
+    public string MarkdownToHtmlForWiki(string markdown, WikiMarkdownOptions options)
+    {
+        var html = Render(markdown, wikiPipeline, options);
+        var safeHtml = sanitizer.SanitizeHtml(html, wiki: true);
+        return markdownBbCodeService.PostProcessContent(WikiMarkup.Decorate(safeHtml, options));
     }
 
     public string MarkdownToHtmlWithAllFeatures(string markdown, bool sanitizeHtml = true)
@@ -64,10 +64,35 @@ public class MarkdownService
         return markdownBbCodeService.PostProcessContent(sanitizer.SanitizeHtml(html));
     }
 
-    private string Render(string markdown, MarkdownPipeline pipeline)
+    private static MarkdownPipelineBuilder CreateBasicPipeline()
+    {
+        return new MarkdownPipelineBuilder()
+            .UseEmphasisExtras()
+            .UseAutoLinks()
+            .UseFootnotes()
+            .UseMediaLinks()
+            .UseCitations()
+            .UsePipeTables()
+            .UseGridTables()
+            .UseListExtras()
+            .UseEmojiAndSmiley()
+            .UseSmartyPants()
+            .UseMathematics();
+    }
+
+    private string Render(string markdown, MarkdownPipeline pipeline, WikiMarkdownOptions? wiki = null)
     {
         var document = Markdown.Parse(markdownBbCodeService.PreParseContent(markdown), pipeline);
         markdownBbCodeService.ProcessParsedContent(document);
+
+        if (wiki != null)
+        {
+            foreach (var link in document.Descendants<LinkInline>())
+            {
+                if (!link.IsImage && link.Url != null)
+                    link.Url = WikiMarkup.ResolveLink(link.Url, wiki);
+            }
+        }
 
         foreach (var literal in document.Descendants<LiteralInline>().ToList())
         {

@@ -66,6 +66,14 @@
                 </NavLink>
             </li>
         </AccessLimited>
+        <AccessLimited RequiredGroup="GroupType.WikiEditor" OrHasOverride="GroupType.Admin"
+                       AutoRedirectIfNotLoggedIn="false">
+            <li class="nav-item px-3">
+                <NavLink class="nav-link" href="edit/wiki">
+                    <i class="fa-solid fa-book nav-icon"></i> Wiki Editor
+                </NavLink>
+            </li>
+        </AccessLimited>
         <AccessLimited RequiredAccess="GroupType.Developer" OrHasOverride="GroupType.PostEditor"
                        AutoRedirectIfNotLoggedIn="@false">
             <li class="nav-item px-3">

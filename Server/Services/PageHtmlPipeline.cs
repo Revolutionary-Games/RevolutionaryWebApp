@@ -39,11 +39,13 @@ internal class PageHtmlPipeline(params IPageHtmlFilter[] filters)
     }
 }
 
-internal class PageHtmlContext(bool renderOpenGraphMeta, ApplicationDbContext? imageDatabase, bool renderHeadingAnchors)
+internal class PageHtmlContext(bool renderOpenGraphMeta, ApplicationDbContext? imageDatabase, bool renderHeadingAnchors,
+    bool isWiki = false)
 {
     public bool RenderOpenGraphMeta { get; } = renderOpenGraphMeta;
     public ApplicationDbContext? ImageDatabase { get; } = imageDatabase;
     public bool RenderHeadingAnchors { get; } = renderHeadingAnchors;
+    public bool IsWiki { get; } = isWiki;
     public string? OpenGraphDescription { get; set; } = renderOpenGraphMeta ? "(blank page)" : null;
     public string? PreviewImage { get; set; }
 }

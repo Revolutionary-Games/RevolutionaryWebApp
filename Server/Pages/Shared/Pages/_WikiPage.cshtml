@@ -1,0 +1,50 @@
+@using System.Globalization
+@using RevolutionaryWebApp.Shared.Models.Pages
+@model RevolutionaryWebApp.Server.Controllers.Pages.WikiViewModel
+@{
+    Layout = "_WikiLayout";
+}
+
+<header class="wiki-article-header">
+    <h1>@Model.Title</h1>
+    @if (!Model.Private && !Model.Preview && Model.Slug != null)
+    {
+        <nav aria-label="Page views">
+            @if (Model.DisplayedRevision.HasValue)
+            {
+                <a href="@(Model.PublicBase + WikiRoutes.Article(Model.Slug))">Current page</a>
+            }
+            <a href="@(Model.PublicBase + "history/" + Uri.EscapeDataString(Model.Slug))">View history</a>
+        </nav>
+    }
+</header>
+@if (Model.Preview)
+{
+    <p class="wiki-notice">Preview of the saved page.</p>
+}
+else if (Model.Private)
+{
+    <p class="wiki-notice">Developer-only page</p>
+}
+else if (Model.DisplayedRevision is { } revision)
+{
+    <p class="wiki-notice">Revision @revision</p>
+}
+
+@if (Model.Article is { } article)
+{
+    <article class="markdown wiki-content" id="main-outlet">
+        @Html.Raw(article.RenderedHtml)
+    </article>
+    <footer class="wiki-article-footer">
+        Last edited
+        <time datetime="@article.UpdatedAt.ToString("O", CultureInfo.InvariantCulture)">
+            @article.UpdatedAt.ToString("d MMMM yyyy", CultureInfo.InvariantCulture)
+        </time>
+    </footer>
+    @* Article-associated components such as comments can render here. *@
+}
+else
+{
+    <p>There is no wiki page at this address.</p>
+}

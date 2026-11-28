@@ -455,6 +455,13 @@ public class Startup
         app.Use(async (context, next) =>
         {
             context.Response.Headers["X-Frame-Options"] = "DENY";
+            if (context.Request.Path.StartsWithSegments("/private/wiki") ||
+                context.Request.Path.StartsWithSegments("/edit/wiki/preview"))
+            {
+                context.Response.Headers.CacheControl = "private, no-store";
+                context.Response.Headers["Referrer-Policy"] = "no-referrer";
+            }
+
             await next();
         });
 
@@ -489,7 +496,8 @@ public class Startup
 
         // Auth for generated pages (non-API page gets)
         app.UseWhen(context => !context.Request.Path.StartsWithSegments("/api") &&
-                !context.Request.Path.StartsWithSegments("/hangfire"),
+                !context.Request.Path.StartsWithSegments("/hangfire") &&
+                !context.Request.Path.StartsWithSegments("/wiki"),
             appBuilder => { appBuilder.UseMiddleware<CookieOnlyBasicAuthenticationMiddleware>(); });
 
         // Enable our configured rate limiting options

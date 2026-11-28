@@ -47,6 +47,9 @@
     [Parameter]
     public bool SanitizeHtml { get; set; } = true;
 
+    [Parameter]
+    public bool Wiki { get; set; }
+
     /// <summary>
     ///   If set, then there's this much delay between the text updating and it being re-rendered on subsequent updates
     /// </summary>
@@ -118,7 +121,11 @@
         if (!mathEnabled && currentlyRenderedRawText.Contains('$'))
             mathEnabled = true;
 
-        if (AllMarkdownFeatures)
+        if (Wiki)
+        {
+            renderedMarkdown = Markdown.MarkdownToHtmlForWiki(currentlyRenderedRawText, new WikiMarkdownOptions());
+        }
+        else if (AllMarkdownFeatures)
         {
             renderedMarkdown = Markdown.MarkdownToHtmlWithAllFeatures(currentlyRenderedRawText, SanitizeHtml);
         }

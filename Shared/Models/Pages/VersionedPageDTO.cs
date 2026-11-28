@@ -38,6 +38,17 @@ public class VersionedPageDTO : ClientSideTimedModel
 
     public bool Deleted { get; set; }
 
+    public long? WikiCategoryId { get; set; }
+
+    public bool WikiWebOnly { get; set; }
+
+    [MaxLength(80)]
+    public string? ThriveopediaInternalName { get; set; }
+
+    public ThriveopediaStages ThriveopediaStages { get; set; }
+
+    public ThriveopediaNotice ThriveopediaNotice { get; set; }
+
     public static string GeneratePermalinkFromTitle(string title, bool representAllCharacters = false)
     {
         var builder = new StringBuilder(title.Length);
@@ -64,12 +75,12 @@ public class VersionedPageDTO : ClientSideTimedModel
             }
             else if (character is ' ' or (>= '{' and <= '~') or '/' or '\\' or (>= '(' and <= ',') or '&' or ';' or '.')
             {
-                if (builder[^1] != '-')
+                if (builder.Length > 0 && builder[^1] != '-')
                     builder.Append('-');
             }
             else if (representAllCharacters)
             {
-                if (builder[^1] != '_')
+                if (builder.Length == 0 || builder[^1] != '_')
                     builder.Append('_');
             }
         }
@@ -95,6 +106,11 @@ public class VersionedPageDTO : ClientSideTimedModel
             VersionNumber = VersionNumber,
             Type = Type,
             Deleted = Deleted,
+            WikiCategoryId = WikiCategoryId,
+            WikiWebOnly = WikiWebOnly,
+            ThriveopediaInternalName = ThriveopediaInternalName,
+            ThriveopediaStages = ThriveopediaStages,
+            ThriveopediaNotice = ThriveopediaNotice,
         };
     }
 }

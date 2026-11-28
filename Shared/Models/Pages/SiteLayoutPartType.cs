@@ -5,4 +5,5 @@ public enum SiteLayoutPartType
     TopLink = 0,
     Sidebar,
     SmallSocialsBar,
+    WikiSidebar,
 }

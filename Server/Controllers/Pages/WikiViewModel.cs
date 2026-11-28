@@ -1,0 +1,37 @@
+namespace RevolutionaryWebApp.Server.Controllers.Pages;
+
+using System;
+using System.Collections.Generic;
+using Models.Pages;
+using Services;
+
+public sealed class WikiViewModel
+{
+    public required string Title { get; init; }
+    public required string PublicBase { get; init; }
+    public required string ReadingBase { get; init; }
+    public required string EditorBase { get; init; }
+    public required string AssetBase { get; init; }
+    public bool Private { get; init; }
+    public bool Preview { get; init; }
+    public string? CanonicalUrl { get; set; }
+    public RenderedPage? Article { get; set; }
+    public List<RenderingLayoutPart>? Sidebar { get; init; }
+    public string? Slug { get; set; }
+    public WikiLink? Category { get; set; }
+    public IReadOnlyList<WikiDirectoryNode> Directory { get; set; } = [];
+    public IReadOnlyList<WikiLink> DirectoryArticles { get; set; } = [];
+    public IReadOnlyList<WikiRevision> Revisions { get; set; } = [];
+    public int? CurrentRevision { get; set; }
+    public int? DisplayedRevision { get; set; }
+    public int? NextRevisionCursor { get; set; }
+    public string? SearchTerm { get; set; }
+    public IReadOnlyList<WikiSearchHit> SearchResults { get; set; } = [];
+
+    public sealed record WikiLink(string Title, string Path);
+
+    public sealed record WikiDirectoryNode(WikiLink Link, IReadOnlyList<WikiDirectoryNode> Children,
+        IReadOnlyList<WikiLink> Articles);
+
+    public sealed record WikiRevision(int Version, DateTime At, string? Author, string? Comment);
+}

@@ -16,7 +16,7 @@ internal class HeadingAnchorHtmlFilter : IPageHtmlFilter
 
     public ValueTask<bool> Process(IHtmlElement body, PageHtmlContext context)
     {
-        var headings = body.QuerySelectorAll("h1, h2, h3, h4");
+        var headings = body.QuerySelectorAll(context.IsWiki ? "h1, h2, h3, h4, h5, h6" : "h1, h2, h3, h4");
         if (headings.Length == 0)
             return ValueTask.FromResult(false);
 

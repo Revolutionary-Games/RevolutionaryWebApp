@@ -101,6 +101,20 @@ internal static class MediaFileLifecycle
             }
         }
 
+        var categories = database.WikiCategories.AsNoTracking().Where(category => category.Introduction != null &&
+                (category.Introduction.Contains(dashedId) || category.Introduction.Contains(compactId)))
+            .OrderBy(category => category.Id)
+            .Select(category => new { category.Id, category.Name, category.Introduction });
+
+        await foreach (var category in categories.AsAsyncEnumerable().WithCancellation(cancellationToken))
+        {
+            if (MediaLinkParser.FindDestinations(category.Introduction!)
+                .Any(link => Guid.TryParse(link.GlobalId, out var id) && id == file.GlobalId))
+            {
+                return $"wiki category \"{category.Name}\" (ID {category.Id})";
+            }
+        }
+
         return null;
     }
 }

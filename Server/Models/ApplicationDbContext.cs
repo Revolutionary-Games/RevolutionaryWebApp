@@ -95,6 +95,7 @@ public class ApplicationDbContext : DbContext
     public DbSet<PrecompiledObject> PrecompiledObjects { get; set; } = null!;
     public DbSet<PrecompiledObjectVersion> PrecompiledObjectVersions { get; set; } = null!;
     public DbSet<VersionedPage> VersionedPages { get; set; } = null!;
+    public DbSet<WikiCategory> WikiCategories { get; set; } = null!;
     public DbSet<PageVersion> PageVersions { get; set; } = null!;
     public DbSet<PageEditSuggestion> PageEditSuggestions { get; set; } = null!;
     public DbSet<MediaFolder> MediaFolders { get; set; } = null!;
@@ -867,6 +868,8 @@ public class ApplicationDbContext : DbContext
             entity.HasOne(d => d.LastEditor).WithMany(p => p.LastEditedPages)
                 .OnDelete(DeleteBehavior.SetNull);
         });
+
+        modelBuilder.Entity<WikiCategory>().HasOne(c => c.Parent).WithMany().OnDelete(DeleteBehavior.Restrict);
 
         modelBuilder.Entity<PageVersion>(entity =>
         {

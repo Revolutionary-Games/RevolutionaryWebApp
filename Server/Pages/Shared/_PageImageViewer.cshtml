@@ -1,0 +1,12 @@
+@using RevolutionaryWebApp.Shared
+@using RevolutionaryWebApp.Shared.Services
+<dialog id="page-image-viewer" aria-label="Full-size image"
+        data-large-limit="@AppInfo.MediaResolutionLarge"
+        data-disabled-fragment="@MarkdownBbCodeService.DisabledImageViewerFragment">
+    <button type="button" class="page-image-close" aria-label="Close image" autofocus>Close</button>
+    <div class="page-image-stage"></div>
+    <footer class="page-image-info">
+        <span aria-live="polite"></span>
+        <a download target="_blank" rel="noopener">Download original</a>
+    </footer>
+</dialog>

@@ -58,6 +58,11 @@ public class PageVersion : ISoftDeletable
     [AllowSortingBy]
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
+    /// <summary>
+    ///   The wiki revision's audience when it was current. Unknown audiences are excluded from public history.
+    /// </summary>
+    public PageVisibility? WikiVisibility { get; set; }
+
     public DiffData DecodeDiffData()
     {
         return PageVersionDTO.DecodeDiffData(ReverseDiff);

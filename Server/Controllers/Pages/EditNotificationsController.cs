@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Models;
+using Models.Pages;
 using Shared.Models.Enums;
 using Shared.Models.Pages;
 using Shared.Notifications;
@@ -29,12 +30,14 @@ public class EditNotificationsController : Controller
 
     [NonAction]
     public static Task SendEditNotice(IHubContext<NotificationsHub, INotifications> notifications, User user,
-        long page, bool saved)
+        VersionedPage page, bool saved)
     {
-        return notifications.Clients.Group(NotificationGroups.PageEditNotice).ReceiveNotification(new PageEditNotice
+        var group = page.Type == PageType.WikiPage && page.Visibility == PageVisibility.VisibleToDevelopers ?
+            NotificationGroups.PrivateWikiEditNotice : NotificationGroups.PageEditNotice;
+        return notifications.Clients.Group(group).ReceiveNotification(new PageEditNotice
         {
             EditorUserId = user.Id,
-            PageId = page,
+            PageId = page.Id,
             Saved = saved,
         });
     }
@@ -57,8 +60,23 @@ public class EditNotificationsController : Controller
         var user = HttpContext.AuthenticatedUserOrThrow();
 
         // Check user is allowed to edit page type before sending notification
+        if (page.Type == PageType.WikiPage)
+        {
+            const AuthenticationScopeRestriction restriction = AuthenticationScopeRestriction.None;
+            if (!HttpContext.HasAuthenticatedUserWithGroup(GroupType.WikiEditor, restriction) &&
+                !HttpContext.HasAuthenticatedUserWithGroup(GroupType.Admin, restriction))
+            {
+                return Forbid();
+            }
 
-        await SendEditNotice(notifications, user, page.Id, false);
+            if (page.Visibility == PageVisibility.VisibleToDevelopers &&
+                !HttpContext.HasAuthenticatedUserWithGroup(GroupType.Developer, restriction))
+            {
+                return NotFound();
+            }
+        }
+
+        await SendEditNotice(notifications, user, page, false);
 
         return Ok();
     }

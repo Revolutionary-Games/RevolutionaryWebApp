@@ -1,0 +1,31 @@
+@using RevolutionaryWebApp.Shared.Models.Pages
+@model RevolutionaryWebApp.Server.Controllers.Pages.WikiViewModel
+@{
+    Layout = "_WikiLayout";
+}
+<header class="wiki-article-header">
+    <h1>Search</h1>
+</header>
+@if (string.IsNullOrWhiteSpace(Model.SearchTerm) || Model.SearchTerm.Trim().Length < 2)
+{
+    <p>Enter at least two characters.</p>
+}
+else if (Model.SearchResults.Count == 0)
+{
+    <p>No pages matched “@Model.SearchTerm”.</p>
+}
+else
+{
+    <ul class="wiki-search-results">
+        @foreach (var result in Model.SearchResults)
+        {
+            <li>
+                <a href="@(Model.ReadingBase + WikiRoutes.Article(result.Slug))">@result.Title</a>
+                @if (!string.IsNullOrWhiteSpace(result.Snippet))
+                {
+                    <p>@result.Snippet</p>
+                }
+            </li>
+        }
+    </ul>
+}

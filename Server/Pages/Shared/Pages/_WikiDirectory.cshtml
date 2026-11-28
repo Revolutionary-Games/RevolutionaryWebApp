@@ -1,0 +1,36 @@
+@model RevolutionaryWebApp.Server.Controllers.Pages.WikiViewModel
+@{
+    Layout = "_WikiLayout";
+}
+<header class="wiki-article-header">
+    <h1>@Model.Title</h1>
+</header>
+@if (Model.Article is { } introduction)
+{
+    <div class="markdown wiki-content" id="main-outlet">@Html.Raw(introduction.RenderedHtml)</div>
+}
+
+@if (Model.Directory.Count > 0)
+{
+    <h2>Categories</h2>
+    <ul class="wiki-category-tree">
+        @foreach (var node in Model.Directory)
+        {
+            @await Html.PartialAsync("Pages/_WikiTreeNode", (Model.ReadingBase, node))
+        }
+    </ul>
+}
+@if (Model.DirectoryArticles.Count > 0)
+{
+    <h2>Pages</h2>
+    <ul class="wiki-category-tree">
+        @foreach (var article in Model.DirectoryArticles)
+        {
+            <li><a href="@(Model.ReadingBase + article.Path)">@article.Title</a></li>
+        }
+    </ul>
+}
+@if (Model.Directory.Count == 0 && Model.DirectoryArticles.Count == 0)
+{
+    <p>There are no pages here yet.</p>
+}

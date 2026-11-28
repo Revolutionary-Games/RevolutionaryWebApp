@@ -15,12 +15,23 @@
 @inherits ListDataPage<RevolutionaryWebApp.Shared.Models.Pages.SiteLayoutPartDTO>
 
 <AccessLimited RequiredGroup="GroupType.SiteLayoutEditor" OrHasOverride="GroupType.Admin">
-    <h3>Layout</h3>
+    <nav class="nav nav-pills mb-3" aria-label="Site layout sections">
+        <a class="nav-link @(!Wiki ? "active" : null)" href="/layout">Main website</a>
+        <a class="nav-link @(Wiki ? "active" : null)" href="/layout?wiki=true">Wiki sidebar</a>
+    </nav>
+    <h3>@(Wiki ? "Wiki Sidebar" : "Layout")</h3>
 
-    <p>
+    @if (Wiki)
+    {
+        <p>Use <code>wiki:Page_Name</code> or <code>wiki:Category:Category_Name</code> for links within the wiki.</p>
+    }
+    else
+    {
+        <p>
         The site layout parts allow customizing a few of the aspects (like sidebar links) that are shown when viewing
         the main website.
-    </p>
+        </p>
+    }
 
     @if (!string.IsNullOrEmpty(Error))
     {
@@ -125,7 +136,7 @@
                                     <label class="form-label" for="@($"partTypeEdit{item.Id}")">Part Type:</label>
                                     <select class="form-select ms-1 me-2" @bind="item.PartType"
                                             id="@($"partTypeEdit{item.Id}")">
-                                        @foreach (var name in Enum.GetNames<SiteLayoutPartType>())
+                                        @foreach (var name in PartTypes)
                                         {
                                             <option value="@name">@name</option>
                                         }
@@ -201,7 +212,7 @@
                     <div class="mb-3 col-md-3">
                         <label class="form-label" for="newPartType">Part Type</label>
                         <select class="form-select" id="newPartType" @bind="newPartType">
-                            @foreach (var name in Enum.GetNames<SiteLayoutPartType>())
+                            @foreach (var name in PartTypes)
                             {
                                 <option value="@name">@name</option>
                             }
@@ -220,8 +231,8 @@
                 <div class="row">
                     <div class="mb-3 col-md-12">
                         <label class="form-label" for="newLinkTarget">Link Target</label>
-                        <input type="url" class="form-control" id="newLinkTarget" @bind="newLinkTarget"
-                               placeholder="https://example.com/some/page">
+                        <input type="text" class="form-control" id="newLinkTarget" @bind="newLinkTarget"
+                               placeholder="@(Wiki ? "wiki:Page_Name" : "https://example.com/some/page")">
                     </div>
                 </div>
                 <div class="row">
@@ -278,9 +289,16 @@
     private LayoutPartDisplayMode newDisplayMode;
     private string? newImageId;
     private int newOrder;
+    private bool? loadedWiki;
 
     [CascadingParameter]
     public IModalService Modal { get; set; } = null!;
+
+    [SupplyParameterFromQuery(Name = "wiki")]
+    private bool Wiki { get; set; }
+
+    private IEnumerable<SiteLayoutPartType> PartTypes => Enum.GetValues<SiteLayoutPartType>()
+        .Where(type => (type == SiteLayoutPartType.WikiSidebar) == Wiki);
 
     private bool CanCreateNew => !processingNewForm && (!string.IsNullOrEmpty(newLinkTarget) ||
         !string.IsNullOrEmpty(newAltText));
@@ -298,6 +316,14 @@
 
     public Task Handle(SiteLayoutListUpdated notification, CancellationToken cancellationToken)
     {
+        if ((notification.Item.PartType == SiteLayoutPartType.WikiSidebar) != Wiki)
+        {
+            if (Data?.Any(part => part.Id == notification.Item.Id) == true)
+                WantsToFetchDataAgain = true;
+
+            return Task.CompletedTask;
+        }
+
         // If an item is updated, forget the clientside edits for it to make it appear again
         var status = resourceStatus.GetStatus(notification.Item.Id);
         status.ClientSideEnable = null;
@@ -319,8 +345,20 @@
 
     protected override Task<List<SiteLayoutPartDTO>?> StartQuery(Dictionary<string, string?> requestParams)
     {
+        loadedWiki = Wiki;
+        requestParams["wiki"] = Wiki ? "true" : "false";
         return Http.GetFromJsonAsync<List<SiteLayoutPartDTO>>(QueryHelpers.AddQueryString("api/v1/SiteLayout",
             requestParams));
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (loadedWiki != Wiki)
+        {
+            showNewForm = false;
+            Data = null;
+            await FetchData();
+        }
     }
 
     private void SetStatusMessage(string? message, SiteNoticeType noticeType)
@@ -344,7 +382,7 @@
             // Reset form status
             newLinkTarget = string.Empty;
             newAltText = string.Empty;
-            newPartType = SiteLayoutPartType.Sidebar;
+            newPartType = Wiki ? SiteLayoutPartType.WikiSidebar : SiteLayoutPartType.Sidebar;
             newDisplayMode = LayoutPartDisplayMode.Normal;
             newImageId = null;
             newOrder = 0;
@@ -528,6 +566,9 @@
 
     private string ResolveTarget(string itemLinkTarget)
     {
+        if (WikiRoutes.ResolveLinkTarget(itemLinkTarget) is { } wikiPath)
+            return WikiRoutes.PublicPrefix + wikiPath;
+
         if (itemLinkTarget.StartsWith("page:"))
         {
             // Resolve the page link

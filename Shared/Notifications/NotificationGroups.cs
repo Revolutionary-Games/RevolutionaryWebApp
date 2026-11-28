@@ -138,6 +138,10 @@ public static class NotificationGroups
     public const string PostUpdatedPrefix = "SPost_";
     public const string WikiPageListUpdated = "WikiPages";
     public const string WikiPageUpdatedPrefix = "SWikiPages_";
+    public const string PrivateWikiPageListUpdated = "PrivateWikiPages";
+    public const string PrivateWikiPageUpdatedPrefix = "SPrivateWikiPages_";
+    public const string WikiCategoriesUpdated = "WikiCategories";
+    public const string PrivateWikiEditNotice = "PrivateWikiEditNotice";
     public const string PageTemplateListUpdated = "PTemplates";
     public const string PageTemplateUpdatedPrefix = "SPTemplate_";
 

@@ -1,0 +1,24 @@
+@using RevolutionaryWebApp.Server.Controllers.Pages
+@model (string Base, WikiViewModel.WikiDirectoryNode Node)
+<li>
+    @if (Model.Node.Children.Count > 0 || Model.Node.Articles.Count > 0)
+    {
+        <details open>
+            <summary><a href="@(Model.Base + Model.Node.Link.Path)">@Model.Node.Link.Title</a></summary>
+            <ul>
+                @foreach (var child in Model.Node.Children)
+                {
+                    @await Html.PartialAsync("Pages/_WikiTreeNode", (Model.Base, child))
+                }
+                @foreach (var article in Model.Node.Articles)
+                {
+                    <li><a href="@(Model.Base + article.Path)">@article.Title</a></li>
+                }
+            </ul>
+        </details>
+    }
+    else
+    {
+        <a href="@(Model.Base + Model.Node.Link.Path)">@Model.Node.Link.Title</a>
+    }
+</li>

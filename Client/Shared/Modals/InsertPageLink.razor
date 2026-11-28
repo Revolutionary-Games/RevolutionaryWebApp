@@ -9,7 +9,8 @@
             </div>
             <label class="form-label" for="@($"{inputId}-url")">URL</label>
             <input class="form-control" id="@($"{inputId}-url")" @bind="url" @bind:event="oninput"
-                   placeholder="https://example.com or page:page-permalink"/>
+                   placeholder="@(Wiki ? "https://example.com or wiki:Page_Name" :
+                       "https://example.com or page:page-permalink")"/>
             <StatusMessageShower Message="@error" Type="SiteNoticeType.Danger"/>
         </div>
         <div class="modal-footer">
@@ -31,6 +32,9 @@
 
     [Parameter]
     public string? SelectedText { get; set; }
+
+    [Parameter]
+    public bool Wiki { get; set; }
 
     protected override void OnInitialized()
     {
