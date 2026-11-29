@@ -1,0 +1,33 @@
+@using RevolutionaryWebApp.Shared.Models.Pages
+
+<fieldset class="mb-3" disabled="@Disabled">
+    <legend class="form-label fs-6">Thriveopedia stages</legend>
+    <div class="form-text mb-2">An empty selection shows the page in every stage.</div>
+    @foreach (var stage in Enum.GetValues<ThriveopediaStages>())
+    {
+        if (stage == ThriveopediaStages.Unrestricted)
+            continue;
+
+        <label class="form-check form-check-inline" @key="stage">
+            <input type="checkbox" class="form-check-input" checked="@Stages.HasFlag(stage)"
+                   @onchange="e => ChangeStage(stage, e.Value is true)"/>
+            <span class="form-check-label">@stage</span>
+        </label>
+    }
+</fieldset>
+
+@code {
+    [Parameter]
+    public ThriveopediaStages Stages { get; set; }
+
+    [Parameter]
+    public EventCallback<ThriveopediaStages> StagesChanged { get; set; }
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    private Task ChangeStage(ThriveopediaStages stage, bool selected)
+    {
+        return StagesChanged.InvokeAsync(selected ? Stages | stage : Stages & ~stage);
+    }
+}

@@ -336,6 +336,8 @@ public class Startup
         services.AddSingleton<IMarkdownBbCodeService, MarkdownBbCodeService>();
         services.AddSingleton<IMediaLinkConverter, MediaLinkConverter>();
         services.AddSingleton<IPageRenderer, PageRenderer>();
+        services.AddSingleton<WikiContentService>();
+        services.AddSingleton<WikiExportService>();
         services.AddSingleton<IMediaViewUrls, MediaViewUrls>();
         services.AddSingleton<SiteConfigForClientGenerator>();
         services.AddSingleton<HealthTracker>();

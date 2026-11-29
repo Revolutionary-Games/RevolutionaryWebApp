@@ -6,6 +6,7 @@
         <div class="col-md-12 mb-3">
             <label class="form-label" for="@($"editedPage{Data.Id}Title")">Title</label>
             <input type="text" class="form-control" id="@($"editedPage{Data.Id}Title")" @bind="Data.Title"
+                   @bind:after="ReportChanges"
                    placeholder="Page title (can be changed at any time)">
         </div>
     </div>
@@ -45,16 +46,31 @@
                         case PageType.NormalPage or PageType.Post:
                             <a href="@($"/live/{Data.Permalink}")" target="_blank">(visit)</a>
                             break;
+                        case PageType.WikiPage:
+                            var prefix = Data.Visibility == PageVisibility.VisibleToDevelopers ?
+                                WikiRoutes.PrivatePrefix : WikiRoutes.PublicPrefix;
+                            <a href="@(prefix + WikiRoutes.Article(Data.Permalink))" target="_blank">(visit)</a>
+                            break;
                         default:
                             <span>(unknown link type)</span>
                             break;
                     }
                 }
             </label>
-            <div class="form-control">@(Data.Permalink ?? "Not set yet")</div>
-            <div class="form-text">
-                Permalink should not be updated (after setting it once) as it breaks all existing links.
-            </div>
+            @if (Data.Type == PageType.WikiPage)
+            {
+                <input type="text" class="form-control" aria-label="Wiki permalink" @bind="Data.Permalink"
+                       @bind:after="ReportChanges" placeholder="@WikiRoutes.GenerateSlug(Data.Title)"/>
+                <div class="form-text">Leave blank to generate a permalink when publishing. Changing an existing
+                    permalink breaks links to it.</div>
+            }
+            else
+            {
+                <div class="form-control">@(Data.Permalink ?? "Not set yet")</div>
+                <div class="form-text">
+                    Permalink should not be updated (after setting it once) as it breaks all existing links.
+                </div>
+            }
         </div>
         <div class="col-md-4 col-xxl-2 mb-3">
             <label class="form-label">Created At</label>
@@ -73,5 +89,13 @@
     [Parameter]
     [EditorRequired]
     public VersionedPageDTO Data { get; set; } = null!;
+
+    [Parameter]
+    public Action? OnPropertiesChanged { get; set; }
+
+    private void ReportChanges()
+    {
+        OnPropertiesChanged?.Invoke();
+    }
 
 }

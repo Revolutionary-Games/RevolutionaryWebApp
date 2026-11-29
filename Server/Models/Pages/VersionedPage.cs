@@ -3,6 +3,7 @@ namespace RevolutionaryWebApp.Server.Models.Pages;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Diagnostics;
 using System.Linq;
 using System.ServiceModel.Syndication;
@@ -13,6 +14,7 @@ using Hangfire;
 using Interfaces;
 using Jobs.Pages;
 using Microsoft.EntityFrameworkCore;
+using NpgsqlTypes;
 using Services;
 using Shared;
 using Shared.Models.Pages;
@@ -23,8 +25,6 @@ using Utilities;
 /// <summary>
 ///   Main model for all web pages, news posts, etc.
 /// </summary>
-[Index(nameof(Permalink), IsUnique = true)]
-[Index(nameof(Title), IsUnique = true)]
 [Index(nameof(PublishedAt), nameof(Visibility))]
 public class VersionedPage : UpdateableModel, ISoftDeletable, IUpdateNotifications
 {
@@ -77,6 +77,30 @@ public class VersionedPage : UpdateableModel, ISoftDeletable, IUpdateNotificatio
     public User? LastEditor { get; set; }
     public long? LastEditorId { get; set; }
 
+    [UpdateFromClientRequest]
+    public long? WikiCategoryId { get; set; }
+
+    public WikiCategory? WikiCategory { get; set; }
+
+    [UpdateFromClientRequest]
+    public bool WikiWebOnly { get; set; }
+
+    [MaxLength(80)]
+    [UpdateFromClientRequest]
+    public string? ThriveopediaInternalName { get; set; }
+
+    [UpdateFromClientRequest]
+    public ThriveopediaStages ThriveopediaStages { get; set; }
+
+    [UpdateFromClientRequest]
+    public ThriveopediaNotice ThriveopediaNotice { get; set; }
+
+    public string? WikiSearchText { get; set; }
+    public NpgsqlTsVector? WikiSearchVector { get; set; }
+
+    [NotMapped]
+    public PageVisibility? WikiPreviousVisibility { get; set; }
+
     public VersionedPageInfo GetInfo()
     {
         return new VersionedPageInfo
@@ -111,6 +135,11 @@ public class VersionedPage : UpdateableModel, ISoftDeletable, IUpdateNotificatio
             LastEditorId = LastEditorId,
             Type = Type,
             Deleted = Deleted,
+            WikiCategoryId = WikiCategoryId,
+            WikiWebOnly = WikiWebOnly,
+            ThriveopediaInternalName = ThriveopediaInternalName,
+            ThriveopediaStages = ThriveopediaStages,
+            ThriveopediaNotice = ThriveopediaNotice,
         };
     }
 

@@ -57,27 +57,35 @@ public class PageRenderer : IPageRenderer
 {
     private readonly MarkdownService markdownService;
     private readonly IMediaLinkConverter linkConverter;
+    private readonly WikiContentService? wikiContent;
     private readonly string? serverName;
 
     private readonly PageHtmlPipeline htmlPipeline;
     private readonly HtmlMarkupFormatter fragmentFormatter = new();
 
     public PageRenderer(IConfiguration configuration, MarkdownService markdownService,
-        IMediaLinkConverter linkConverter)
+        IMediaLinkConverter linkConverter, WikiContentService? wikiContent = null)
     {
         this.markdownService = markdownService;
         this.linkConverter = linkConverter;
+        this.wikiContent = wikiContent;
         serverName = configuration["ServerName"];
         htmlPipeline = new PageHtmlPipeline(new OpenGraphHtmlFilter(),
-            new FullSizeImageHtmlFilter(configuration, linkConverter), new HeadingAnchorHtmlFilter());
+            new FullSizeImageHtmlFilter(configuration, linkConverter), new HeadingAnchorHtmlFilter(),
+            new WikiContentsHtmlFilter());
     }
 
     public async ValueTask<RenderedPage> RenderPage(VersionedPage page, string metadataBaseUrl,
         List<SiteLayoutPart> layoutParts, bool renderOpenGraphMeta, ApplicationDbContext? imageDatabase,
         Stopwatch totalTimer, bool renderHeadingAnchors = false)
     {
-        var rendered = markdownService.MarkdownToHtmlLimited(page.LatestContent);
-        var htmlContext = new PageHtmlContext(renderOpenGraphMeta, imageDatabase, renderHeadingAnchors);
+        var isWiki = page.Type == PageType.WikiPage;
+        var rendered = isWiki ?
+            (wikiContent ?? throw new InvalidOperationException("Wiki rendering is not configured"))
+            .Render(page.LatestContent) :
+            markdownService.MarkdownToHtmlLimited(page.LatestContent);
+
+        var htmlContext = new PageHtmlContext(renderOpenGraphMeta, imageDatabase, renderHeadingAnchors, isWiki);
         rendered = await htmlPipeline.Process(rendered, metadataBaseUrl, htmlContext);
 
         // Fallback to the title here should only happen when previewing
@@ -199,9 +207,14 @@ public class PageRenderer : IPageRenderer
                     top.Add(layoutPart.GetRenderingData(activeLink, linkConverter));
                     break;
                 case SiteLayoutPartType.Sidebar:
+                case SiteLayoutPartType.WikiSidebar:
+                {
                     side ??= new List<RenderingLayoutPart>();
-                    side.Add(layoutPart.GetRenderingData(activeLink, linkConverter));
+                    side.Add(layoutPart.GetRenderingData(activeLink, linkConverter,
+                        wikiContent?.PublicBase ?? WikiRoutes.PublicPrefix));
                     break;
+                }
+
                 case SiteLayoutPartType.SmallSocialsBar:
                     socials ??= new List<RenderingLayoutPart>();
                     socials.Add(layoutPart.GetRenderingData(activeLink, linkConverter));

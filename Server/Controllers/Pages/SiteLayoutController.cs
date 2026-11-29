@@ -10,6 +10,8 @@ using System.Threading.Tasks;
 using Authorization;
 using DevCenterCommunication.Models;
 using Filters;
+using Hangfire;
+using Jobs.Pages;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -31,22 +33,29 @@ public class SiteLayoutController : Controller
 {
     private readonly ILogger<SiteLayoutController> logger;
     private readonly NotificationsEnabledDb database;
+    private readonly IBackgroundJobClient jobs;
 
-    public SiteLayoutController(ILogger<SiteLayoutController> logger, NotificationsEnabledDb database)
+    public SiteLayoutController(ILogger<SiteLayoutController> logger, NotificationsEnabledDb database,
+        IBackgroundJobClient jobs)
     {
         this.logger = logger;
         this.database = database;
+        this.jobs = jobs;
     }
 
     [HttpGet]
     public async Task<List<SiteLayoutPartDTO>> GetSiteLayoutParts([Required] string sortColumn,
-        [Required] SortDirection sortDirection)
+        [Required] SortDirection sortDirection, bool? wiki = null)
     {
         IQueryable<SiteLayoutPart> query;
 
         try
         {
-            query = database.SiteLayoutParts.AsNoTracking().OrderBy(sortColumn, sortDirection);
+            query = database.SiteLayoutParts.AsNoTracking();
+            if (wiki.HasValue)
+                query = query.Where(l => l.PartType == SiteLayoutPartType.WikiSidebar == wiki.Value);
+
+            query = query.OrderBy(sortColumn, sortDirection);
         }
         catch (ArgumentException e)
         {
@@ -139,6 +148,10 @@ public class SiteLayoutController : Controller
         if (transaction != null)
             await transaction.CommitAsync();
 
+        // It is a bit expensive to uncache all wiki pages
+        if (siteLayoutPart.PartType == SiteLayoutPartType.WikiSidebar)
+            ClearWikiCDNCacheJob.LayoutChanged(jobs);
+
         logger.LogInformation("New Site Layout Part {Id} created by {Email}", siteLayoutPart.Id, user.Email);
 
         return Ok();
@@ -171,7 +184,7 @@ public class SiteLayoutController : Controller
         if (request.LinkTarget != null && !IsLinkValid(request.LinkTarget))
             return BadRequest("Invalid format for link target");
 
-        if (request.Order != siteLayoutPart.Order)
+        if (request.Order != siteLayoutPart.Order || request.PartType != siteLayoutPart.PartType)
         {
             // Check if the new order is available
             if (await database.SiteLayoutParts.AnyAsync(i =>
@@ -182,6 +195,7 @@ public class SiteLayoutController : Controller
         }
 
         var oldImage = siteLayoutPart.ImageId;
+        var oldType = siteLayoutPart.PartType;
 
         var user = HttpContext.AuthenticatedUserOrThrow();
 
@@ -232,6 +246,9 @@ public class SiteLayoutController : Controller
         if (transaction != null)
             await transaction.CommitAsync();
 
+        if (oldType == SiteLayoutPartType.WikiSidebar || siteLayoutPart.PartType == SiteLayoutPartType.WikiSidebar)
+            ClearWikiCDNCacheJob.LayoutChanged(jobs);
+
         logger.LogInformation("Site Layout Part {Id} edited by {Email}, changes: {Description}", siteLayoutPart.Id,
             user.Email, description);
         return Ok();
@@ -256,6 +273,9 @@ public class SiteLayoutController : Controller
         siteLayoutPart.BumpUpdatedAt();
 
         await database.SaveChangesAsync();
+
+        if (siteLayoutPart.PartType == SiteLayoutPartType.WikiSidebar)
+            ClearWikiCDNCacheJob.LayoutChanged(jobs);
 
         logger.LogInformation("Site layout part {Id} enabled status set to {Enabled}", siteLayoutPart.Id,
             siteLayoutPart.Enabled);
@@ -292,21 +312,7 @@ public class SiteLayoutController : Controller
     }
 
     [NonAction]
-    private async Task<(bool Valid, string? Extension)> VerifyImageIdIsValid(Guid imageId)
-    {
-        var image = await MediaFileLifecycle.GetFilesForReference(database, [imageId]).FirstOrDefaultAsync();
-
-        if (image == null)
-            return (false, null);
-
-        if (image.Deleted)
-            return (false, null);
-
-        return (true, Path.GetExtension(image.Name));
-    }
-
-    [NonAction]
-    private bool IsLinkValid(string link)
+    private static bool IsLinkValid(string link)
     {
         // Whitespace is disallowed
         if (link.Contains(' '))
@@ -320,8 +326,20 @@ public class SiteLayoutController : Controller
         if (link.StartsWith("page:") && !link.Contains(' '))
             return true;
 
-        // TODO: other page categories
+        return WikiRoutes.ResolveLinkTarget(link) != null;
+    }
 
-        return false;
+    [NonAction]
+    private async Task<(bool Valid, string? Extension)> VerifyImageIdIsValid(Guid imageId)
+    {
+        var image = await MediaFileLifecycle.GetFilesForReference(database, [imageId]).FirstOrDefaultAsync();
+
+        if (image == null)
+            return (false, null);
+
+        if (image.Deleted)
+            return (false, null);
+
+        return (true, Path.GetExtension(image.Name));
     }
 }

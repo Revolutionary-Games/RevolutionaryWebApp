@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using RevolutionaryWebApp.Shared;
 using RevolutionaryWebApp.Shared.Models;
+using RevolutionaryWebApp.Shared.Models.Enums;
 using RevolutionaryWebApp.Shared.Models.Pages;
 using RevolutionaryWebApp.Shared.Notifications;
 using Services;
@@ -114,8 +115,17 @@ public abstract class EditablePageView : SingleResourcePage<VersionedPageDTO, Ve
                 groups.Add(NotificationGroups.PostUpdatedPrefix + Id);
                 break;
             case PageType.WikiPage:
+            {
                 groups.Add(NotificationGroups.WikiPageUpdatedPrefix + Id);
+                if (currentUserGroups.HasAccessLevel(GroupType.Developer))
+                {
+                    groups.Add(NotificationGroups.PrivateWikiPageUpdatedPrefix + Id);
+                    groups.Add(NotificationGroups.PrivateWikiEditNotice);
+                }
+
                 break;
+            }
+
             default:
                 throw new ArgumentOutOfRangeException();
         }
@@ -289,6 +299,8 @@ public abstract class EditablePageView : SingleResourcePage<VersionedPageDTO, Ve
         if (!string.IsNullOrEmpty(Data.LatestContent) && string.IsNullOrWhiteSpace(dataToSend.LatestContent))
         {
             saveMessage = "Cannot set new page content to blank when it wasn't blank previously";
+            processingSave = false;
+            await InvokeAsync(StateHasChanged);
             return;
         }
 
@@ -303,6 +315,7 @@ public abstract class EditablePageView : SingleResourcePage<VersionedPageDTO, Ve
         {
             saveMessage = $"Network request failed: {e.Message}";
             processingSave = false;
+            ignoreNextChangeNotice = false;
             await InvokeAsync(StateHasChanged);
             return;
         }
@@ -337,6 +350,13 @@ public abstract class EditablePageView : SingleResourcePage<VersionedPageDTO, Ve
                     editedVersion = serverVersionNumber;
                     Console.WriteLine("Using updated version number from server: " + serverVersionNumber);
                 }
+            }
+
+            if (EditedPageType == PageType.WikiPage)
+            {
+                // Reload the persisted permalink and visibility even if the notification was missed.
+                await FetchData();
+                ignoreNextChangeNotice = false;
             }
         }
 

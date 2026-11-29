@@ -1,0 +1,63 @@
+@using RevolutionaryWebApp.Shared.Models.Pages
+@inherits EditFormBase<WikiCategoryDTO>
+
+<EditForm EditContext="@EditContext" OnValidSubmit="@OnValidSubmit">
+    <DataAnnotationsValidator/>
+    <fieldset disabled="@Processing">
+        <div class="row">
+            <div class="col-md-6 mb-3">
+                <label class="form-label" for="@($"wiki-name-{ControlIdSuffix}")">Name</label>
+                <CustomInputText class="form-control" id="@($"wiki-name-{ControlIdSuffix}")"
+                                 @bind-Value="EditedData.Name"/>
+            </div>
+            <div class="col-md-6 mb-3">
+                <label class="form-label" for="@($"wiki-slug-{ControlIdSuffix}")">Permalink</label>
+                <CustomInputText class="form-control" id="@($"wiki-slug-{ControlIdSuffix}")"
+                                 placeholder="@WikiRoutes.GenerateSlug(EditedData.Name)" @bind-Value="EditedData.Permalink"/>
+            </div>
+            <div class="col-md-6 mb-3">
+                <label class="form-label" for="@($"wiki-parent-{ControlIdSuffix}")">Parent category</label>
+                <InputSelect class="form-select" id="@($"wiki-parent-{ControlIdSuffix}")"
+                             @bind-Value="EditedData.ParentId">
+                    <option value="">None</option>
+                    @foreach (var category in Categories.Where(c => c.Id != EditedData.Id))
+                    {
+                        <option value="@category.Id" @key="category.Id">@category.Name</option>
+                    }
+                </InputSelect>
+            </div>
+            <div class="col-md-6 mb-3">
+                <label class="form-label" for="@($"wiki-section-{ControlIdSuffix}")">Thriveopedia section</label>
+                <InputSelect class="form-select" id="@($"wiki-section-{ControlIdSuffix}")"
+                             @bind-Value="EditedData.ThriveopediaSection">
+                    <option value="">Inherit from parent</option>
+                    @foreach (var sectionOption in Enum.GetValues<ThriveopediaSection>())
+                    {
+                        <option value="@sectionOption">@sectionOption</option>
+                    }
+                </InputSelect>
+            </div>
+            <div class="col-12 mb-3">
+                <label class="form-label" for="@($"wiki-intro-{ControlIdSuffix}")">Public introduction (Markdown)</label>
+                <InputTextArea class="form-control" id="@($"wiki-intro-{ControlIdSuffix}")" rows="4"
+                               @bind-Value="EditedData.Introduction"/>
+            </div>
+        </div>
+        @if (EditedData.ThriveopediaSection.HasValue)
+        {
+            <WikiStagesPicker @bind-Stages="EditedData.ThriveopediaStages"/>
+        }
+    </fieldset>
+    <ValidationSummary/>
+    <StatusMessageShower Message="@StatusMessage" Type="@StatusMessageType"/>
+    <Button class="me-2" type="submit" Enabled="@(!Processing)" Spinner="@Processing">@SaveButtonText</Button>
+    @ChildContent
+</EditForm>
+
+@code {
+    [Parameter]
+    public IReadOnlyList<WikiCategoryDTO> Categories { get; set; } = [];
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+}

@@ -1,0 +1,188 @@
+@page "/edit/wiki/categories"
+@using System.Threading
+@using RevolutionaryWebApp.Client.Services
+@using RevolutionaryWebApp.Shared
+@using RevolutionaryWebApp.Shared.Models
+@using RevolutionaryWebApp.Shared.Models.Enums
+@using RevolutionaryWebApp.Shared.Models.Pages
+@using RevolutionaryWebApp.Shared.Notifications
+@inherits ListDataPage<WikiCategoryDTO>
+@implements INotificationHandler<WikiCategoryListUpdated>
+@inject HttpClient Http
+@inject NotificationHandler Notifications
+
+<AccessLimited RequiredAccess="GroupType.Admin">
+    <p><NavLink href="/edit/wiki">Wiki pages</NavLink></p>
+    <h3>Wiki categories</h3>
+    <StatusMessageShower Message="@Error" Type="SiteNoticeType.Danger"/>
+    <StatusMessageShower Message="@listStatus" Type="@listStatusType" OnClosed="() => listStatus = null"/>
+    @if (VisibleFetchInProgress && Data == null)
+    {
+        <p role="status">Loading categories…</p>
+    }
+    @if (Data is { Count: > 0 })
+    {
+        <div class="table-responsive">
+            <table class="table table-striped align-middle">
+                <thead>
+                <tr><th>Name</th><th>Parent</th><th>Thriveopedia section</th><th>Actions</th></tr>
+                </thead>
+                <tbody>
+                @foreach (var category in Data)
+                {
+                    <tr @key="category.Id">
+                        <th scope="row">
+                            <a href="@(WikiRoutes.PublicPrefix + WikiRoutes.Category(category.Permalink!))"
+                               target="_blank" rel="noopener">@category.Name</a>
+                        </th>
+                        <td>@(Data.FirstOrDefault(c => c.Id == category.ParentId)?.Name ?? "—")</td>
+                        <td>@category.ThriveopediaSection</td>
+                        <td>
+                            <Button Small="true" ButtonStyle="secondary" Enabled="@(!processing)"
+                                    OnPressed="@(() => StartEditing(category))">Edit</Button>
+                            <ResourceDeleteButtons Id="@category.Id" Name="@category.Name"
+                                                   DeleteURLBase="api/v1/WikiCategories" UsesSoftDelete="false"
+                                                   DeletePromptTitle="Delete this wiki category?" ButtonClass="btn-sm"
+                                                   CustomErrorDisplay="@ShowListStatus" OnDeleted="@OnDeleted"/>
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    }
+    else if (Data != null)
+    {
+        <p>No wiki categories yet.</p>
+    }
+
+    @if (draft == null)
+    {
+        <Button ButtonStyle="success" OnPressed="@(() => StartEditing(null))">New category</Button>
+    }
+    else
+    {
+        <h4>@(draft.Id == 0 ? "New category" : "Edit category")</h4>
+        <WikiCategoryForm @key="editContext" EditedData="@draft" EditContext="@(editContext!)"
+                          ControlIdSuffix="@draft.Id.ToString(CultureInfo.InvariantCulture)" Categories="@(Data ?? [])"
+                          Processing="@processing" StatusMessage="@formError" OnValidSubmit="@Save">
+            <Button ButtonStyle="secondary" Enabled="@(!processing)" OnPressed="@Cancel">Cancel</Button>
+        </WikiCategoryForm>
+    }
+    <DevCenterTitle>Wiki Categories</DevCenterTitle>
+</AccessLimited>
+
+@code {
+    private WikiCategoryDTO? draft;
+    private EditContext? editContext;
+    private string? formError;
+    private string? listStatus;
+    private SiteNoticeType listStatusType;
+    private bool processing;
+
+    public WikiCategories() : base(new SortHelper("Name", SortDirection.Ascending))
+    {
+        NewItemRequiresFullReFetch = true;
+    }
+
+    public void GetWantedListenedGroups(IUserGroupData currentUserGroups, ISet<string> groups)
+    {
+        groups.Add(NotificationGroups.WikiCategoriesUpdated);
+    }
+
+    public Task Handle(WikiCategoryListUpdated notification, CancellationToken cancellationToken)
+    {
+        if (notification.Type == ListItemChangeType.ItemUpdated)
+        {
+            WantsToFetchDataAgain = true;
+            return Task.CompletedTask;
+        }
+
+        return HandleItemNotification(notification);
+    }
+
+    public override async ValueTask DisposeAsync()
+    {
+        await base.DisposeAsync();
+        await Notifications.Unregister(this);
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Notifications.Register(this);
+        await base.OnInitializedAsync();
+    }
+
+    protected override Task<List<WikiCategoryDTO>?> StartQuery(Dictionary<string, string?> requestParams)
+    {
+        return Http.GetFromJsonAsync<List<WikiCategoryDTO>>("api/v1/WikiCategories");
+    }
+
+    private void StartEditing(WikiCategoryDTO? category)
+    {
+        draft = category == null ? new WikiCategoryDTO() : new WikiCategoryDTO
+        {
+            Id = category.Id,
+            Name = category.Name,
+            Permalink = category.Permalink,
+            ParentId = category.ParentId,
+            Introduction = category.Introduction,
+            ThriveopediaSection = category.ThriveopediaSection,
+            ThriveopediaStages = category.ThriveopediaStages,
+        };
+        editContext = new EditContext(draft);
+        formError = null;
+    }
+
+    private async Task Save()
+    {
+        if (draft == null || processing)
+            return;
+
+        processing = true;
+        formError = null;
+        await InvokeAsync(StateHasChanged);
+        try
+        {
+            var isNew = draft.Id == 0;
+            using var response = isNew ? await Http.PostAsJsonAsync("api/v1/WikiCategories", draft) :
+                await Http.PutAsJsonAsync($"api/v1/WikiCategories/{draft.Id}", draft);
+            if (!response.IsSuccessStatusCode)
+            {
+                formError = await response.Content.ReadAsStringAsync();
+                return;
+            }
+
+            ShowListStatus(isNew ? "Wiki category created." : "Wiki category saved.", SiteNoticeType.Success);
+            draft = null;
+            editContext = null;
+            await FetchData();
+        }
+        catch (Exception e)
+        {
+            formError = $"Could not save the wiki category. {e.Message}";
+        }
+        finally
+        {
+            processing = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void Cancel()
+    {
+        draft = null;
+        editContext = null;
+    }
+
+    private Task OnDeleted()
+    {
+        return FetchData();
+    }
+
+    private void ShowListStatus(string? message, SiteNoticeType type)
+    {
+        listStatus = message;
+        listStatusType = type;
+    }
+}

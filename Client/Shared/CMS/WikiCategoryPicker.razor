@@ -1,0 +1,81 @@
+@using System.Threading
+@using RevolutionaryWebApp.Client.Services
+@using RevolutionaryWebApp.Shared
+@using RevolutionaryWebApp.Shared.Models
+@using RevolutionaryWebApp.Shared.Models.Pages
+@using RevolutionaryWebApp.Shared.Notifications
+@inject HttpClient Http
+@inject NotificationHandler Notifications
+@implements INotificationHandler<WikiCategoryListUpdated>
+@implements IAsyncDisposable
+
+<div class="mb-3">
+    <label class="form-label" for="@inputId">Wiki category</label>
+    <select class="form-select" id="@inputId" @bind:get="CategoryId" @bind:set="CategoryIdChanged.InvokeAsync"
+            disabled="@(Disabled || categories == null || categories.Count == 0)">
+        <option value="">Select a category</option>
+        @if (categories != null)
+        {
+            @foreach (var category in categories)
+            {
+                <option value="@category.Id" @key="category.Id">@category.Name</option>
+            }
+        }
+    </select>
+    @if (categories is { Count: 0 })
+    {
+        <div class="form-text">An administrator must create a category before pages can be created.</div>
+    }
+    <StatusMessageShower Message="@error" Type="SiteNoticeType.Danger"/>
+</div>
+
+@code {
+    private readonly string inputId = $"wiki-category-{Guid.NewGuid():N}";
+    private List<WikiCategoryDTO>? categories;
+    private string? error;
+
+    [Parameter]
+    public long? CategoryId { get; set; }
+
+    [Parameter]
+    public EventCallback<long?> CategoryIdChanged { get; set; }
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    public void GetWantedListenedGroups(IUserGroupData currentUserGroups, ISet<string> groups)
+    {
+        groups.Add(NotificationGroups.WikiCategoriesUpdated);
+    }
+
+    public Task Handle(WikiCategoryListUpdated notification, CancellationToken cancellationToken)
+    {
+        return InvokeAsync(LoadCategories);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await Notifications.Unregister(this);
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Notifications.Register(this);
+        await LoadCategories();
+    }
+
+    private async Task LoadCategories()
+    {
+        try
+        {
+            categories = await Http.GetFromJsonAsync<List<WikiCategoryDTO>>("api/v1/WikiCategories") ?? [];
+            error = null;
+        }
+        catch (Exception e)
+        {
+            error = $"Could not load wiki categories. {e.Message}";
+        }
+
+        StateHasChanged();
+    }
+}

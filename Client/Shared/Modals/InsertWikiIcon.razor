@@ -1,0 +1,54 @@
+@using RevolutionaryWebApp.Shared
+<BootstrapModal OnCancel="@Cancel">
+    <form @onsubmit="@Accept" @onsubmit:preventDefault="true">
+        <div class="modal-body">
+            <label class="form-label" for="wiki-icon-kind">Icon type</label>
+            <select id="wiki-icon-kind" class="form-select mb-3" @bind="compound">
+                <option value="true">Compound</option>
+                <option value="false">Game icon</option>
+            </select>
+            <label class="form-label" for="wiki-icon-name">Internal name</label>
+            <input id="wiki-icon-name" class="form-control" @bind="name" @bind:event="oninput" maxlength="48"
+                   placeholder="@(compound ? "glucose" : "MP")"/>
+            @if (compound)
+            {
+                <label class="form-label mt-3" for="wiki-icon-label">Custom compound label (optional)</label>
+                <input id="wiki-icon-label" class="form-control" @bind="label" maxlength="120"/>
+            }
+            <StatusMessageShower Message="@error" Type="SiteNoticeType.Danger"/>
+        </div>
+        <div class="modal-footer">
+            <Button ButtonStyle="secondary" OnPressed="@Cancel">Cancel</Button>
+            <Button type="submit" OnPressed="@Accept">Insert</Button>
+        </div>
+    </form>
+</BootstrapModal>
+
+@code {
+    private bool compound = true;
+    private string name = string.Empty;
+    private string? label;
+    private string? error;
+
+    [CascadingParameter]
+    public BlazoredModalInstance ModalInstance { get; set; } = null!;
+
+    private Task Accept()
+    {
+        if (name.Length == 0 || name.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('_' or '-')) ||
+            label?.IndexOfAny(['[', ']']) >= 0)
+        {
+            error = "Use letters, digits, underscores or hyphens in the icon name and a plain-text label.";
+            return Task.CompletedTask;
+        }
+
+        var markup = compound ? $"[thrive:compound type=\"{name}\"]{label}[/thrive:compound]" :
+            $"[thrive:icon]{name}[/thrive:icon]";
+        return ModalInstance.CloseAsync(ModalResult.Ok(markup));
+    }
+
+    private Task Cancel()
+    {
+        return ModalInstance.CancelAsync();
+    }
+}

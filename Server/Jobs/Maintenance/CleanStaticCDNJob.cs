@@ -1,6 +1,7 @@
 namespace RevolutionaryWebApp.Server.Jobs.Maintenance;
 
 using System;
+using System.Collections.Generic;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -17,6 +18,7 @@ public class CleanStaticCDNJob : MaintenanceJobBase
     private readonly IHttpClientFactory clientFactory;
     private readonly string? bunnyAPIKey;
     private readonly Uri? baseUrl;
+    private readonly Uri? wikiAssetBase;
 
     public CleanStaticCDNJob(ILogger<CleanStaticCDNJob> logger, IConfiguration configuration,
         ApplicationDbContext operationDb, NotificationsEnabledDb operationStatusDb,
@@ -25,12 +27,16 @@ public class CleanStaticCDNJob : MaintenanceJobBase
         this.clientFactory = clientFactory;
         bunnyAPIKey = configuration["CDN:BunnyCDN:APIKey"];
         baseUrl = configuration.GetLiveWWWBaseUrl();
+        if (!string.IsNullOrEmpty(configuration.GetCDNPrefixWWW()))
+        {
+            wikiAssetBase = new Uri(configuration.GetCDNPrefixWWW() + "/");
+        }
     }
 
     protected override async Task RunOperation(ExecutedMaintenanceOperation operationData,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrEmpty(bunnyAPIKey) || baseUrl == null)
+        if (string.IsNullOrEmpty(bunnyAPIKey) || (baseUrl == null && wikiAssetBase == null))
         {
             operationData.Failed = true;
             operationData.ExtendedDescription = "No CDN API key found (or base URL missing)";
@@ -42,10 +48,26 @@ public class CleanStaticCDNJob : MaintenanceJobBase
 
         using var client = clientFactory.CreateClient("bunny");
 
-        foreach (var asset in StaticAssets)
+        var targets = new HashSet<Uri>();
+        if (baseUrl != null)
         {
-            var finalUrl = new Uri(baseUrl, asset).ToString();
+            foreach (var asset in StaticAssets)
+                targets.Add(new Uri(baseUrl, asset));
+        }
 
+        if (wikiAssetBase != null)
+        {
+            targets.Add(new Uri(wikiAssetBase, "css/wiki.css"));
+            targets.Add(new Uri(wikiAssetBase, "css/app.css"));
+            targets.Add(new Uri(wikiAssetBase, "js/wiki.js"));
+            targets.Add(new Uri(wikiAssetBase, "interop.js"));
+            targets.Add(new Uri(wikiAssetBase, "page.js"));
+            targets.Add(new Uri(wikiAssetBase, "images/wiki/*"));
+        }
+
+        foreach (var target in targets)
+        {
+            var finalUrl = target.AbsoluteUri;
             try
             {
                 var request = new HttpRequestMessage(HttpMethod.Post, "purge" + QueryString.Create("url", finalUrl));

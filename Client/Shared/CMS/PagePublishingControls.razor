@@ -6,9 +6,12 @@
             <label class="form-label me-1" for="@($"editedPage{Data.Id}Visibility")">Update Page Visibility</label>
             <select class="form-select" id="@($"editedPage{Data.Id}Visibility")" @bind="Data.Visibility"
                     @bind:after="@ReportChanges">
-                @foreach (var name in Enum.GetNames<PageVisibility>())
+                @foreach (var visibility in Enum.GetValues<PageVisibility>())
                 {
-                    <option value="@name">@name</option>
+                    if (visibility != PageVisibility.VisibleToDevelopers || AllowPrivate)
+                    {
+                        <option value="@visibility">@visibility</option>
+                    }
                 }
             </select>
         </div>
@@ -29,26 +32,37 @@
                 actions will run.
             </p>
 
-            <p> Permalink will be automatically set, but you can set it manually below
-                (it should be <c>for-example-like-this</c>):
-            </p>
+            @if (Data.Type != PageType.WikiPage)
+            {
+                <p> Permalink will be automatically set, but you can set it manually below
+                    (it should be
+                    <c>for-example-like-this</c>
+                    ):
+                </p>
 
-            <div class="row">
-                <div class="mb-3 col-md-12">
-                    <label class="form-label me-1" for="@($"editedPage{Data.Id}PublishLink")">Permalink</label>
-                    <input type="text" class="form-control" id="@($"editedPage{Data.Id}PublishLink")" @bind="Data.Permalink"
-                           @bind:after="@ReportChanges"
-                           placeholder="Permalink (optional)">
-                    <div class="form-text">
-                        Automatic permalink: @VersionedPageDTO.GeneratePermalinkFromTitle(Data.Title)
+                <div class="row">
+                    <div class="mb-3 col-md-12">
+                        <label class="form-label me-1" for="@($"editedPage{Data.Id}PublishLink")">Permalink</label>
+                        <input type="text" class="form-control" id="@($"editedPage{Data.Id}PublishLink")"
+                               @bind="Data.Permalink"
+                               @bind:after="@ReportChanges"
+                               placeholder="Permalink (optional)">
+                        <div class="form-text">
+                            Automatic permalink: @VersionedPageDTO.GeneratePermalinkFromTitle(Data.Title)
+                        </div>
                     </div>
                 </div>
-            </div>
 
-            <p>
-                Changing the permalink after publishing should basically be <strong>never</strong> done as that breaks
-                all existing links anywhere to the page.
-            </p>
+                <p>
+                    Changing the permalink after publishing should basically be <strong>never</strong> done as that
+                    breaks
+                    all existing links anywhere to the page.
+                </p>
+            }
+        }
+        else if (Data.Type == PageType.WikiPage)
+        {
+            <p>Developer-only pages are served under <code>/private/wiki/</code>.</p>
         }
         else
         {
@@ -67,6 +81,9 @@
 
     [Parameter]
     public Action? OnPropertiesChanged { get; set; }
+
+    [Parameter]
+    public bool AllowPrivate { get; set; } = true;
 
     protected override void OnParametersSet()
     {

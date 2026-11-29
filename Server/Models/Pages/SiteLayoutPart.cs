@@ -87,16 +87,20 @@ public class SiteLayoutPart : UpdateableModel, IUpdateNotifications
         };
     }
 
-    public RenderingLayoutPart GetRenderingData(string activeLink, IMediaLinkConverter linkConverter)
+    public RenderingLayoutPart GetRenderingData(string activeLink, IMediaLinkConverter linkConverter,
+        string wikiBase = WikiRoutes.PublicPrefix)
     {
         string? linkTarget = null;
         bool active = false;
 
         if (LinkTarget != null)
         {
-            var isPageLink = LinkTarget.StartsWith("page:");
-
-            if (isPageLink)
+            if (WikiRoutes.ResolveLinkTarget(LinkTarget) is { } path)
+            {
+                linkTarget = wikiBase + path;
+                active = path == activeLink;
+            }
+            else if (LinkTarget.StartsWith("page:", StringComparison.Ordinal))
             {
                 var permalink = LinkTarget.Substring(5);
 

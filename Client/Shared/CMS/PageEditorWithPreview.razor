@@ -1,4 +1,5 @@
 @inject IJSRuntime JS
+@using RevolutionaryWebApp.Shared.Models.Pages
 <h3>Markdown Editor</h3>
 <small>
     Edit this page's content below in <a href="https://commonmark.org/help/" target="_blank">markdown</a>
@@ -32,6 +33,15 @@
         <Button Small="@true" OnPressed="@InsertYoutube" ButtonStyle="secondary">
             <i class="fa-brands fa-youtube" aria-hidden="true"></i> YouTube
         </Button>
+        @if (Wiki)
+        {
+            <Button Small="@true" OnPressed="@InsertFloatingImage" ButtonStyle="secondary">Float image</Button>
+            <Button Small="@true" OnPressed="@(() => InsertBlock(WikiInfoBox.Organelle.MarkdownTemplate()))"
+                    ButtonStyle="secondary">Organelle box</Button>
+            <Button Small="@true" OnPressed="@(() => InsertBlock(WikiInfoBox.Stage.MarkdownTemplate()))"
+                    ButtonStyle="secondary">Stage box</Button>
+            <Button Small="@true" OnPressed="@InsertWikiIcon" ButtonStyle="secondary">Thrive icon</Button>
+        }
         </div>
     </div>
     <div class="row">
@@ -49,7 +59,8 @@
                 @if (showPreview)
                 {
                     @* TODO: should pages use all markdown features, or at least when official pages / posts? *@
-                    <MarkdownRenderer MarkdownText="@Text" AllMarkdownFeatures="@false"
+                    <MarkdownRenderer MarkdownText="@Text" AllMarkdownFeatures="@false" Wiki="@Wiki"
+                                      Class="@(Wiki ? "wiki-content" : null)"
                                       UpdateRenderDelay="@TimeSpan.FromSeconds(2)"/>
                 }
                 else
@@ -95,6 +106,9 @@
 
     [Parameter]
     public string? ForceText { get; set; }
+
+    [Parameter]
+    public bool Wiki { get; set; }
 
     private string Text => editedText ?? OriginalText;
 
@@ -195,6 +209,29 @@
         return InsertFromDialog<SelectMediaImage>("Insert image", block: true);
     }
 
+    private Task InsertFloatingImage()
+    {
+        return InsertFromDialog<SelectMediaImage>("Float image on the right", block: true, wikiFigure: true);
+    }
+
+    private Task InsertWikiIcon()
+    {
+        return InsertFromDialog<InsertWikiIcon>("Insert Thrive icon");
+    }
+
+    private async Task InsertBlock(string markdown)
+    {
+        var (type, start, end) = await GetSelectionOrCaret();
+        if (type == SelectionType.None)
+            return;
+
+        start = Math.Clamp(start, 0, Text.Length);
+        end = type == SelectionType.SelectionRange ? Math.Clamp(end, start, Text.Length) : start;
+        markdown = $"\n\n{markdown}\n\n";
+        SpliceText(start, end - start, markdown);
+        await FocusAndSetCaretPosition(start + markdown.Length);
+    }
+
     private Task InsertTable()
     {
         return InsertFromDialog<InsertMarkdownTable>("Insert table", block: true);
@@ -205,7 +242,8 @@
         return InsertFromDialog<InsertYoutubeVideo>("Embed YouTube video", block: true);
     }
 
-    private async Task InsertFromDialog<T>(string title, bool block = false, bool useSelectedText = false)
+    private async Task InsertFromDialog<T>(string title, bool block = false, bool useSelectedText = false,
+        bool wikiFigure = false)
         where T : ComponentBase
     {
         var (type, start, end) = await GetSelectionOrCaret();
@@ -217,7 +255,13 @@
 
         var parameters = new ModalParameters();
         if (useSelectedText)
+        {
             parameters.Add(nameof(InsertPageLink.SelectedText), Text.Substring(start, end - start));
+            parameters.Add(nameof(InsertPageLink.Wiki), Wiki);
+        }
+
+        if (wikiFigure)
+            parameters.Add(nameof(SelectMediaImage.WikiFigure), true);
 
         var modal = Modal.Show<T>(title, parameters);
         var result = await modal.Result;

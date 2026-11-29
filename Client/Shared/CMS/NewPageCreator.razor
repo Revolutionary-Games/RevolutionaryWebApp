@@ -22,6 +22,12 @@
             </div>
         </div>
 
+        @if (Wiki)
+        {
+            <WikiCategoryPicker @bind-CategoryId="@newCategoryId" Disabled="@processingNewForm"/>
+        }
+        else
+        {
         @* TODO: templates *@
         <div class="row">
             <div class="mb-3 col-md-12">
@@ -33,6 +39,7 @@
                 </select>
             </div>
         </div>
+        }
 
         <StatusMessageShower Message="@createMessage" Type="@createMessageType" />
         <Button class="my-1" Enabled="@CanCreateNew" OnPressed="@CreateNew" Spinner="@processingNewForm">
@@ -55,6 +62,7 @@
     private bool showNewForm;
     private bool processingNewForm;
     private long? newTemplate;
+    private long? newCategoryId;
     private string? newTitle;
 
     [Parameter]
@@ -65,7 +73,11 @@
     [EditorRequired]
     public string CreateAPIEndpoint { get; set; } = string.Empty;
 
-    private bool CanCreateNew => !processingNewForm && !string.IsNullOrEmpty(newTitle);
+    [Parameter]
+    public bool Wiki { get; set; }
+
+    private bool CanCreateNew => !processingNewForm && !string.IsNullOrEmpty(newTitle) &&
+        (!Wiki || newCategoryId.HasValue);
 
     private void ToggleCreateNew()
     {
@@ -81,6 +93,7 @@
             // Reset form status
             newTitle = null;
             newTemplate = null;
+            newCategoryId = null;
 
             // templateParameters.Clear();
         }
@@ -88,7 +101,7 @@
         StateHasChanged();
     }
 
-    private async void CreateNew()
+    private async Task CreateNew()
     {
         createMessageType = SiteNoticeType.Danger;
 
@@ -114,6 +127,7 @@
                 LatestContent = "(new)",
                 LastEditComment = "Initial page version",
                 VersionNumber = 1,
+                WikiCategoryId = newCategoryId,
             });
         }
         catch (HttpRequestException e)

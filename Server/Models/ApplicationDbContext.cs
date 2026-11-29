@@ -867,6 +867,26 @@ public class ApplicationDbContext : DbContext
                 .OnDelete(DeleteBehavior.SetNull);
             entity.HasOne(d => d.LastEditor).WithMany(p => p.LastEditedPages)
                 .OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(p => p.WikiCategory).WithMany().OnDelete(DeleteBehavior.Restrict);
+
+            // Site pages/posts share a namespace. Wiki titles and permalinks are independent.
+            entity.HasIndex(p => p.Title, "IX_VersionedPages_Title").IsUnique().HasFilter("type <> 3");
+            entity.HasIndex(p => p.Permalink, "IX_VersionedPages_Permalink").IsUnique()
+                .HasFilter("type <> 3 AND permalink IS NOT NULL");
+            entity.HasIndex(p => p.Title, "IX_VersionedPages_WikiTitle").IsUnique().HasFilter("type = 3");
+            entity.HasIndex(p => p.Permalink, "IX_VersionedPages_WikiPermalink").IsUnique()
+                .HasFilter("type = 3 AND permalink IS NOT NULL");
+
+            if (Database.IsNpgsql())
+            {
+                entity.HasGeneratedTsVectorColumn(p => p.WikiSearchVector!, "simple",
+                    p => new { p.Title, p.WikiSearchText });
+                entity.HasIndex(p => p.WikiSearchVector).HasMethod("GIN").HasFilter("type = 3 AND NOT deleted");
+            }
+            else
+            {
+                entity.Ignore(p => p.WikiSearchVector);
+            }
         });
 
         modelBuilder.Entity<WikiCategory>().HasOne(c => c.Parent).WithMany().OnDelete(DeleteBehavior.Restrict);

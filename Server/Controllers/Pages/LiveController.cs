@@ -68,12 +68,10 @@ public class LiveController : Controller
     [NonAction]
     public static async Task<List<SiteLayoutPart>> GetSiteLayoutParts(ApplicationDbContext database, PageType pageType)
     {
-        if (pageType == PageType.WikiPage)
-        {
-            // TODO: wiki handling
-        }
-
-        return await database.SiteLayoutParts.AsNoTracking().Where(l => l.Enabled).OrderBy(l => l.Order).ToListAsync();
+        var wiki = pageType == PageType.WikiPage;
+        return await database.SiteLayoutParts.AsNoTracking()
+            .Where(l => l.Enabled && l.PartType == SiteLayoutPartType.WikiSidebar == wiki)
+            .OrderBy(l => l.Order).ToListAsync();
     }
 
     [NonAction]

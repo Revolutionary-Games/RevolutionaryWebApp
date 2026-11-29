@@ -5,10 +5,20 @@
     <div class="modal-body">
         <p>Browse to a folder and select an image. You can also drop images into a writable folder to upload them.</p>
         <Media SelectionMode="@true" OnImageSelected="@OnImageSelected" BasePath="/media/" RootFolderName="Media"/>
-        <div class="form-check mt-3">
-            <input class="form-check-input" type="checkbox" id="@centerCheckboxId" @bind="centerImage"/>
-            <label class="form-check-label" for="@centerCheckboxId">Center image</label>
-        </div>
+        @if (WikiFigure)
+        {
+            <div class="mt-3">
+                <label class="form-label" for="@captionId">Caption (Markdown)</label>
+                <input class="form-control" id="@captionId" @bind="caption"/>
+            </div>
+        }
+        else
+        {
+            <div class="form-check mt-3">
+                <input class="form-check-input" type="checkbox" id="@centerCheckboxId" @bind="centerImage"/>
+                <label class="form-check-label" for="@centerCheckboxId">Center image</label>
+            </div>
+        }
         <div class="form-check">
             <input class="form-check-input" type="checkbox" id="@fullSizeCheckboxId" @bind="allowFullSize"/>
             <label class="form-check-label" for="@fullSizeCheckboxId">Allow viewing full size</label>
@@ -27,13 +37,18 @@
 @code {
     private readonly string centerCheckboxId = $"centerImage-{Guid.NewGuid():N}";
     private readonly string fullSizeCheckboxId = $"allowFullSize-{Guid.NewGuid():N}";
+    private readonly string captionId = $"wikiCaption-{Guid.NewGuid():N}";
 
     private MediaBrowserEntry? selectedImage;
+    private string? caption;
     private bool centerImage;
     private bool allowFullSize = true;
 
     [CascadingParameter]
     public BlazoredModalInstance ModalInstance { get; set; } = null!;
+
+    [Parameter]
+    public bool WikiFigure { get; set; }
 
     private void OnImageSelected(MediaBrowserEntry? image)
     {
@@ -46,8 +61,15 @@
             return Task.CompletedTask;
 
         var markdown = selectedImage.GetMarkdown(allowFullSize);
-        if (centerImage)
+        if (WikiFigure)
+        {
+            var captionText = string.IsNullOrWhiteSpace(caption) ? string.Empty : $"\n\n{caption.Trim()}";
+            markdown = $":::wiki-float-right\n{markdown}{captionText}\n:::";
+        }
+        else if (centerImage)
+        {
             markdown = $"[center]{markdown}[/center]";
+        }
 
         return ModalInstance.CloseAsync(ModalResult.Ok(markdown));
     }
@@ -56,4 +78,5 @@
     {
         return ModalInstance.CancelAsync();
     }
+
 }

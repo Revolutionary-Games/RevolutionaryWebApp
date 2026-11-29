@@ -1,0 +1,213 @@
+namespace RevolutionaryWebApp.Server.Tests.Controllers.Tests.Pages;
+
+using System;
+using System.Diagnostics;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using AngleSharp.Html.Parser;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Distributed;
+using Microsoft.Extensions.Configuration;
+using NSubstitute;
+using Server.Controllers.Pages;
+using Server.Models;
+using Server.Models.Pages;
+using Server.Services;
+using Shared.Models.Pages;
+using Shared.Services;
+using Xunit;
+
+public class WikiPublishingTests
+{
+    private readonly WikiContentService content;
+    private readonly PageRenderer renderer;
+
+    public WikiPublishingTests()
+    {
+        var configuration = new ConfigurationManager
+        {
+            ["BaseUrl"] = "https://origin.example/",
+            ["CDN:WikiUrl"] = "https://cdn.example/wiki/",
+            ["MediaStorage:Download:URL"] = "https://media.example/",
+        };
+        var converter = new MediaLinkConverter(configuration);
+        var markdown = new MarkdownService(new HtmlSanitizerService(), new MarkdownBbCodeService(converter));
+        content = new WikiContentService(markdown, configuration);
+        renderer = new PageRenderer(configuration, markdown, converter, content);
+    }
+
+    [Fact]
+    public async Task ArticleRendersWikiFormattingAndContents()
+    {
+        var page = MakeArticle("Mitochondrion", """
+            :::wiki-infobox-organelle
+            ![Organelle model](/images/model.png)
+
+            | Field | Value |
+            | --- | --- |
+            | Base Cost (MP) | 45 |
+            | Upgrades | |
+            :::
+
+            Lead with [thrive:compound type="glucose"][/thrive:compound] and [MP](/glossary).
+
+            ## Requirements
+            ### Details
+            [Nucleus](wiki:Nucleus#section-details)
+
+            :::wiki-float-right
+            ![Image](/images/example.png)
+
+            A **caption**.
+            :::
+
+            ## Requirements
+            A second section with `[thrive:icon]MP[/thrive:icon]` as an example.
+            """);
+        var rendered = await renderer.RenderPage(page, content.PublicBase, [], true, null, Stopwatch.StartNew(), true);
+        using var html = new HtmlParser().ParseDocument(rendered.RenderedHtml);
+        Assert.Equal("Organelle model", html.QuerySelector("aside.wiki-infobox img")?.GetAttribute("alt"));
+        Assert.Equal("Base Cost (MP)", html.QuerySelector("aside.wiki-infobox th[scope=row]")?.TextContent);
+        Assert.Single(html.QuerySelectorAll("aside.wiki-infobox tr"));
+        Assert.Equal("A caption.", html.QuerySelector("figure.wiki-float-right figcaption")?.TextContent);
+        Assert.Equal("Glucose", html.QuerySelector("p .wiki-inline-icon strong")?.TextContent);
+        Assert.Contains("Glucose.svg", html.QuerySelector("p .wiki-inline-icon img")?.GetAttribute("src"));
+        Assert.Equal("[thrive:icon]MP[/thrive:icon]", html.QuerySelector("code")?.TextContent);
+        Assert.Equal(["#section-requirements", "#section-details", "#section-requirements-2"],
+            html.QuerySelectorAll(".wiki-contents a").Select(a => a.GetAttribute("href")));
+        Assert.NotNull(html.QuerySelector(".wiki-contents ul ul a"));
+        Assert.NotNull(html.QuerySelector("a[href='https://cdn.example/wiki/Nucleus#section-details']"));
+    }
+
+    [Fact]
+    public async Task PublicHistoryKeepsDeveloperRevisionsPrivateAfterPublication()
+    {
+        await using var database = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var page = MakeArticle("Example", "First public revision");
+        var hidden = page.CreatePreviousVersion(1, "Developer-only text");
+        hidden.WikiVisibility = PageVisibility.VisibleToDevelopers;
+        hidden.EditComment = "Developer-only comment";
+        page.LatestContent = "Second public revision";
+        var publicRevision = page.CreatePreviousVersion(2, "First public revision");
+        publicRevision.WikiVisibility = PageVisibility.Public;
+        await database.VersionedPages.AddAsync(page);
+        await database.PageVersions.AddRangeAsync(hidden, publicRevision);
+        await database.SaveChangesAsync();
+        var cache = new CustomMemoryCache();
+        using var memory = cache.Cache;
+        var controller = new WikiController(database, renderer, content, cache, Substitute.For<IDistributedCache>())
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+        };
+        controller.Request.Headers["X-Pull"] = "test";
+
+        var history = Assert.IsType<WikiViewModel>(Assert.IsType<ViewResult>(await controller.History("Example", null))
+            .Model);
+        Assert.Equal([3, 2], history.Revisions.Select(r => r.Version));
+        var earlier = Assert.IsType<WikiViewModel>(Assert.IsType<ViewResult>(await controller.Revision("Example", 2))
+            .Model);
+        Assert.Contains("First public revision", earlier.Article?.RenderedHtml);
+        Assert.DoesNotContain("Developer-only", earlier.Article?.RenderedHtml);
+        await controller.Revision("Example", 1);
+        Assert.Equal(404, controller.Response.StatusCode);
+        Assert.Contains("no-store", controller.Response.Headers.CacheControl.ToString());
+    }
+
+    [Fact]
+    public async Task CDNRedirectUsesWikiBaseAndPreservesSearchQuery()
+    {
+        await using var database = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var cache = new CustomMemoryCache();
+        using var memory = cache.Cache;
+        var controller = new WikiController(database, renderer, content, cache, Substitute.For<IDistributedCache>())
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+        };
+        controller.Request.QueryString = new QueryString("?q=ATP%20storage");
+        var redirect = Assert.IsType<RedirectResult>(
+            await controller.Suggestions("ATP storage", CancellationToken.None));
+        Assert.Equal("https://cdn.example/wiki/search/suggestions?q=ATP%20storage", redirect.Url);
+        Assert.True(redirect.Permanent);
+        var categoryRedirect = Assert.IsType<RedirectResult>(await controller.Category("Organelles"));
+        Assert.Equal("https://cdn.example/wiki/Category:Organelles", categoryRedirect.Url);
+    }
+
+    [Fact]
+    public void WikiSidebarResolvesWikiPageAndCategoryLinks()
+    {
+        var (sidebar, _, _) = renderer.ProcessLayoutParts(
+        [
+            new SiteLayoutPart("wiki:Category:Organelles", "Organelles", SiteLayoutPartType.WikiSidebar),
+            new SiteLayoutPart("wiki:Mitochondrion", "Mitochondrion", SiteLayoutPartType.WikiSidebar),
+        ], "Category:Organelles");
+        Assert.NotNull(sidebar);
+        Assert.Equal("https://cdn.example/wiki/Category:Organelles", sidebar[0].LinkTarget);
+        Assert.True(sidebar[0].Active);
+        Assert.Equal("https://cdn.example/wiki/Mitochondrion", sidebar[1].LinkTarget);
+    }
+
+    [Fact]
+    public void ExportProducesThriveopediaRegistryAndExcludesPrivateAndWebOnlyPages()
+    {
+        var categories = new[]
+        {
+            new WikiCategory
+            {
+                Id = 1,
+                Name = "Organelles",
+                Permalink = "Organelles",
+                Introduction = "Read more.",
+                ThriveopediaSection = ThriveopediaSection.Organelles,
+            },
+            new WikiCategory { Id = 2, Name = "Energy", Permalink = "Energy", ParentId = 1 },
+        };
+        var page = MakeArticle("Mitochondrion", """
+            :::wiki-infobox-organelle
+            | Field | Value |
+            | --- | --- |
+            | Base Cost (MP) | 45 |
+            | Internal Name | mitochondrion |
+            :::
+
+            [thrive:compound type="glucose"][/thrive:compound]
+
+            ## Requirements
+            See [Nucleus](wiki:Nucleus).
+            """);
+        page.ThriveopediaStages = ThriveopediaStages.Microbe | ThriveopediaStages.Multicellular;
+        var webOnly = MakeArticle("Web_Only", "Web content");
+        webOnly.WikiWebOnly = true;
+        var privatePage = MakeArticle("Private", "Private text");
+        privatePage.Visibility = PageVisibility.VisibleToDevelopers;
+
+        var exported = new WikiExportService(content).Export(categories,
+            [page, MakeArticle("Nucleus", "Public nucleus text"), webOnly, privatePage]);
+        Assert.Equal("OrganellesRoot", exported.Wiki.OrganellesRoot?.InternalName);
+        Assert.Equal(2, exported.Wiki.Organelles.Count);
+        var organelle = exported.Wiki.Organelles[0];
+        Assert.Equal("mitochondrion", organelle.InternalName);
+        Assert.Equal([0, 1], organelle.RestrictedToStages);
+        Assert.Equal("45", Assert.Single(organelle.InfoboxData).DisplayedValue);
+        Assert.Equal("[thrive:compound type=\"glucose\"][/thrive:compound]",
+            exported.English[organelle.Sections[0].SectionBody]);
+        Assert.Contains("[url=thriveopedia:Nucleus]Nucleus[/url]", exported.English[organelle.Sections[1].SectionBody]);
+        Assert.DoesNotContain("Private text", exported.English.Values);
+    }
+
+    private static VersionedPage MakeArticle(string slug, string markdown)
+    {
+        return new VersionedPage(slug.Replace('_', ' '))
+        {
+            Permalink = slug,
+            Type = PageType.WikiPage,
+            WikiCategoryId = 2,
+            Visibility = PageVisibility.Public,
+            LatestContent = markdown,
+        };
+    }
+}
