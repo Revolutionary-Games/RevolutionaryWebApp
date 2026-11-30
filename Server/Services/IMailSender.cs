@@ -8,9 +8,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using Hangfire;
 using Jobs;
+using Mailboxes;
 using MailKit;
 using MailKit.Net.Smtp;
-using MailKit.Security;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using MimeKit;
@@ -140,20 +140,8 @@ public class MailSender : BaseEmailConfig, IMailSender
 
         await using var smtp = new SmtpClient();
 
-        SecureSocketOptions connectMode = SecureSocketOptions.StartTls;
-
-        if (!RequireTls)
-            connectMode = SecureSocketOptions.StartTlsWhenAvailable;
-
-        // When using ssl port, switch to SSL mode
-        if (Port == 465)
-            connectMode = SecureSocketOptions.SslOnConnect;
-
-        await smtp.ConnectAsync(Host, Port, connectMode, cancellationToken);
-
-        // Only authenticate if we have a password set
-        if (!string.IsNullOrEmpty(EmailPassword))
-            await smtp.AuthenticateAsync(FromAddress, EmailPassword, cancellationToken);
+        await MailboxConnections.ConnectSmtp(smtp, Host, Port, MailboxConnections.SmtpSecurity(Port, RequireTls),
+            FromAddress, EmailPassword, cancellationToken);
 
         logger.LogInformation("Sending email to {Recipient} with category {Category}", request.Recipient,
             request.Category);

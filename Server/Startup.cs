@@ -32,6 +32,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
 using Models;
 using Services;
+using Services.Mailboxes;
 using Shared.Services;
 using SharedBase.Utilities;
 using StackExchange.Redis;
@@ -134,6 +135,7 @@ public class Startup
         else
         {
             Console.WriteLine("No data protection storage configured, this should only be allowed in EF scripts");
+            services.AddDataProtection().SetApplicationName("RevolutionaryWebApp");
         }
 
         services.AddMemoryCache();
@@ -367,6 +369,11 @@ public class Startup
 
         // Prefer the queue sender to not make operations wait for emails to be sent
         services.AddScoped<IMailSender, MailSender>();
+        services.AddSingleton<MailboxConnections>();
+        services.AddSingleton<MailboxSynchronizer>();
+        services.AddScoped<MailboxOutbox>();
+        services.AddHostedService<MailboxImapWorker>();
+        services.AddHostedService<MailboxDeliveryWorker>();
         services.AddScoped<EmailTokens>();
 
         services.AddScoped<CSRFCheckerMiddleware>();

@@ -2571,9 +2571,27 @@ namespace RevolutionaryWebApp.Server.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
 
+                    b.Property<string>("Address")
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)")
+                        .HasColumnName("address");
+
+                    b.Property<bool>("Archived")
+                        .HasColumnType("boolean")
+                        .HasColumnName("archived");
+
                     b.Property<bool>("Disabled")
                         .HasColumnType("boolean")
                         .HasColumnName("disabled");
+
+                    b.Property<string>("ImapHost")
+                        .HasMaxLength(253)
+                        .HasColumnType("character varying(253)")
+                        .HasColumnName("imap_host");
+
+                    b.Property<int?>("ImapPort")
+                        .HasColumnType("integer")
+                        .HasColumnName("imap_port");
 
                     b.Property<DateTime?>("LastCleanUtc")
                         .HasColumnType("timestamp with time zone")
@@ -2593,18 +2611,53 @@ namespace RevolutionaryWebApp.Server.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("name");
 
+                    b.Property<string>("NormalizedAddress")
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)")
+                        .HasColumnName("normalized_address");
+
                     b.Property<string>("Password")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
                         .HasColumnName("password");
+
+                    b.Property<string>("ProtectedPassword")
+                        .HasColumnType("text")
+                        .HasColumnName("protected_password");
+
+                    b.Property<bool>("SendingEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("sending_enabled");
+
+                    b.Property<string>("SmtpHost")
+                        .HasMaxLength(253)
+                        .HasColumnType("character varying(253)")
+                        .HasColumnName("smtp_host");
+
+                    b.Property<int?>("SmtpPort")
+                        .HasColumnType("integer")
+                        .HasColumnName("smtp_port");
+
+                    b.Property<Guid>("SourceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_id");
 
                     b.Property<string>("Username")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
                         .HasColumnName("username");
 
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("version");
+
                     b.HasKey("Id")
                         .HasName("pk_mailboxes");
+
+                    b.HasIndex("NormalizedAddress")
+                        .IsUnique()
+                        .HasDatabaseName("ix_mailboxes_normalized_address");
 
                     b.ToTable("mailboxes", (string)null);
 
@@ -2612,9 +2665,303 @@ namespace RevolutionaryWebApp.Server.Migrations
                         new
                         {
                             Id = 1L,
+                            Archived = false,
                             Disabled = false,
-                            Name = "NotificationsReply"
+                            Name = "NotificationsReply",
+                            SendingEnabled = false,
+                            SourceId = new Guid("00000000-0000-0000-0000-000000000000"),
+                            Version = new Guid("00000000-0000-0000-0000-000000000000")
                         });
+                });
+
+            modelBuilder.Entity("RevolutionaryWebApp.Server.Models.Mailboxes.MailboxDelivery", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long?>("AttemptById")
+                        .HasColumnType("bigint")
+                        .HasColumnName("attempt_by_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Error")
+                        .HasColumnType("text")
+                        .HasColumnName("error");
+
+                    b.Property<DateTime?>("FailureSince")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("failure_since");
+
+                    b.Property<string>("FromAddress")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)")
+                        .HasColumnName("from_address");
+
+                    b.Property<bool>("IsTest")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_test");
+
+                    b.Property<long?>("MailboxId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("mailbox_id");
+
+                    b.Property<byte[]>("Mime")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("mime");
+
+                    b.Property<DateOnly>("QuotaDay")
+                        .HasColumnType("date")
+                        .HasColumnName("quota_day");
+
+                    b.Property<string>("Recipient")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)")
+                        .HasColumnName("recipient");
+
+                    b.Property<long?>("RequestedById")
+                        .HasColumnType("bigint")
+                        .HasColumnName("requested_by_id");
+
+                    b.Property<bool>("RequiresGrant")
+                        .HasColumnType("boolean")
+                        .HasColumnName("requires_grant");
+
+                    b.Property<DateTime?>("SentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_at");
+
+                    b.Property<Guid>("SourceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_id");
+
+                    b.Property<DateTime?>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer")
+                        .HasColumnName("status");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("subject");
+
+                    b.Property<DateTime?>("SubmissionStartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("submission_started_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_mailbox_deliveries");
+
+                    b.HasIndex("AttemptById")
+                        .HasDatabaseName("ix_mailbox_deliveries_attempt_by_id");
+
+                    b.HasIndex("RequestedById")
+                        .HasDatabaseName("ix_mailbox_deliveries_requested_by_id");
+
+                    b.HasIndex("Status", "Id")
+                        .HasDatabaseName("ix_mailbox_deliveries_status_id");
+
+                    b.HasIndex("MailboxId", "SourceId", "Status", "SentAt")
+                        .HasDatabaseName("ix_mailbox_deliveries_mailbox_id_source_id_status_sent_at");
+
+                    b.ToTable("mailbox_deliveries", (string)null);
+                });
+
+            modelBuilder.Entity("RevolutionaryWebApp.Server.Models.Mailboxes.MailboxFolder", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<char?>("Delimiter")
+                        .HasColumnType("character(1)")
+                        .HasColumnName("delimiter");
+
+                    b.Property<string>("FullName")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("full_name");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer")
+                        .HasColumnName("kind");
+
+                    b.Property<long>("MailboxId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("mailbox_id");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<bool>("Selectable")
+                        .HasColumnType("boolean")
+                        .HasColumnName("selectable");
+
+                    b.Property<Guid>("SourceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_id");
+
+                    b.Property<int>("SyncedCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("synced_count");
+
+                    b.Property<decimal>("SyncedModSeq")
+                        .HasColumnType("numeric")
+                        .HasColumnName("synced_mod_seq");
+
+                    b.Property<long?>("SyncedUidNext")
+                        .HasColumnType("bigint")
+                        .HasColumnName("synced_uid_next");
+
+                    b.Property<long>("UidValidity")
+                        .HasColumnType("bigint")
+                        .HasColumnName("uid_validity");
+
+                    b.HasKey("Id")
+                        .HasName("pk_mailbox_folders");
+
+                    b.HasIndex("MailboxId", "SourceId")
+                        .HasDatabaseName("ix_mailbox_folders_mailbox_id_source_id");
+
+                    b.ToTable("mailbox_folders", (string)null);
+                });
+
+            modelBuilder.Entity("RevolutionaryWebApp.Server.Models.Mailboxes.MailboxGrant", b =>
+                {
+                    b.Property<long>("MailboxId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("mailbox_id");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("user_id");
+
+                    b.Property<bool>("CanSend")
+                        .HasColumnType("boolean")
+                        .HasColumnName("can_send");
+
+                    b.HasKey("MailboxId", "UserId")
+                        .HasName("pk_mailbox_grants");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_mailbox_grants_user_id");
+
+                    b.ToTable("mailbox_grants", (string)null);
+                });
+
+            modelBuilder.Entity("RevolutionaryWebApp.Server.Models.Mailboxes.MailboxMessage", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("FolderId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("folder_id");
+
+                    b.Property<bool>("IsRead")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_read");
+
+                    b.Property<byte[]>("Mime")
+                        .HasColumnType("bytea")
+                        .HasColumnName("mime");
+
+                    b.Property<string>("MoveError")
+                        .HasColumnType("text")
+                        .HasColumnName("move_error");
+
+                    b.Property<int?>("PendingMove")
+                        .HasColumnType("integer")
+                        .HasColumnName("pending_move");
+
+                    b.Property<bool>("ReadSyncPending")
+                        .HasColumnType("boolean")
+                        .HasColumnName("read_sync_pending");
+
+                    b.Property<DateTime>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("received_at");
+
+                    b.Property<bool>("RemoteDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("remote_deleted");
+
+                    b.Property<string>("Sender")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("sender");
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("size_bytes");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("subject");
+
+                    b.Property<long>("Uid")
+                        .HasColumnType("bigint")
+                        .HasColumnName("uid");
+
+                    b.HasKey("Id")
+                        .HasName("pk_mailbox_messages");
+
+                    b.HasIndex("FolderId", "Uid")
+                        .IsUnique()
+                        .HasDatabaseName("ix_mailbox_messages_folder_id_uid");
+
+                    b.HasIndex("FolderId", "ReceivedAt", "Id")
+                        .HasDatabaseName("ix_mailbox_messages_folder_id_received_at_id");
+
+                    b.ToTable("mailbox_messages", (string)null);
+                });
+
+            modelBuilder.Entity("RevolutionaryWebApp.Server.Models.Mailboxes.MailboxSendQuota", b =>
+                {
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("user_id");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date")
+                        .HasColumnName("day");
+
+                    b.Property<int>("Count")
+                        .HasColumnType("integer")
+                        .HasColumnName("count");
+
+                    b.HasKey("UserId", "Day")
+                        .HasName("pk_mailbox_send_quotas");
+
+                    b.HasIndex("Day")
+                        .HasDatabaseName("ix_mailbox_send_quotas_day");
+
+                    b.ToTable("mailbox_send_quotas", (string)null);
                 });
 
             modelBuilder.Entity("RevolutionaryWebApp.Server.Models.Meeting", b =>
@@ -7042,6 +7389,77 @@ namespace RevolutionaryWebApp.Server.Migrations
                     b.Navigation("TargetUser");
                 });
 
+            modelBuilder.Entity("RevolutionaryWebApp.Server.Models.Mailboxes.MailboxDelivery", b =>
+                {
+                    b.HasOne("RevolutionaryWebApp.Server.Models.User", "AttemptBy")
+                        .WithMany()
+                        .HasForeignKey("AttemptById")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_mailbox_deliveries_users_attempt_by_id");
+
+                    b.HasOne("RevolutionaryWebApp.Server.Models.Mailbox", "Mailbox")
+                        .WithMany()
+                        .HasForeignKey("MailboxId")
+                        .HasConstraintName("fk_mailbox_deliveries_mailboxes_mailbox_id");
+
+                    b.HasOne("RevolutionaryWebApp.Server.Models.User", "RequestedBy")
+                        .WithMany()
+                        .HasForeignKey("RequestedById")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_mailbox_deliveries_users_requested_by_id");
+
+                    b.Navigation("AttemptBy");
+
+                    b.Navigation("Mailbox");
+
+                    b.Navigation("RequestedBy");
+                });
+
+            modelBuilder.Entity("RevolutionaryWebApp.Server.Models.Mailboxes.MailboxFolder", b =>
+                {
+                    b.HasOne("RevolutionaryWebApp.Server.Models.Mailbox", "Mailbox")
+                        .WithMany()
+                        .HasForeignKey("MailboxId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_mailbox_folders_mailboxes_mailbox_id");
+
+                    b.Navigation("Mailbox");
+                });
+
+            modelBuilder.Entity("RevolutionaryWebApp.Server.Models.Mailboxes.MailboxGrant", b =>
+                {
+                    b.HasOne("RevolutionaryWebApp.Server.Models.Mailbox", "Mailbox")
+                        .WithMany("Grants")
+                        .HasForeignKey("MailboxId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_mailbox_grants_mailboxes_mailbox_id");
+
+                    b.HasOne("RevolutionaryWebApp.Server.Models.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_mailbox_grants_users_user_id");
+
+                    b.Navigation("Mailbox");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("RevolutionaryWebApp.Server.Models.Mailboxes.MailboxMessage", b =>
+                {
+                    b.HasOne("RevolutionaryWebApp.Server.Models.Mailboxes.MailboxFolder", "Folder")
+                        .WithMany()
+                        .HasForeignKey("FolderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_mailbox_messages_mailbox_folders_folder_id");
+
+                    b.Navigation("Folder");
+                });
+
             modelBuilder.Entity("RevolutionaryWebApp.Server.Models.Meeting", b =>
                 {
                     b.HasOne("RevolutionaryWebApp.Server.Models.User", "Chairman")
@@ -8057,6 +8475,11 @@ namespace RevolutionaryWebApp.Server.Migrations
                     b.Navigation("LfsObjects");
 
                     b.Navigation("ProjectGitFiles");
+                });
+
+            modelBuilder.Entity("RevolutionaryWebApp.Server.Models.Mailbox", b =>
+                {
+                    b.Navigation("Grants");
                 });
 
             modelBuilder.Entity("RevolutionaryWebApp.Server.Models.Meeting", b =>
