@@ -36,7 +36,6 @@ public class MailboxSettingsDTO : IIdentifiable
 public class MailboxGrantDTO
 {
     public long UserId { get; set; }
-    public string? UserName { get; set; }
     public bool CanSend { get; set; }
 }
 

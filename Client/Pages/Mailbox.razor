@@ -1,0 +1,12 @@
+@page "/mailboxes/{Id:long}"
+@using RevolutionaryWebApp.Client.Shared.Mailboxes
+@using RevolutionaryWebApp.Shared.Models.Enums
+
+<AccessLimited RequiredAccess="GroupType.User" RedirectOnInsufficientPermission="@true">
+    <MailboxReader @key="Id" MailboxId="@Id" />
+</AccessLimited>
+
+@code {
+    [Parameter]
+    public long Id { get; set; }
+}

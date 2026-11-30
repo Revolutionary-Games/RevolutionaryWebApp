@@ -1,0 +1,10 @@
+@page "/mailboxes"
+@using RevolutionaryWebApp.Client.Shared.Mailboxes
+@using RevolutionaryWebApp.Shared.Models.Enums
+
+<AccessLimited RequiredAccess="GroupType.User" RedirectOnInsufficientPermission="@true">
+    <h3>Mailboxes</h3>
+    <MailboxList />
+</AccessLimited>
+
+<DevCenterTitle>Mailboxes</DevCenterTitle>

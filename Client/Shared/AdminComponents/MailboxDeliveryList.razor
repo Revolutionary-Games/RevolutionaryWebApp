@@ -1,0 +1,159 @@
+@using System.Threading
+@using RevolutionaryWebApp.Client.Utilities
+@using RevolutionaryWebApp.Shared
+@using RevolutionaryWebApp.Shared.Models
+@using RevolutionaryWebApp.Shared.Models.Enums
+@inject HttpClient Http
+@inherits PaginatedPage<MailboxDeliveryInfo>
+
+<h4 id="mailbox-deliveries">Mailbox deliveries</h4>
+
+<StatusMessageShower Message="@Error" Type="@SiteNoticeType.Danger" OnClosed="@(() => Error = null)" />
+<StatusMessageShower Message="@message" Type="@messageType" OnClosed="@(() => message = null)" />
+
+<PaginatedTable Columns="@Columns" ShowPaginator="@(Data != null || !FetchInProgress)"
+                CurrentPage="@Data?.CurrentPage" PageCount="@Data?.PageCount" OnPageChanged="@ChangePage"
+                ShowContentSpinner="@VisibleFetchInProgress" GetSortClass="@SortClass" ShowNoContent="@NoItemsFound"
+                UseNonFixedColumns="@true">
+    @if (Data != null)
+    {
+        @foreach (var delivery in Data.Results)
+        {
+            <tr @key="delivery.Id">
+                <td><RecentTimeShortener Time="@delivery.CreatedAt" /></td>
+                <td>@delivery.From</td>
+                <td>@delivery.To</td>
+                <td>@delivery.Subject</td>
+                <td><UsernameDisplayer UserId="@delivery.RequestedById" ShowNavLink="@true" /></td>
+                <td>
+                    @(delivery.Status == MailboxDeliveryStatus.DeliveryUnknown ? "Delivery unconfirmed" : delivery.Status)
+                    @if (delivery.SentAt is { } at)
+                    {
+                        <small class="d-block"><RecentTimeShortener Time="@at" /></small>
+                    }
+                    @if (delivery.Error != null)
+                    {
+                        <small class="d-block text-danger">@delivery.Error</small>
+                    }
+                </td>
+                <td>
+                    @if (delivery.Status is MailboxDeliveryStatus.Failed or MailboxDeliveryStatus.DeliveryUnknown)
+                    {
+                        <Button ButtonStyle="outline-primary" Small="@true" Enabled="@(retrying == null)"
+                                Spinner="@(retrying == delivery.Id)" OnPressed="@(() => Retry(delivery))">Retry</Button>
+                    }
+                </td>
+            </tr>
+        }
+    }
+</PaginatedTable>
+
+@code {
+    private const string Endpoint = "api/v1/MailboxDeliveries";
+
+    private static readonly List<TableColumn> Columns =
+    [
+        new("Queued", false),
+        new("From", false),
+        new("To", false),
+        new("Subject", false),
+        new("Requested by", false),
+        new("Status", false),
+        new("Actions", false),
+    ];
+
+    private readonly CancellationTokenSource stop = new();
+    private long? lastDeliveryId;
+    private long? retrying;
+    private string? message;
+    private SiteNoticeType messageType;
+
+    public MailboxDeliveryList() : base(new SortHelper(nameof(MailboxDeliveryInfo.CreatedAt), SortDirection.Descending))
+    {
+    }
+
+    [Parameter]
+    public long? LatestDeliveryId { get; set; }
+
+    [CascadingParameter]
+    public IModalService Modal { get; set; } = null!;
+
+    public override async ValueTask DisposeAsync()
+    {
+        await stop.CancelAsync();
+        stop.Dispose();
+        await base.DisposeAsync();
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _ = Poll(stop.Token);
+        await base.OnInitializedAsync();
+    }
+
+    protected override Task OnParametersSetAsync()
+    {
+        if (lastDeliveryId == LatestDeliveryId)
+            return Task.CompletedTask;
+
+        lastDeliveryId = LatestDeliveryId;
+        return ChangePage(1);
+    }
+
+    protected override Task<PagedResult<MailboxDeliveryInfo>?> StartQuery(Dictionary<string, string?> requestParams)
+    {
+        return Http.GetFromJsonAsync<PagedResult<MailboxDeliveryInfo>>(QueryHelpers.AddQueryString(Endpoint, requestParams),
+            stop.Token);
+    }
+
+    private async Task Poll(CancellationToken token)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15));
+            while (await timer.WaitForNextTickAsync(token))
+                await InvokeAsync(() => FetchData(true));
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+        }
+    }
+
+    private async Task Retry(MailboxDeliveryInfo delivery)
+    {
+        if (delivery.Status == MailboxDeliveryStatus.DeliveryUnknown)
+        {
+            var parameters = new ModalParameters
+            {
+                { nameof(ConfirmAction.Name), delivery.Subject },
+                { nameof(ConfirmAction.ActionVerb), "resend" },
+                { nameof(ConfirmAction.ExtraInfo), "The SMTP server may already have accepted this message. " +
+                    "Resending can deliver a duplicate." },
+                { nameof(ConfirmAction.AcceptButton), "Resend" },
+            };
+            var confirmation = await Modal.Show<ConfirmAction>("Retry unconfirmed delivery", parameters).Result;
+            if (confirmation.Cancelled)
+                return;
+        }
+
+        retrying = delivery.Id;
+        message = null;
+        try
+        {
+            using var response = await Http.PostAsync($"{Endpoint}/{delivery.Id}/retry", null, stop.Token);
+            await MailboxHttp.EnsureSuccess(response);
+            message = "The delivery was queued again.";
+            messageType = SiteNoticeType.Success;
+            await FetchData();
+        }
+        catch (Exception e)
+        {
+            message = e.Message;
+            messageType = SiteNoticeType.Danger;
+        }
+        finally
+        {
+            retrying = null;
+        }
+    }
+}

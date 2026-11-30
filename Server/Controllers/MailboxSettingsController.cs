@@ -47,7 +47,6 @@ public class MailboxSettingsController(ApplicationDbContext database, MailboxCon
                 Grants = mailbox.Grants.OrderBy(grant => grant.User.UserName).Select(grant => new MailboxGrantDTO
                 {
                     UserId = grant.UserId,
-                    UserName = grant.User.DisplayName ?? grant.User.UserName,
                     CanSend = grant.CanSend,
                 }).ToList(),
             }).ToListAsync(cancellationToken);
