@@ -12,6 +12,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
+using MimeKit;
 using NSubstitute;
 using Server.Authorization;
 using Server.Controllers;
@@ -68,8 +69,11 @@ public class MailboxesControllerTests
         Assert.Equal("no-store", accepted.Response.Headers.CacheControl);
     }
 
-    [Fact]
-    public async Task MailboxGrantIsRequiredForListingAndDirectContentAccess()
+    [Theory]
+    [InlineData(false, GroupType.User)]
+    [InlineData(false, GroupType.Admin)]
+    [InlineData(true, GroupType.User)]
+    public async Task MailboxGrantIsRequiredForListingAndDirectContentAccess(bool sent, GroupType outsiderGroup)
     {
         await using var database = CreateDatabase();
         var reader = new User("reader@example.invalid", "reader");
@@ -81,11 +85,34 @@ public class MailboxesControllerTests
             SendingEnabled = true,
             Grants = [new MailboxGrant { User = reader }],
         };
+        const string plainText = "Private message body";
+        const string formattedText = "Private formatted body";
+        const string attachmentText = "Private attachment bytes";
+        var attachmentBytes = System.Text.Encoding.UTF8.GetBytes(attachmentText);
+        var body = new BodyBuilder { TextBody = plainText, HtmlBody = $"<p>{formattedText}</p>" };
+        body.Attachments.Add("notes.txt", attachmentBytes, new ContentType("text", "plain"));
+        using var email = new MimeMessage();
+        email.Body = body.ToMessageBody();
+        email.Subject = "Private email";
+        using var stream = new MemoryStream();
+        await email.WriteToAsync(stream);
+
         var folder = new MailboxFolder { Mailbox = mailbox, SourceId = mailbox.SourceId, Selectable = true };
-        var message = new MailboxMessage { Folder = folder, Uid = 1, Subject = "Private email", SizeBytes = 10 };
+        var message = new MailboxMessage
+        {
+            Folder = folder, Uid = 1, Subject = email.Subject, SizeBytes = stream.Length, Mime = stream.ToArray(),
+        };
+        var delivery = new MailboxDelivery
+        {
+            Mailbox = mailbox, SourceId = mailbox.SourceId, Subject = email.Subject, Mime = message.Mime,
+            SentAt = DateTime.UtcNow, Status = MailboxDeliveryStatus.Sent,
+        };
         await database.Users.AddAsync(outsider);
         await database.MailboxMessages.AddAsync(message);
+        await database.MailboxDeliveries.AddAsync(delivery);
         await database.SaveChangesAsync();
+        var folderId = sent ? 0 : folder.Id;
+        var messageId = sent ? delivery.Id : message.Id;
 
         using var cache = new MemoryCache(new MemoryCacheOptions());
         var connections = new MailboxConnections(new EphemeralDataProtectionProvider(),
@@ -96,27 +123,46 @@ public class MailboxesControllerTests
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };
         reader.ForceResolveGroupsForTesting(new CachedUserGroups(GroupType.User));
-        outsider.ForceResolveGroupsForTesting(new CachedUserGroups(GroupType.Admin));
+        outsider.ForceResolveGroupsForTesting(new CachedUserGroups(outsiderGroup));
         controller.HttpContext.Items[AppInfo.CurrentUserMiddlewareKey] = outsider;
         var token = CancellationToken.None;
 
         Assert.Empty(await controller.List(token));
-        Assert.IsType<NotFoundResult>((await controller.GetMessage(mailbox.Id, folder.Id, message.Id, token)).Result);
-        Assert.IsType<NotFoundResult>(await controller.ShowHtml(mailbox.Id, folder.Id, message.Id, true, token));
-        Assert.IsType<NotFoundResult>(await controller.Attachment(mailbox.Id, folder.Id, message.Id, 0, false, token));
+        await AssertContentDenied();
 
         controller.HttpContext.Items[AppInfo.CurrentUserMiddlewareKey] = reader;
         var allowed = Assert.Single(await controller.List(token));
         Assert.Equal(1, allowed.UnreadCount);
-        Assert.Equal(10, allowed.SizeBytes);
+        Assert.Equal(stream.Length, allowed.SizeBytes);
         Assert.False(allowed.CanSend);
-        var details = await controller.GetMessage(mailbox.Id, folder.Id, message.Id, token);
+        var details = await controller.GetMessage(mailbox.Id, folderId, messageId, token);
         Assert.Equal("Private email", details.Value?.Subject);
+        Assert.Equal(plainText, details.Value?.Text);
+        var html = Assert.IsType<ContentResult>(
+            await controller.ShowHtml(mailbox.Id, folderId, messageId, false, token));
+        Assert.Contains(formattedText, html.Content);
+        var preview = Assert.IsType<ContentResult>(
+            await controller.Attachment(mailbox.Id, folderId, messageId, 0, true, token));
+        Assert.Contains(attachmentText, preview.Content);
+        var download = Assert.IsType<FileContentResult>(
+            await controller.Attachment(mailbox.Id, folderId, messageId, 0, false, token));
+        Assert.Equal(attachmentBytes, download.FileContents);
         Assert.IsType<ForbidResult>(await controller.Send(mailbox.Id, new MailboxComposeForm(), null, token));
 
         database.MailboxGrants.Remove(mailbox.Grants.Single());
         await database.SaveChangesAsync();
         Assert.IsType<NotFoundResult>((await controller.Get(mailbox.Id, token)).Result);
+        await AssertContentDenied();
+
+        async Task AssertContentDenied()
+        {
+            var result = await controller.GetMessage(mailbox.Id, folderId, messageId, token);
+            Assert.IsType<NotFoundResult>(result.Result);
+            Assert.IsType<NotFoundResult>(await controller.ShowHtml(mailbox.Id, folderId, messageId, true, token));
+            Assert.IsType<NotFoundResult>(await controller.Attachment(mailbox.Id, folderId, messageId, 0, true, token));
+            Assert.IsType<NotFoundResult>(await controller.Attachment(mailbox.Id, folderId, messageId, 0, false,
+                token));
+        }
     }
 
     [Fact]

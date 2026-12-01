@@ -67,7 +67,8 @@ public class MailboxHtmlTests
         var body = new BodyBuilder { HtmlBody = "<p><img src=\"cid:inline-image@example.invalid\"></p>" };
         var image = body.LinkedResources.Add("photo.png", [1, 2, 3], new ContentType("image", "png"));
         image.ContentId = "inline-image@example.invalid";
-        using var message = new MimeMessage { Body = body.ToMessageBody() };
+        using var message = new MimeMessage();
+        message.Body = body.ToMessageBody();
 
         var hidden = await MailboxHtml.Render(message, false, CancellationToken.None);
         Assert.DoesNotContain("data:image", hidden);
@@ -79,7 +80,8 @@ public class MailboxHtmlTests
     [Fact]
     public void TextAttachmentPreviewEscapesMarkup()
     {
-        using var part = new TextPart("plain") { Text = "<img alt=\"example\" src=\"https://example.invalid/test\">" };
+        using var part = new TextPart("plain");
+        part.Text = "<img alt=\"example\" src=\"https://example.invalid/test\">";
         var html = MailboxHtml.PreviewAttachment(part, []);
         Assert.NotNull(html);
         var document = new HtmlParser().ParseDocument(html);
