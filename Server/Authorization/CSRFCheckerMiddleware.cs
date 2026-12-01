@@ -18,6 +18,23 @@ public class CSRFCheckerMiddleware : IMiddleware
 
     public async Task InvokeAsync(HttpContext context, RequestDelegate next)
     {
+        if (context.GetEndpoint()?.Metadata.GetMetadata<RequireMailboxContentHeaderAttribute>() != null)
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            context.Response.Headers.XContentTypeOptions = "nosniff";
+            context.Response.Headers.ContentSecurityPolicy = "sandbox; default-src 'none'";
+
+            if (!context.Request.Headers.TryGetValue(AppInfo.MailboxContentRequestHeader, out var mailboxHeader) ||
+                mailboxHeader.Count != 1 || mailboxHeader[0] != AppInfo.MailboxContentRequestValue)
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                context.Response.ContentType = "text/plain; charset=utf-8";
+                await context.Response.WriteAsync("Open this message or attachment from the mailbox GUI at /mailboxes.",
+                    context.RequestAborted);
+                return;
+            }
+        }
+
         if (context.Request.Headers.TryGetValue("X-CSRF-Token", out StringValues headerValues))
         {
             if (headerValues.Count < 1 || string.IsNullOrEmpty(headerValues[0]))

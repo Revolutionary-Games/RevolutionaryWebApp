@@ -135,6 +135,13 @@ else
         return LoadHtml(!images);
     }
 
+    private async Task<HttpResponseMessage> FetchContent(string url)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.Add(AppInfo.MailboxContentRequestHeader, AppInfo.MailboxContentRequestValue);
+        return await Http.SendAsync(request, stop.Token);
+    }
+
     private async Task LoadHtml(bool allowImages)
     {
         loadingHtml = true;
@@ -143,8 +150,7 @@ else
 
         try
         {
-            using var response = await Http.GetAsync($"{Endpoint}/html?images={allowImages.ToString().ToLowerInvariant()}",
-                stop.Token);
+            using var response = await FetchContent($"{Endpoint}/html?images={allowImages.ToString().ToLowerInvariant()}");
             await MailboxHttp.EnsureSuccess(response);
             document = await response.Content.ReadAsStringAsync(stop.Token);
             images = allowImages;
@@ -170,7 +176,7 @@ else
 
         try
         {
-            using var response = await Http.GetAsync($"{Endpoint}/attachments/{attachment.Index}?preview=true", stop.Token);
+            using var response = await FetchContent($"{Endpoint}/attachments/{attachment.Index}?preview=true");
             await MailboxHttp.EnsureSuccess(response);
             attachmentDocument = await response.Content.ReadAsStringAsync(stop.Token);
             previewName = attachment.FileName;
@@ -195,7 +201,7 @@ else
 
         try
         {
-            using var response = await Http.GetAsync($"{Endpoint}/attachments/{attachment.Index}", stop.Token);
+            using var response = await FetchContent($"{Endpoint}/attachments/{attachment.Index}");
             await MailboxHttp.EnsureSuccess(response);
             var data = await response.Content.ReadAsByteArrayAsync(stop.Token);
             await JS.InvokeVoidAsync("downloadFileFromBytes", stop.Token, attachment.FileName, "application/octet-stream", data);

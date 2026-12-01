@@ -18,6 +18,9 @@ public static class AppInfo
     public const string SudoModeRequiredHeaderValue = "required";
     public const string SudoModeWebsiteOnlyMessage = "This operation can only be performed on the website.";
 
+    public const string MailboxContentRequestHeader = "X-Mailbox-Content";
+    public const string MailboxContentRequestValue = "fetch";
+
     // TODO: find out why this is not used
     public const string SecondPrecisionDurationFormat = @"hh\:mm\:ss";
 
