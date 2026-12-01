@@ -118,14 +118,19 @@ Run the repository checks relevant to the change. Common commands are:
 ```sh
 dotnet build RevolutionaryWebApp.sln
 dotnet test
-dotnet run --project Scripts -- check
+dotnet run --project Scripts -- check --diff-only
 dotnet run --project Scripts -- test
 ```
 
-`Scripts check` includes the repository's rewrite and inspection checks. The
-rewrite check may report formatting changes; review those changes before
-committing. Migration files are intentionally excluded from the normal code
-checks because they are generated artifacts.
+`Scripts check` includes the repository's rewrite and inspection checks. Use
+`--diff-only` to check only files with pending changes (staged, unstaged, and
+untracked files). It is several minutes faster than a full check, so prefer
+it when verifying your changes. Run `check` without it only when a full
+check of every file is needed. Specific checks can still be selected, for
+example `dotnet run --project Scripts -- check files --diff-only`. The rewrite
+check may report formatting changes; review those changes before committing.
+Migration files are intentionally excluded from the normal code checks because
+they are generated artifacts.
 
 Most server tests can use the in-memory provider, but database-backed tests
 need PostgreSQL databases and user secrets. Configure the test connection in
