@@ -1,0 +1,101 @@
+@using RevolutionaryWebApp.Shared
+@using RevolutionaryWebApp.Shared.Models
+@using RevolutionaryWebApp.Shared.Models.Enums
+@inject HttpClient Http
+@inherits PaginatedPage<MailboxMessageInfo>
+
+<StatusMessageShower Message="@Error" Type="@SiteNoticeType.Danger" OnClosed="@(() => Error = null)"/>
+
+<PaginatedTable Columns="@(Folder.Kind == MailboxFolderKind.Sent ? SentColumns : ReceivedColumns)"
+                ShowPaginator="@(Data != null || !FetchInProgress)"
+                CurrentPage="@Data?.CurrentPage" PageCount="@Data?.PageCount" OnPageChanged="@ChangePage"
+                ShowContentSpinner="@VisibleFetchInProgress" GetSortClass="@SortClass" ShowNoContent="@NoItemsFound"
+                UseNonFixedColumns="@true">
+    @if (Data != null)
+    {
+        @foreach (var message in Data.Results)
+        {
+            <tr @key="message.Id" class="@(SelectedId == message.Id ? "table-active" : null)">
+                <th scope="row">
+                    <Button ButtonStyle="link"
+                            class="@($"p-0 text-start text-break {(message.IsRead ? "fw-normal" : "fw-bold")}")"
+                            aria-current="@(SelectedId == message.Id ? "true" : null)" Enabled="@(!OpeningMessage)"
+                            OnPressed="@(() => OnSelected.InvokeAsync(message.Id))">
+                        @(string.IsNullOrEmpty(message.Subject) ? "(No subject)" : message.Subject)
+                    </Button>
+                    @if (!message.IsRead)
+                    {
+                        <span class="visually-hidden">Unread</span>
+                    }
+                    @if (message.PendingMove != null)
+                    {
+                        <small class="d-block text-muted">Move queued</small>
+                    }
+                    @if (message.MoveError != null)
+                    {
+                        <small class="d-block text-danger">@message.MoveError</small>
+                    }
+                </th>
+                <td class="text-break">@message.Correspondent</td>
+                <td>
+                    <RecentTimeShortener Time="@message.ReceivedAt"/>
+                </td>
+            </tr>
+        }
+    }
+</PaginatedTable>
+
+@code {
+
+    private static readonly List<TableColumn> ReceivedColumns =
+    [
+        new("Subject", false),
+        new("From", false),
+        new("Received", false),
+    ];
+
+    private static readonly List<TableColumn> SentColumns =
+    [
+        new("Subject", false),
+        new("To", false),
+        new("Sent", false),
+    ];
+
+    public MailboxMessageList() : base(new SortHelper(nameof(MailboxMessageInfo.ReceivedAt), SortDirection.Descending))
+    {
+    }
+
+    [Parameter, EditorRequired]
+    public string Endpoint { get; set; } = string.Empty;
+
+    [Parameter, EditorRequired]
+    public MailboxFolderDTO Folder { get; set; } = null!;
+
+    [Parameter]
+    public long? SelectedId { get; set; }
+
+    [Parameter]
+    public bool OpeningMessage { get; set; }
+
+    [Parameter]
+    public EventCallback<long> OnSelected { get; set; }
+
+    [Parameter]
+    public EventCallback<MailboxMessageInfo[]> OnPageLoaded { get; set; }
+
+    public Task Refresh()
+    {
+        return FetchData(true);
+    }
+
+    protected override Task<PagedResult<MailboxMessageInfo>?> StartQuery(Dictionary<string, string?> requestParams)
+    {
+        return Http.GetFromJsonAsync<PagedResult<MailboxMessageInfo>>(QueryHelpers.AddQueryString($"{Endpoint}/folders/{Folder.Id}/messages", requestParams));
+    }
+
+    protected override Task OnDataReceived()
+    {
+        return Data != null && Error == null ? OnPageLoaded.InvokeAsync(Data.Results) : Task.CompletedTask;
+    }
+
+}

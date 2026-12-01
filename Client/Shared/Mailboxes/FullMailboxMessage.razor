@@ -1,0 +1,26 @@
+@using RevolutionaryWebApp.Shared.Models
+
+<BootstrapModal DialogClass="modal-xl" OnCancel="@Close">
+    <div class="modal-body">
+        <MailboxMessageContent Message="@Message" Endpoint="@Endpoint" Large="@true" />
+    </div>
+    <div class="modal-footer">
+        <Button ButtonStyle="secondary" OnPressed="@Close">Close</Button>
+    </div>
+</BootstrapModal>
+
+@code {
+    [CascadingParameter]
+    public BlazoredModalInstance Modal { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public MailboxMessageDTO Message { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public string Endpoint { get; set; } = string.Empty;
+
+    private Task Close()
+    {
+        return Modal.CloseAsync();
+    }
+}

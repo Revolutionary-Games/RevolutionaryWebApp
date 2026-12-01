@@ -1,0 +1,111 @@
+@using RevolutionaryWebApp.Shared.Models
+
+<nav aria-label="Mailbox folders">
+    @RenderNodes(roots)
+</nav>
+
+@code {
+    private readonly HashSet<string> collapsed = new(StringComparer.Ordinal);
+    private List<FolderNode> roots = [];
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<MailboxFolderDTO> Folders { get; set; } = [];
+
+    [Parameter]
+    public long? SelectedId { get; set; }
+
+    [Parameter]
+    public EventCallback<MailboxFolderDTO> OnSelected { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        var nodes = new Dictionary<string, FolderNode>(StringComparer.Ordinal);
+        roots = new List<FolderNode>();
+
+        foreach (var folder in Folders)
+        {
+            var names = folder.Delimiter.HasValue ?
+                folder.FullName.Split(folder.Delimiter.Value, StringSplitOptions.RemoveEmptyEntries) :
+                [folder.FullName];
+            if (names.Length == 0)
+                continue;
+
+            var children = roots;
+            var path = string.Empty;
+            for (var index = 0; index < names.Length; ++index)
+            {
+                var name = names[index];
+                path = index == 0 ? name : path + folder.Delimiter + name;
+
+                // Keep the virtual sent folder distinct from any folders with the same IMAP name.
+                var key = folder.Id == 0 ? "\0sent" : path;
+                if (!nodes.TryGetValue(key, out var node))
+                {
+                    node = new FolderNode(key, name);
+                    nodes.Add(key, node);
+                    children.Add(node);
+                }
+
+                if (index == names.Length - 1)
+                    node.Folder = folder;
+
+                children = node.Children;
+            }
+        }
+    }
+
+    private RenderFragment RenderNodes(List<FolderNode> nodes)
+    {
+        return @<ul class="list-unstyled ps-2 mb-0">
+                   @foreach (var node in nodes)
+                   {
+                       var expanded = !collapsed.Contains(node.Key);
+                       <li @key="node.Key" class="mb-1">
+                           @if (node.Children.Count > 0)
+                           {
+                               <Button ButtonStyle="link" Small="@true" class="p-0"
+                                       aria-label="@($"{(expanded ? "Collapse" : "Expand")} {node.Name}")"
+                                       aria-expanded="@expanded.ToString().ToLowerInvariant()"
+                                       OnPressed="@(() => Toggle(node.Key))">
+                                   <span aria-hidden="true"><ItemExpander Expanded="@expanded"/></span>
+                               </Button>
+                           }
+                           @if (node.Folder is { Selectable: true } folder)
+                           {
+                               var selected = SelectedId == folder.Id;
+                               <Button Small="@true" ButtonStyle="@(selected ? "primary" : "link")"
+                                       class="text-start text-break"
+                                       aria-current="@(selected ? "true" : null)"
+                                       OnPressed="@(() => OnSelected.InvokeAsync(folder))">
+                                   @folder.Name
+                               </Button>
+                           }
+                           else
+                           {
+                               <span class="small text-muted ps-2">@node.Name</span>
+                           }
+
+                           @if (expanded && node.Children.Count > 0)
+                           {
+                               <div class="ms-2 border-start">@RenderNodes(node.Children)</div>
+                           }
+                       </li>
+                   }
+               </ul>;
+    }
+
+    private void Toggle(string key)
+    {
+        if (!collapsed.Remove(key))
+            collapsed.Add(key);
+    }
+
+    private sealed class FolderNode(string key, string name)
+    {
+        public string Key { get; } = key;
+        public string Name { get; } = name;
+        public MailboxFolderDTO? Folder { get; set; }
+        public List<FolderNode> Children { get; } = [];
+    }
+
+}

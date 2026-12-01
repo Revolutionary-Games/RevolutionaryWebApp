@@ -1,0 +1,65 @@
+@using RevolutionaryWebApp.Shared
+@using RevolutionaryWebApp.Shared.Models
+@using SharedBase.Utilities
+@inject HttpClient Http
+@inherits ListDataPage<MailboxInfo>
+
+<StatusMessageShower Message="@Error" Type="@SiteNoticeType.Danger" OnClosed="@(() => Error = null)"/>
+
+@if (NoItemsFound)
+{
+    <p>You don’t have access to any mailboxes.</p>
+}
+else
+{
+    <SortableTable Columns="@Columns" GetSortClass="@SortClass" ShowLoading="@(Data == null && FetchInProgress)"
+                   UseNonFixedColumns="@true">
+        @if (Data != null)
+        {
+            @foreach (var mailbox in Data)
+            {
+                <tr @key="mailbox.Id">
+                    <th scope="row">
+                        <NavLink href="@($"mailboxes/{mailbox.Id}")">@mailbox.Name</NavLink>
+                        <small class="d-block text-muted">@mailbox.Address</small>
+                    </th>
+                    <td>@mailbox.UnreadCount</td>
+                    <td>@((mailbox.SizeBytes / GlobalConstants.MEBIBYTE).ToString("N2", CultureInfo.CurrentCulture)) MiB</td>
+                    <td>
+                        @if (mailbox.LastReceivedAt is { } time)
+                        {
+                            <RecentTimeShortener Time="@time"/>
+                        }
+                        else
+                        {
+                            <span>No mail received yet</span>
+                        }
+                    </td>
+                    <td>@(mailbox.Active ? "Active" : "Paused")</td>
+                </tr>
+            }
+        }
+    </SortableTable>
+}
+
+@code {
+
+    private static readonly List<TableColumn> Columns =
+    [
+        new("Mailbox", false),
+        new("Unread", false),
+        new("Size", false),
+        new("Last received", false),
+        new("Status", false),
+    ];
+
+    public MailboxList() : base(new SortHelper(nameof(MailboxInfo.Name), SortDirection.Ascending))
+    {
+    }
+
+    protected override Task<List<MailboxInfo>?> StartQuery(Dictionary<string, string?> requestParams)
+    {
+        return Http.GetFromJsonAsync<List<MailboxInfo>>("api/v1/Mailboxes");
+    }
+
+}
