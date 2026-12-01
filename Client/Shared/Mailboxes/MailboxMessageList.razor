@@ -15,7 +15,9 @@
     {
         @foreach (var message in Data.Results)
         {
-            <tr @key="message.Id" class="@(SelectedId == message.Id ? "table-active" : null)">
+            var readClass = message.IsRead ? null : "table-info";
+            var selectedClass = SelectedId == message.Id ? "table-active" : null;
+            <tr @key="message.Id" class="@readClass @selectedClass">
                 <th scope="row">
                     <Button ButtonStyle="link"
                             class="@($"p-0 text-start text-break {(message.IsRead ? "fw-normal" : "fw-bold")}")"

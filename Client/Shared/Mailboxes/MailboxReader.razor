@@ -80,7 +80,7 @@ else
                 }
                 else if (selectedMessage is { } message)
                 {
-                    <section @key="message.Id" class="card card-body mt-3">
+                    <section @key="(folder.Id, message.Id)" class="card card-body mt-3">
                         <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
                             <h5 class="text-break mb-0">@Subject(message)</h5>
                             <Button ButtonStyle="outline-primary" Small="@true" OnPressed="@OpenFullSize">
