@@ -143,7 +143,8 @@ public class MailboxOutbox(ApplicationDbContext database, MailboxConnections con
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
         var canReport = await database.Database
             .SqlQueryRaw<bool>("""
-                               SELECT pg_try_advisory_xact_lock(hashtextextended('RevolutionaryWebApp:MailboxDeliveryAlerts', 0))
+                               SELECT pg_try_advisory_xact_lock(
+                               hashtextextended('RevolutionaryWebApp:MailboxDeliveryAlerts', 0))
                                    AS "Value"
                                """)
             .SingleAsync(cancellationToken);

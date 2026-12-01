@@ -92,7 +92,8 @@
 
     protected override Task<PagedResult<MailboxMessageInfo>?> StartQuery(Dictionary<string, string?> requestParams)
     {
-        return Http.GetFromJsonAsync<PagedResult<MailboxMessageInfo>>(QueryHelpers.AddQueryString($"{Endpoint}/folders/{Folder.Id}/messages", requestParams));
+        var uri = QueryHelpers.AddQueryString($"{Endpoint}/folders/{Folder.Id}/messages", requestParams);
+        return Http.GetFromJsonAsync<PagedResult<MailboxMessageInfo>>(uri);
     }
 
     protected override Task OnDataReceived()
