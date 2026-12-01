@@ -169,6 +169,15 @@ public static class MailboxHtml
                      img { max-width: 100%; height: auto; }
                      pre { white-space: pre-wrap; }
                      table { max-width: 100%; }
+                     blockquote {
+                         margin-inline: 0.625rem 0;
+                         border-inline-start: 3px solid #1b6ec2;
+                         border-radius: 0.25rem;
+                         background-color: rgba(27, 110, 194, 0.06);
+                         padding: 0.5rem 0.75rem;
+                     }
+                     blockquote > :first-child { margin-top: 0; }
+                     blockquote > :last-child { margin-bottom: 0; }
                  </style>
                  </head><body>{{content}}</body></html>
                  """;
