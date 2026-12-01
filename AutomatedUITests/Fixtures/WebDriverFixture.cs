@@ -1,6 +1,7 @@
 namespace AutomatedUITests.Fixtures;
 
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Playwright;
 
@@ -34,8 +35,19 @@ public sealed class WebDriverFixture : IDisposable
         var page = await Browser.NewPageAsync();
         page.SetDefaultTimeout(DefaultTimeoutMilliseconds);
         page.SetDefaultNavigationTimeout(DefaultTimeoutMilliseconds);
-        await page.GotoAsync(address.ToString());
-        return page;
+        try
+        {
+            var response = await page.GotoAsync(address.ToString());
+            if (response is { Ok: false })
+                throw new InvalidOperationException($"Navigation to {response.Url} returned HTTP {response.Status}");
+
+            return page;
+        }
+        catch
+        {
+            await page.Context.CloseAsync();
+            throw;
+        }
     }
 
     /// <summary>
@@ -44,8 +56,27 @@ public sealed class WebDriverFixture : IDisposable
     /// <param name="page">The page to use</param>
     public async Task WaitUntilBlazorIsLoaded(IPage page)
     {
-        var mainContentLocator = page.Locator(".page");
-        await mainContentLocator.WaitForAsync();
+        try
+        {
+            await page.Locator(".page").WaitForAsync();
+        }
+        catch (TimeoutException exception)
+        {
+            var pageErrors = (await page.PageErrorsAsync()).TakeLast(5);
+            var consoleErrors = (await page.ConsoleMessagesAsync())
+                .Where(message => message.Type == "error").TakeLast(5)
+                .Select(message => $"{message.Location} {message.Text}");
+            var failedRequests = (await page.RequestsAsync())
+                .Select(request => (request.Method, request.Url, request.Failure,
+                    request.ExistingResponse?.Status))
+                .Where(request => request.Failure != null || request.Status >= 400)
+                .TakeLast(5).Select(request =>
+                    $"{request.Method} {request.Url} ({request.Failure ?? $"HTTP {request.Status}"})");
+            var details = string.Join(Environment.NewLine, pageErrors.Concat(consoleErrors).Concat(failedRequests));
+
+            throw new TimeoutException($"Blazor did not render the application layout at {page.Url}." +
+                Environment.NewLine + details, exception);
+        }
     }
 
     public async Task WaitUntilSpinnersGoAway(IPage page)
