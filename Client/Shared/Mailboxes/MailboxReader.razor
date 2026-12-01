@@ -81,7 +81,7 @@ else
             {
                 <h5 class="text-break">@folder.Name</h5>
                 <MailboxMessageList @key="folder.Id" @ref="messageList" Endpoint="@Endpoint" Folder="@folder"
-                                    SelectedId="@selectedMessage?.Id"
+                                    Folders="@folders" CanMove="@mailbox.Active" SelectedId="@selectedMessage?.Id"
                                     OpeningMessage="@(openingMessage || changingMessage)"
                                     OnSelected="@OpenMessage" OnPageLoaded="@MessagesLoaded"/>
 

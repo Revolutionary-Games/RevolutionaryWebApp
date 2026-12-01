@@ -25,6 +25,15 @@ public class MailboxMessage : BaseModel
     public bool RemoteDeleted { get; set; }
     public bool ReadSyncPending { get; set; }
     public MailboxFolderKind? PendingMove { get; set; }
+
+    /// <summary>
+    ///   Explicit destination folder for <see cref="PendingMove"/>. When null the default folder of the pending
+    ///   move kind is used.
+    /// </summary>
+    public long? PendingMoveFolderId { get; set; }
+
+    public MailboxFolder? PendingMoveFolder { get; set; }
+
     public string? MoveError { get; set; }
     public byte[]? Mime { get; set; }
 }

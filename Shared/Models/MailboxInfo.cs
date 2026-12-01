@@ -100,3 +100,16 @@ public class MailboxDeliveryInfo : IIdentifiable
     public MailboxDeliveryStatus Status { get; set; }
     public string? Error { get; set; }
 }
+
+public class MailboxBulkChangeResult
+{
+    /// <summary>
+    ///   Number of messages that were changed or queued to be moved
+    /// </summary>
+    public int Changed { get; set; }
+
+    /// <summary>
+    ///   Number of messages that were already in the wanted state, are waiting to be moved, or no longer exist
+    /// </summary>
+    public int Skipped { get; set; }
+}

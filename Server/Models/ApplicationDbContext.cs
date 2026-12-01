@@ -395,6 +395,14 @@ public class ApplicationDbContext : DbContext
             });
         });
 
+        modelBuilder.Entity<MailboxMessage>(entity =>
+        {
+            entity.HasOne(message => message.Folder).WithMany().HasForeignKey(message => message.FolderId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(message => message.PendingMoveFolder).WithMany()
+                .HasForeignKey(message => message.PendingMoveFolderId).OnDelete(DeleteBehavior.SetNull);
+        });
+
         modelBuilder.Entity<MailboxDelivery>(entity =>
         {
             entity.HasOne(delivery => delivery.RequestedBy).WithMany().OnDelete(DeleteBehavior.SetNull);

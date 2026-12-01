@@ -2904,6 +2904,10 @@ namespace RevolutionaryWebApp.Server.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("pending_move");
 
+                    b.Property<long?>("PendingMoveFolderId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("pending_move_folder_id");
+
                     b.Property<bool>("ReadSyncPending")
                         .HasColumnType("boolean")
                         .HasColumnName("read_sync_pending");
@@ -2938,6 +2942,9 @@ namespace RevolutionaryWebApp.Server.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_mailbox_messages");
+
+                    b.HasIndex("PendingMoveFolderId")
+                        .HasDatabaseName("ix_mailbox_messages_pending_move_folder_id");
 
                     b.HasIndex("FolderId", "Uid")
                         .IsUnique()
@@ -7465,7 +7472,15 @@ namespace RevolutionaryWebApp.Server.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_mailbox_messages_mailbox_folders_folder_id");
 
+                    b.HasOne("RevolutionaryWebApp.Server.Models.Mailboxes.MailboxFolder", "PendingMoveFolder")
+                        .WithMany()
+                        .HasForeignKey("PendingMoveFolderId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_mailbox_messages_mailbox_folders_pending_move_folder_id");
+
                     b.Navigation("Folder");
+
+                    b.Navigation("PendingMoveFolder");
                 });
 
             modelBuilder.Entity("RevolutionaryWebApp.Server.Models.Meeting", b =>

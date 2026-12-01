@@ -316,6 +316,7 @@ public class MailboxesController(ApplicationDbContext database, IMemoryCache cac
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
         var updated = await messages.Where(m => m.PendingMove == null && !m.Folder.Mailbox.Disabled)
             .ExecuteUpdateAsync(set => set.SetProperty(m => m.PendingMove, destination)
+                .SetProperty(m => m.PendingMoveFolderId, (long?)null)
                 .SetProperty(m => m.MoveError, (string?)null), cancellationToken);
         if (updated == 0)
             return Conflict("This message has changed. Try again.");
@@ -324,6 +325,108 @@ public class MailboxesController(ApplicationDbContext database, IMemoryCache cac
             cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return Accepted();
+    }
+
+    [HttpPut("{id:long}/messages/bulk")]
+    public async Task<ActionResult<MailboxBulkChangeResult>> BulkChange(long id,
+        [FromBody] MailboxBulkMessageChange request, CancellationToken cancellationToken)
+    {
+        var user = HttpContext.AuthenticatedUserOrThrow();
+        var mailbox = await AccessibleMailboxes(user.Id).Where(mailbox => mailbox.Id == id)
+            .Select(mailbox => new { mailbox.Disabled }).SingleOrDefaultAsync(cancellationToken);
+        if (mailbox == null)
+            return NotFound();
+
+        var action = request.Action!.Value;
+        var ids = request.MessageIds.Distinct().ToList();
+
+        // Messages already waiting for a move are skipped as their folder is about to change
+        var messages = Messages(id, user.Id).Where(message => ids.Contains(message.Id) &&
+            message.PendingMove == null);
+
+        MailboxFolderKind destinationKind;
+        long? destinationFolderId = null;
+        string destinationName;
+
+        switch (action)
+        {
+            case MailboxBulkAction.MarkRead:
+            case MailboxBulkAction.MarkUnread:
+            {
+                var read = action == MailboxBulkAction.MarkRead;
+
+                await using var readTransaction = await database.Database.BeginTransactionAsync(cancellationToken);
+                var changed = await messages.Where(message => message.IsRead != read)
+                    .ExecuteUpdateAsync(set => set.SetProperty(message => message.IsRead, read)
+                        .SetProperty(message => message.ReadSyncPending, true), cancellationToken);
+
+                if (changed > 0)
+                {
+                    await AuditAdmin(user,
+                        $"Marked {changed} messages in mailbox {id} as {(read ? "read" : "unread")}",
+                        cancellationToken);
+                }
+
+                await readTransaction.CommitAsync(cancellationToken);
+
+                logger.LogInformation("User {UserId} marked {Count} messages in mailbox {MailboxId} as {State}",
+                    user.Id, changed, id, read ? "read" : "unread");
+                return new MailboxBulkChangeResult { Changed = changed, Skipped = ids.Count - changed };
+            }
+
+            case MailboxBulkAction.MarkSpam:
+                destinationKind = MailboxFolderKind.Junk;
+                destinationName = nameof(MailboxFolderKind.Junk);
+                messages = messages.Where(message => message.Folder.Kind != MailboxFolderKind.Junk);
+                break;
+            case MailboxBulkAction.MarkNotSpam:
+                destinationKind = MailboxFolderKind.Inbox;
+                destinationName = nameof(MailboxFolderKind.Inbox);
+                messages = messages.Where(message => message.Folder.Kind == MailboxFolderKind.Junk);
+                break;
+            case MailboxBulkAction.Move:
+            {
+                if (request.FolderId == null)
+                    return BadRequest("Select a destination folder.");
+
+                var destination = await database.MailboxFolders.AsNoTracking()
+                    .Where(folder => folder.Id == request.FolderId && folder.MailboxId == id &&
+                        folder.SourceId == folder.Mailbox.SourceId && folder.Selectable)
+                    .Select(folder => new { folder.Id, folder.Kind }).SingleOrDefaultAsync(cancellationToken);
+                if (destination == null)
+                    return BadRequest("The destination folder does not exist.");
+
+                destinationKind = destination.Kind;
+                destinationFolderId = destination.Id;
+                destinationName = $"folder {destination.Id}";
+                messages = messages.Where(message => message.FolderId != destination.Id);
+                break;
+            }
+
+            default:
+                return BadRequest("Unknown action.");
+        }
+
+        if (mailbox.Disabled)
+            return Conflict("The mailbox is paused so messages cannot be moved.");
+
+        await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+        var queued = await messages.Where(message => !message.Folder.Mailbox.Disabled)
+            .ExecuteUpdateAsync(set => set.SetProperty(message => message.PendingMove, destinationKind)
+                .SetProperty(message => message.PendingMoveFolderId, destinationFolderId)
+                .SetProperty(message => message.MoveError, (string?)null), cancellationToken);
+
+        if (queued > 0)
+        {
+            await AuditAdmin(user, $"Queued move of {queued} messages in mailbox {id} to {destinationName}",
+                cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+
+        logger.LogInformation("User {UserId} queued move of {Count} messages in mailbox {MailboxId} to {Destination}",
+            user.Id, queued, id, destinationName);
+        return new MailboxBulkChangeResult { Changed = queued, Skipped = ids.Count - queued };
     }
 
     [HttpPut("{id:long}/notifications")]

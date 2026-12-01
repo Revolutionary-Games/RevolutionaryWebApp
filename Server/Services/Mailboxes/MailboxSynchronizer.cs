@@ -270,7 +270,8 @@ public class MailboxSynchronizer(IServiceScopeFactory scopes, MailboxConnections
         var messages = database.MailboxMessages.Where(message => message.FolderId == folder.Id);
         var pending = await messages.Where(message => message.ReadSyncPending || message.PendingMove != null)
             .Select(message => new PendingChange(message.Id, message.Uid, message.IsRead, message.ReadSyncPending,
-                message.PendingMove, message.MoveError != null)).ToListAsync(cancellationToken);
+                message.PendingMove, message.PendingMoveFolder != null ? message.PendingMoveFolder.FullName : null,
+                message.MoveError != null)).ToListAsync(cancellationToken);
 
         if (!forceScan && pending.Count == 0 && remote.UidValidity == folder.UidValidity &&
             remote.UidNext?.Id == folder.SyncedUidNext && remote.Count == folder.SyncedCount &&
@@ -383,8 +384,9 @@ public class MailboxSynchronizer(IServiceScopeFactory scopes, MailboxConnections
             var message = database.MailboxMessages.Where(message => message.Id == change.Id);
             if (change.MoveAttempted)
             {
-                await message.ExecuteUpdateAsync(set =>
-                    set.SetProperty(row => row.PendingMove, (MailboxFolderKind?)null), cancellationToken);
+                await message.ExecuteUpdateAsync(set => set
+                    .SetProperty(row => row.PendingMove, (MailboxFolderKind?)null)
+                    .SetProperty(row => row.PendingMoveFolderId, (long?)null), cancellationToken);
                 continue;
             }
 
@@ -394,7 +396,11 @@ public class MailboxSynchronizer(IServiceScopeFactory scopes, MailboxConnections
                 if (remote.Access != FolderAccess.ReadWrite)
                     throw new InvalidOperationException("The selected folder is read-only.");
 
-                if (change.MoveTo == MailboxFolderKind.Junk && junk == null)
+                // A move to a specific folder that was deleted in the meantime cannot fall back to a default
+                if (change.MoveToFolder == null && change.MoveTo == MailboxFolderKind.Other)
+                    throw new InvalidOperationException("The destination folder no longer exists.");
+
+                if (change.MoveToFolder == null && change.MoveTo == MailboxFolderKind.Junk && junk == null)
                 {
                     var root = client.PersonalNamespaces.Count > 0 ?
                         client.GetFolder(client.PersonalNamespaces[0]) :
@@ -412,7 +418,16 @@ public class MailboxSynchronizer(IServiceScopeFactory scopes, MailboxConnections
                     }
                 }
 
-                var destination = change.MoveTo == MailboxFolderKind.Junk ? junk! : client.Inbox;
+                IMailFolder destination;
+                if (change.MoveToFolder != null)
+                {
+                    destination = await client.GetFolderAsync(change.MoveToFolder, cancellationToken);
+                }
+                else
+                {
+                    destination = change.MoveTo == MailboxFolderKind.Junk ? junk! : client.Inbox;
+                }
+
                 var uid = new UniqueId((uint)change.Uid);
                 if (client.Capabilities.Contains(ImapCapability.Move))
                 {
@@ -439,16 +454,19 @@ public class MailboxSynchronizer(IServiceScopeFactory scopes, MailboxConnections
 
                 await message.ExecuteUpdateAsync(set => set
                     .SetProperty(row => row.PendingMove, (MailboxFolderKind?)null)
+                    .SetProperty(row => row.PendingMoveFolderId, (long?)null)
                     .SetProperty(row => row.MoveError, (string?)null)
                     .SetProperty(row => row.RemoteDeleted, true), cancellationToken);
                 moved = true;
             }
-            catch (Exception e) when (e is CommandException or InvalidOperationException or NotSupportedException)
+            catch (Exception e) when (e is CommandException or InvalidOperationException or NotSupportedException
+                                          or FolderNotFoundException)
             {
                 logger.LogWarning("IMAP move failed for message {MessageId}: {ErrorType}", change.Id,
                     e.GetType().Name);
                 await message.ExecuteUpdateAsync(set => set
                         .SetProperty(row => row.PendingMove, (MailboxFolderKind?)null)
+                        .SetProperty(row => row.PendingMoveFolderId, (long?)null)
                         .SetProperty(row => row.MoveError, copying ?
                             UnconfirmedMove :
                             "The IMAP server could not move this message. Try again."),
@@ -460,7 +478,7 @@ public class MailboxSynchronizer(IServiceScopeFactory scopes, MailboxConnections
     }
 
     private sealed record PendingChange(long Id, long Uid, bool IsRead, bool SetRead, MailboxFolderKind? MoveTo,
-        bool MoveAttempted);
+        string? MoveToFolder, bool MoveAttempted);
 
     private sealed class IdleFolderChanges : IDisposable
     {
