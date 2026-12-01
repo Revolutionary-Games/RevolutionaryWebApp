@@ -32,4 +32,5 @@ public enum UserNotificationType
     UserReportApproved,
     MediaProcessingFailed,
     MailboxDeliveryFailed,
+    MailboxNewMail,
 }

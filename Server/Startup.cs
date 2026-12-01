@@ -690,6 +690,7 @@ public class Startup
         AddJobHelper<ResetDailyContributionsJob>(configurationSection["ResetDailyContributions"]);
         AddJobHelper<ResetDailyUploadQuotasJob>(configurationSection["ResetDailyUploadQuotas"]);
         AddJobHelper<FetchMailboxesJob>(configurationSection["FetchMailboxes"]);
+        AddJobHelper<NotifyNewMailboxMessagesJob>(configurationSection["NotifyNewMailboxMessages"]);
         AddJobHelper<MaintainGitHubIssueStatusJob>(configurationSection["MaintainGitHubIssueStatus"]);
         AddJobHelper<DeleteOldPendingSignupsJob>(configurationSection["DeleteOldPendingSignups"]);
         AddJobHelper<DigestUnreadNotificationsJob>(configurationSection["DigestUnreadNotifications"]);

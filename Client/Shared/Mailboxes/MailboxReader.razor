@@ -35,10 +35,23 @@ else
                 <div class="text-muted">Mailbox synchronization and sending are paused.</div>
             }
         </div>
-        @if (mailbox.CanSend)
-        {
-            <Button OnPressed="@Compose" Enabled="@(draft == null)">New email</Button>
-        }
+        <div class="d-flex gap-3 align-items-center flex-wrap">
+            <label class="form-check mb-0" title="Get a site notification when new email arrives in the inbox">
+                <input type="checkbox" class="form-check-input" checked="@mailbox.NotifyNewMail"
+                       disabled="@savingNotifications" @onchange="@ChangeNotifications"/>
+                <span class="form-check-label">Notify me of arriving email</span>
+            </label>
+            @if (savingNotifications)
+            {
+                <span class="spinner-border spinner-border-sm text-primary" role="status">
+                    <span class="visually-hidden">Saving notification choice</span>
+                </span>
+            }
+            @if (mailbox.CanSend)
+            {
+                <Button OnPressed="@Compose" Enabled="@(draft == null)">New email</Button>
+            }
+        </div>
     </div>
 
     <StatusMessageShower Message="@actionMessage" Type="@actionType" OnClosed="@(() => actionMessage = null)"/>
@@ -138,6 +151,7 @@ else
     private SiteNoticeType actionType;
     private bool openingMessage;
     private bool changingMessage;
+    private bool savingNotifications;
     private int selectionVersion;
 
     [Parameter, EditorRequired]
@@ -201,7 +215,13 @@ else
             var directory = Http.GetFromJsonAsync<List<MailboxFolderDTO>>($"{Endpoint}/folders", cancellationToken);
             await Task.WhenAll(info, directory);
 
+            var previous = mailbox;
             mailbox = await info;
+
+            // Don't let a poll that started before a notification choice was saved show the old choice
+            if (savingNotifications && previous != null && mailbox != null)
+                mailbox.NotifyNewMail = previous.NotifyNewMail;
+
             folders = await directory ?? [];
             loadError = null;
 
@@ -357,6 +377,46 @@ else
         else if (selectedMessage.PendingMove.HasValue)
         {
             selectedMessage = null;
+        }
+    }
+
+    private async Task ChangeNotifications(ChangeEventArgs args)
+    {
+        if (mailbox == null || savingNotifications)
+            return;
+
+        var current = mailbox;
+        var enabled = args.Value is true;
+        var previous = current.NotifyNewMail;
+        current.NotifyNewMail = enabled;
+        savingNotifications = true;
+        actionMessage = null;
+        await InvokeAsync(StateHasChanged);
+
+        try
+        {
+            using var response = await Http.PutAsJsonAsync($"{Endpoint}/notifications",
+                new MailboxNotificationChange { Enabled = enabled }, stop.Token);
+            await MailboxHttp.EnsureSuccess(response);
+
+            actionMessage = enabled ?
+                "You will get a notification when new email arrives in this mailbox." :
+                "New email notifications disabled for this mailbox.";
+            actionType = SiteNoticeType.Success;
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+        }
+        catch (Exception e)
+        {
+            current.NotifyNewMail = previous;
+            actionMessage = $"Could not save the notification choice. {e.Message}";
+            actionType = SiteNoticeType.Danger;
+        }
+        finally
+        {
+            savingNotifications = false;
+            await InvokeAsync(StateHasChanged);
         }
     }
 

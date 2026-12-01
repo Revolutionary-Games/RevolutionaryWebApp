@@ -15,6 +15,7 @@ public class MailboxInfo : IIdentifiable
     public int UnreadCount { get; set; }
     public long SizeBytes { get; set; }
     public DateTime? LastReceivedAt { get; set; }
+    public bool NotifyNewMail { get; set; }
 }
 
 public class MailboxSettingsDTO : IIdentifiable

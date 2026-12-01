@@ -46,6 +46,8 @@ public class MailboxesController(ApplicationDbContext database, IMemoryCache cac
                     Active = !mailbox.Disabled,
                     CanSend = !mailbox.Disabled && mailbox.SendingEnabled &&
                         mailbox.Grants.Any(grant => grant.UserId == userId && grant.CanSend),
+                    NotifyNewMail = mailbox.Grants.Any(grant =>
+                        grant.UserId == userId && grant.NotifyNewMailSince != null),
                     UnreadCount = database.MailboxMessages.Count(message => message.Folder.MailboxId == mailbox.Id &&
                         message.Folder.SourceId == mailbox.SourceId && message.Folder.Kind != MailboxFolderKind.Sent &&
                         !message.RemoteDeleted && !message.IsRead),
@@ -81,6 +83,8 @@ public class MailboxesController(ApplicationDbContext database, IMemoryCache cac
                 Active = !mailbox.Disabled,
                 CanSend = !mailbox.Disabled && mailbox.SendingEnabled &&
                     mailbox.Grants.Any(grant => grant.UserId == userId && grant.CanSend),
+                NotifyNewMail = mailbox.Grants.Any(grant =>
+                    grant.UserId == userId && grant.NotifyNewMailSince != null),
             }).SingleOrDefaultAsync(cancellationToken);
 
         if (mailbox == null)
@@ -320,6 +324,40 @@ public class MailboxesController(ApplicationDbContext database, IMemoryCache cac
             cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return Accepted();
+    }
+
+    [HttpPut("{id:long}/notifications")]
+    public async Task<IActionResult> SetNewMailNotifications(long id, MailboxNotificationChange request,
+        CancellationToken cancellationToken)
+    {
+        var user = HttpContext.AuthenticatedUserOrThrow();
+        var grant = await database.MailboxGrants.FirstOrDefaultAsync(grant => grant.MailboxId == id &&
+            grant.UserId == user.Id && grant.Mailbox.Address != null && !grant.Mailbox.Archived, cancellationToken);
+        if (grant == null)
+            return NotFound();
+
+        var enabled = request.Enabled!.Value;
+        if (enabled == (grant.NotifyNewMailSince != null))
+            return Ok();
+
+        if (enabled)
+        {
+            // Only emails arriving from now on are notified about
+            grant.NotifyNewMailSince = DateTime.UtcNow;
+            grant.NotifiedMessageId = await database.MailboxMessages
+                .Where(message => message.Folder.MailboxId == id)
+                .MaxAsync(message => (long?)message.Id, cancellationToken) ?? 0;
+        }
+        else
+        {
+            grant.NotifyNewMailSince = null;
+        }
+
+        await database.SaveChangesAsync(cancellationToken);
+
+        logger.LogInformation("User {UserId} {Action} new email notifications for mailbox {MailboxId}", user.Id,
+            enabled ? "enabled" : "disabled", id);
+        return Ok();
     }
 
     [HttpPost("{id:long}/send")]

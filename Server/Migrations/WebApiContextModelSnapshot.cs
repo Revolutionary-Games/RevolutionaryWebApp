@@ -2858,6 +2858,14 @@ namespace RevolutionaryWebApp.Server.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("can_send");
 
+                    b.Property<long>("NotifiedMessageId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("notified_message_id");
+
+                    b.Property<DateTime?>("NotifyNewMailSince")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("notify_new_mail_since");
+
                     b.HasKey("MailboxId", "UserId")
                         .HasName("pk_mailbox_grants");
 
