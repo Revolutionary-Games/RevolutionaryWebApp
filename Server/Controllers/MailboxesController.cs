@@ -206,7 +206,7 @@ public class MailboxesController(ApplicationDbContext database, IMemoryCache cac
 
     [HttpGet("{id:long}/folders/{folderId:long}/messages/{messageId:long}/html")]
     [RequireMailboxContentHeader]
-    public async Task<IActionResult> ShowHtml(long id, long folderId, long messageId, bool images,
+    public async Task<ActionResult<MailboxHtmlPreviewDTO>> ShowHtml(long id, long folderId, long messageId, bool images,
         CancellationToken cancellationToken)
     {
         var stored = await GetMessageContent(id, folderId, messageId, cancellationToken);
@@ -217,7 +217,7 @@ public class MailboxesController(ApplicationDbContext database, IMemoryCache cac
         {
             using var message = await MailboxMime.Load(stored.Mime, cancellationToken);
 
-            return Content(await MailboxHtml.Render(message, images, cancellationToken), "text/plain; charset=utf-8");
+            return await MailboxHtml.Render(message, images, cancellationToken);
         }
         catch (FormatException)
         {

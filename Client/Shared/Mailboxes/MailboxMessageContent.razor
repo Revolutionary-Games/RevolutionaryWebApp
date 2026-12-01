@@ -34,6 +34,11 @@
             {
                 <Button ButtonStyle="outline-secondary" Small="@true" Enabled="@(!loadingHtml)"
                         OnPressed="@ToggleImages">@(images ? "Hide images" : "Load images")</Button>
+                @if (htmlPreview?.Links.Count > 0)
+                {
+                    <Button ButtonStyle="outline-secondary" Small="@true" aria-expanded="@(showLinks ? "true" : "false")"
+                            OnPressed="@(() => showLinks = !showLinks)">@(showLinks ? "Hide links" : "Show links")</Button>
+                }
                 @if (!images)
                 {
                     <span class="small text-muted align-self-center">Loading remote images can notify the sender.</span>
@@ -70,9 +75,21 @@ else
             <span class="visually-hidden">Loading email</span>
         </div>
     }
-    else if (document != null)
+    else if (htmlPreview != null)
     {
-        <MailboxSandbox Document="@document" Title="Email content" Large="@Large" />
+        @if (showLinks)
+        {
+            <ul class="list-unstyled mb-2" aria-label="Email link destinations">
+                @foreach (var link in htmlPreview.Links)
+                {
+                    <li @key="link">
+                        <Button ButtonStyle="link" Small="@true" class="text-break text-start"
+                                OnPressed="@(() => OpenLink(link))">@link</Button>
+                    </li>
+                }
+            </ul>
+        }
+        <MailboxSandbox Document="@htmlPreview.Document" Title="Email content" Large="@Large" />
     }
 
     @if (Message.Attachments.Count > 0)
@@ -106,12 +123,13 @@ else
 
 @code {
     private readonly CancellationTokenSource stop = new();
-    private string? document;
+    private MailboxHtmlPreviewDTO? htmlPreview;
     private string? rawSource;
     private string? attachmentDocument;
     private string? previewName;
     private string? error;
     private bool showText;
+    private bool showLinks;
     private bool images;
     private bool loadingHtml;
     private bool loadingSource;
@@ -142,13 +160,29 @@ else
     private async Task TogglePlainText()
     {
         showText = !showText;
-        if (!showText && document == null)
+        if (!showText && htmlPreview == null)
             await LoadHtml(images);
     }
 
     private Task ToggleImages()
     {
         return LoadHtml(!images);
+    }
+
+    private async Task OpenLink(string link)
+    {
+        error = null;
+        try
+        {
+            await JS.InvokeVoidAsync("openMailboxLink", stop.Token, link);
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+        }
+        catch (JSException e)
+        {
+            error = e.Message;
+        }
     }
 
     private async Task<HttpResponseMessage> FetchContent(string url)
@@ -190,14 +224,14 @@ else
     private async Task LoadHtml(bool allowImages)
     {
         loadingHtml = true;
-        document = null;
+        htmlPreview = null;
         error = null;
 
         try
         {
             using var response = await FetchContent($"{Endpoint}/html?images={allowImages.ToString().ToLowerInvariant()}");
             await MailboxHttp.EnsureSuccess(response);
-            document = await response.Content.ReadAsStringAsync(stop.Token);
+            htmlPreview = await response.Content.ReadFromJsonAsync<MailboxHtmlPreviewDTO>(cancellationToken: stop.Token);
             images = allowImages;
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)

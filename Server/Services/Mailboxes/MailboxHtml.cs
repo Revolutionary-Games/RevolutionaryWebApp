@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using AngleSharp.Html.Parser;
 using Ganss.Xss;
 using MimeKit;
+using Shared.Models;
 
 /// <summary>
 ///   Produces a document for an opaque-origin iframe. Only the generated stylesheet is kept,
@@ -20,7 +21,8 @@ public static class MailboxHtml
     private const int MaxPreviewImageBytes = 2 * 1024 * 1024;
     private static readonly HtmlSanitizer Sanitizer = CreateSanitizer();
 
-    public static async Task<string> Render(MimeMessage message, bool loadImages, CancellationToken cancellationToken)
+    public static async Task<MailboxHtmlPreviewDTO> Render(MimeMessage message, bool loadImages,
+        CancellationToken cancellationToken)
     {
         var html = MailboxMime.LimitPreview(message.HtmlBody) ?? string.Empty;
 
@@ -31,19 +33,22 @@ public static class MailboxHtml
         var inlineParts = message.BodyParts.OfType<MimePart>().Where(part => part.ContentId != null && IsImage(part))
             .ToLookup(part => part.ContentId!, StringComparer.OrdinalIgnoreCase);
 
-        foreach (var link in document.QuerySelectorAll("a[href]"))
+        var links = new List<string>();
+
+        // Browsers can resolve link hostnames speculatively, even when the sandbox blocks navigation.
+        foreach (var element in document.QuerySelectorAll("[href]"))
         {
-            if (TryGetWebUrl(link.GetAttribute("href"), out var url))
+            if (element.LocalName == "a" && TryGetWebUrl(element.GetAttribute("href"), out var url))
             {
-                link.SetAttribute("href", url);
-                link.SetAttribute("target", "_blank");
-                link.SetAttribute("rel", "noopener noreferrer");
+                element.SetAttribute("title", url);
+                links.Add(url);
             }
-            else
-            {
-                link.RemoveAttribute("href");
-            }
+
+            element.RemoveAttribute("href");
         }
+
+        foreach (var element in document.QuerySelectorAll("[src]:not(img)"))
+            element.RemoveAttribute("src");
 
         foreach (var image in document.QuerySelectorAll("img"))
         {
@@ -86,7 +91,11 @@ public static class MailboxHtml
             image.Replace(document.CreateTextNode(image.GetAttribute("alt") ?? string.Empty));
         }
 
-        return Wrap(document.Body?.InnerHtml ?? string.Empty, loadImages ? "https: http: data:" : "'none'");
+        return new MailboxHtmlPreviewDTO
+        {
+            Document = Wrap(document.Body?.InnerHtml ?? string.Empty, loadImages ? "https: http: data:" : "'none'"),
+            Links = links.Distinct(StringComparer.Ordinal).ToList(),
+        };
     }
 
     public static string? PreviewAttachment(MimeEntity part, byte[] bytes)

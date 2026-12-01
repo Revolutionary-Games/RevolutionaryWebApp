@@ -72,6 +72,12 @@ public class MailboxMessageDTO : MailboxMessageInfo
     public List<MailboxAttachmentDTO> Attachments { get; set; } = [];
 }
 
+public class MailboxHtmlPreviewDTO
+{
+    public string Document { get; set; } = string.Empty;
+    public List<string> Links { get; set; } = [];
+}
+
 public class MailboxAttachmentDTO
 {
     public int Index { get; set; }

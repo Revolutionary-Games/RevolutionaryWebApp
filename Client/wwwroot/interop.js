@@ -202,6 +202,15 @@ function performPut(url, type, body) {
     });
 }
 
+function openMailboxLink(destination) {
+    const url = new URL(destination);
+    if ((url.protocol !== "https:" && url.protocol !== "http:") || url.username || url.password) {
+        throw new Error("This email link is not a valid web destination.");
+    }
+
+    window.open(url.href, "_blank", "noopener,noreferrer");
+}
+
 // The following function is copied from:
 // https://www.meziantou.net/generating-and-downloading-a-file-in-a-blazor-webassembly-application.htm
 function downloadFileFromBytes(filename, contentType, content) {
