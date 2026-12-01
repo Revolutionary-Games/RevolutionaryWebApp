@@ -1,0 +1,13 @@
+<iframe title="@Title" sandbox="" credentialless="" referrerpolicy="no-referrer" srcdoc="@Document"
+        class="w-100 border rounded @(Large ? "large-mail-view" : "mail-view")"></iframe>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Document { get; set; } = string.Empty;
+
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = string.Empty;
+
+    [Parameter]
+    public bool Large { get; set; }
+}
