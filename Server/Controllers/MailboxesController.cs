@@ -396,6 +396,15 @@ public class MailboxesController(ApplicationDbContext database, IMemoryCache cac
                 if (destination == null)
                     return BadRequest("The destination folder does not exist.");
 
+                // Spam status changes go through the spam actions so that they apply the spam folder rules
+                if (destination.Kind == MailboxFolderKind.Junk ||
+                    await messages.AnyAsync(message => message.Folder.Kind == MailboxFolderKind.Junk,
+                        cancellationToken))
+                {
+                    return BadRequest("Emails can't be moved into or out of the spam folder. " +
+                        "Use the mark as spam or not spam action instead.");
+                }
+
                 destinationKind = destination.Kind;
                 destinationFolderId = destination.Id;
                 destinationName = $"folder {destination.Id}";
