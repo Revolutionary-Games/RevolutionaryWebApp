@@ -1,0 +1,272 @@
+@using System.Threading
+@using RevolutionaryWebApp.Client.Utilities
+@using RevolutionaryWebApp.Shared
+@using RevolutionaryWebApp.Shared.Models
+@inject HttpClient Http
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<dl class="row small mb-2">
+    <dt class="col-2">From</dt>
+    <dd class="col-10 text-break">@(Message.From ?? Message.Correspondent)</dd>
+    @if (!string.IsNullOrWhiteSpace(Message.To))
+    {
+        <dt class="col-2">To</dt>
+        <dd class="col-10 text-break">@Message.To</dd>
+    }
+    <dt class="col-2">Date</dt>
+    <dd class="col-10"><RecentTimeShortener Time="@Message.ReceivedAt" /></dd>
+</dl>
+
+<StatusMessageShower Message="@error" Type="@SiteNoticeType.Danger" OnClosed="@(() => error = null)" />
+
+@if (Message.HasRawSource || (Message.HasHtml && Message.ContentUnavailable == null))
+{
+    <div class="d-flex flex-wrap gap-2 mb-2">
+        @if (rawSource == null && Message.HasHtml && Message.ContentUnavailable == null)
+        {
+            @if (Message.Text != null)
+            {
+                <Button ButtonStyle="outline-secondary" Small="@true" Enabled="@(!loadingHtml)"
+                        OnPressed="@TogglePlainText">@(showText ? "Show formatted email" : "Show plain text")</Button>
+            }
+            @if (!showText)
+            {
+                <Button ButtonStyle="outline-secondary" Small="@true" Enabled="@(!loadingHtml)"
+                        OnPressed="@ToggleImages">@(images ? "Hide images" : "Load images")</Button>
+                @if (!images)
+                {
+                    <span class="small text-muted align-self-center">Loading remote images can notify the sender.</span>
+                }
+            }
+        }
+        @if (Message.HasRawSource)
+        {
+            <Button ButtonStyle="outline-secondary" Small="@true" Enabled="@(!loadingSource)"
+                    Spinner="@loadingSource" OnPressed="@ToggleRawSource">
+                @(rawSource == null ? "View raw source" : "Close raw source")
+            </Button>
+        }
+    </div>
+}
+
+@if (rawSource != null)
+{
+    <pre class="border rounded p-3 bg-light mail-text @(Large ? "mail-text-wide" : null)">@rawSource</pre>
+}
+else if (Message.ContentUnavailable != null)
+{
+    <p>@Message.ContentUnavailable</p>
+}
+else
+{
+    @if (showText || !Message.HasHtml)
+    {
+        <pre class="border rounded p-3 bg-light mail-text @(Large ? "mail-text-wide" : null)">@PlainText</pre>
+    }
+    else if (loadingHtml)
+    {
+        <div class="spinner-border spinner-border-sm text-primary" role="status">
+            <span class="visually-hidden">Loading email</span>
+        </div>
+    }
+    else if (document != null)
+    {
+        <MailboxSandbox Document="@document" Title="Email content" Large="@Large" />
+    }
+
+    @if (Message.Attachments.Count > 0)
+    {
+        <h6 class="mt-3">Attachments</h6>
+        <ul class="list-unstyled">
+            @foreach (var attachment in Message.Attachments)
+            {
+                <li class="d-flex flex-wrap align-items-center gap-2 mb-2" @key="attachment.Index">
+                    <span class="text-break">@attachment.FileName</span>
+                    @if (attachment.CanPreview)
+                    {
+                        <Button ButtonStyle="outline-secondary" Small="@true" Enabled="@(!loadingAttachment)"
+                                OnPressed="@(() => Preview(attachment))">View</Button>
+                    }
+                    <Button ButtonStyle="outline-primary" Small="@true" Enabled="@(!loadingAttachment)"
+                            OnPressed="@(() => Download(attachment))">Download</Button>
+                </li>
+            }
+        </ul>
+        @if (attachmentDocument != null)
+        {
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <strong class="text-break">@previewName</strong>
+                <Button ButtonStyle="outline-secondary" Small="@true" OnPressed="@ClosePreview">Close preview</Button>
+            </div>
+            <MailboxSandbox Document="@attachmentDocument" Title="@($"Attachment {previewName}")" Large="@Large" />
+        }
+    }
+}
+
+@code {
+    private readonly CancellationTokenSource stop = new();
+    private string? document;
+    private string? rawSource;
+    private string? attachmentDocument;
+    private string? previewName;
+    private string? error;
+    private bool showText;
+    private bool images;
+    private bool loadingHtml;
+    private bool loadingSource;
+    private bool loadingAttachment;
+
+    [Parameter, EditorRequired]
+    public MailboxMessageDTO Message { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public string Endpoint { get; set; } = string.Empty;
+
+    [Parameter]
+    public bool Large { get; set; }
+
+    private string PlainText => Message.Text ?? "This message has no text body.";
+
+    public async ValueTask DisposeAsync()
+    {
+        await stop.CancelAsync();
+        stop.Dispose();
+    }
+
+    protected override Task OnInitializedAsync()
+    {
+        return Message.HasHtml ? LoadHtml(false) : Task.CompletedTask;
+    }
+
+    private async Task TogglePlainText()
+    {
+        showText = !showText;
+        if (!showText && document == null)
+            await LoadHtml(images);
+    }
+
+    private Task ToggleImages()
+    {
+        return LoadHtml(!images);
+    }
+
+    private async Task<HttpResponseMessage> FetchContent(string url)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.Add(AppInfo.MailboxContentRequestHeader, AppInfo.MailboxContentRequestValue);
+        return await Http.SendAsync(request, stop.Token);
+    }
+
+    private async Task ToggleRawSource()
+    {
+        if (rawSource != null)
+        {
+            rawSource = null;
+            return;
+        }
+
+        loadingSource = true;
+        error = null;
+        try
+        {
+            using var response = await FetchContent($"{Endpoint}/source");
+            await MailboxHttp.EnsureSuccess(response);
+            rawSource = await response.Content.ReadAsStringAsync(stop.Token);
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+        }
+        catch (Exception e)
+        {
+            error = e.Message;
+        }
+        finally
+        {
+            loadingSource = false;
+        }
+    }
+
+    private async Task LoadHtml(bool allowImages)
+    {
+        loadingHtml = true;
+        document = null;
+        error = null;
+
+        try
+        {
+            using var response = await FetchContent($"{Endpoint}/html?images={allowImages.ToString().ToLowerInvariant()}");
+            await MailboxHttp.EnsureSuccess(response);
+            document = await response.Content.ReadAsStringAsync(stop.Token);
+            images = allowImages;
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+        }
+        catch (Exception e)
+        {
+            error = e.Message;
+        }
+        finally
+        {
+            loadingHtml = false;
+        }
+    }
+
+    private async Task Preview(MailboxAttachmentDTO attachment)
+    {
+        loadingAttachment = true;
+        error = null;
+        ClosePreview();
+
+        try
+        {
+            using var response = await FetchContent($"{Endpoint}/attachments/{attachment.Index}?preview=true");
+            await MailboxHttp.EnsureSuccess(response);
+            attachmentDocument = await response.Content.ReadAsStringAsync(stop.Token);
+            previewName = attachment.FileName;
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+        }
+        catch (Exception e)
+        {
+            error = e.Message;
+        }
+        finally
+        {
+            loadingAttachment = false;
+        }
+    }
+
+    private async Task Download(MailboxAttachmentDTO attachment)
+    {
+        loadingAttachment = true;
+        error = null;
+
+        try
+        {
+            using var response = await FetchContent($"{Endpoint}/attachments/{attachment.Index}");
+            await MailboxHttp.EnsureSuccess(response);
+            var data = await response.Content.ReadAsByteArrayAsync(stop.Token);
+            await JS.InvokeVoidAsync("downloadFileFromBytes", stop.Token, attachment.FileName, "application/octet-stream", data);
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+        }
+        catch (Exception e)
+        {
+            error = e.Message;
+        }
+        finally
+        {
+            loadingAttachment = false;
+        }
+    }
+
+    private void ClosePreview()
+    {
+        attachmentDocument = null;
+        previewName = null;
+    }
+}

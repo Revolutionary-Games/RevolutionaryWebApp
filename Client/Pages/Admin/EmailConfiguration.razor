@@ -1,4 +1,5 @@
 @page "/admin/email"
+@using RevolutionaryWebApp.Shared.Models
 @using RevolutionaryWebApp.Shared.Models.Enums
 
 <AccessLimited RequiredAccess="GroupType.Admin" RedirectOnInsufficientPermission="@true">
@@ -7,7 +8,15 @@
     <EmailConfigurationStatus />
     <br />
 
-    <TestEmailSender />
+    <MailboxSettingsList OnMailboxesLoaded="@(items => mailboxes = items)" />
+
+    <hr class="my-4" />
+
+    <TestEmailSender Mailboxes="@mailboxes" OnQueued="@(id => latestDelivery = id)" />
+
+    <hr class="my-4" />
+
+    <MailboxDeliveryList LatestDeliveryId="@latestDelivery" />
 
     <br class="mb-3"/>
 
@@ -30,5 +39,6 @@
 
 
 @code {
-
+    private List<MailboxSettingsDTO> mailboxes = [];
+    private long? latestDelivery;
 }

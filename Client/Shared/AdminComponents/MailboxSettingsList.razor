@@ -1,0 +1,268 @@
+@using RevolutionaryWebApp.Client.Models
+@using RevolutionaryWebApp.Client.Utilities
+@using RevolutionaryWebApp.Shared
+@using RevolutionaryWebApp.Shared.Forms
+@using RevolutionaryWebApp.Shared.Models
+@inject HttpClient Http
+@inherits ListDataPage<MailboxSettingsDTO>
+
+<h4>Mailboxes</h4>
+
+<StatusMessageShower Message="@Error" Type="@SiteNoticeType.Danger" OnClosed="@(() => Error = null)" />
+<StatusMessageShower Message="@statusMessage" Type="@statusType" OnClosed="@(() => statusMessage = null)" />
+
+<SortableTable Columns="@Columns" GetSortClass="@SortClass" ShowLoading="@(Data == null && FetchInProgress)"
+               ShowNoContent="@NoItemsFound" ShowContentSpinner="@VisibleFetchInProgress"
+               UseNonFixedColumns="@true" ShowHoverHighlight="@false">
+    @if (Data != null)
+    {
+        @foreach (var mailbox in Data)
+        {
+            var status = rows.GetStatus(mailbox.Id);
+            <tr @key="mailbox.Id">
+                <td>
+                    <Button ButtonStyle="link" class="p-0 text-start" aria-expanded="@status.Expanded.ToString().ToLowerInvariant()"
+                            Enabled="@(!status.Processing)" OnPressed="@(() => ToggleDetails(mailbox, status))">
+                        <span aria-hidden="true"><ItemExpander Expanded="@status.Expanded" /></span>
+                        <span class="ms-1">@mailbox.Name</span>
+                    </Button>
+                </td>
+                <td>@mailbox.Address</td>
+                <td>@(mailbox.Archived ? "Archived" : mailbox.Active ? "Active" : "Paused")</td>
+                <td>@(mailbox.SendingEnabled ? "Enabled" : "Disabled")</td>
+                <td>@mailbox.Grants.Count</td>
+            </tr>
+            @if (status.Expanded)
+            {
+                <tr @key="(mailbox.Id, true)">
+                    <td colspan="@Columns.Count">
+                        @if (mailbox.Archived)
+                        {
+                            <Button ButtonStyle="outline-primary" Enabled="@(!status.Processing)"
+                                    Spinner="@status.Processing" OnPressed="@(() => SetArchived(mailbox, status, false))">
+                                Restore mailbox
+                            </Button>
+                        }
+                        else
+                        {
+                            <MailboxSettingsEditor EditContext="@(status.Context!)" EditedData="@(status.Draft!)"
+                                                   ControlIdSuffix="@mailbox.Id.ToString(CultureInfo.InvariantCulture)"
+                                                   Processing="@status.Processing"
+                                                   OnValidSubmit="@(() => Save(status, mailbox.Id))"
+                                                   OnCancel="@(() => ToggleDetails(mailbox, status))" />
+                            <div class="mt-3 d-flex flex-wrap gap-2">
+                                <Button ButtonStyle="outline-primary" Enabled="@(!status.Processing)"
+                                        OnPressed="@(() => TestImap(mailbox.Id, status))">Test saved IMAP connection</Button>
+                                <Button ButtonStyle="outline-danger" Enabled="@(!status.Processing)"
+                                        OnPressed="@(() => ConfirmArchive(mailbox, status))">Archive mailbox</Button>
+                            </div>
+                        }
+                        <StatusMessageShower Message="@status.Message" Type="@status.MessageType" />
+                    </td>
+                </tr>
+            }
+        }
+    }
+</SortableTable>
+
+@if (creating.Expanded)
+{
+    <div class="card card-body mt-3">
+        <h5>New mailbox</h5>
+        <MailboxSettingsEditor EditContext="@(creating.Context!)" EditedData="@(creating.Draft!)"
+                               ControlIdSuffix="new" Processing="@creating.Processing" OverrideSaveText="Create mailbox"
+                               OnValidSubmit="@(() => Save(creating, null))" OnCancel="@CloseCreation" />
+        <StatusMessageShower Message="@creating.Message" Type="@creating.MessageType" />
+    </div>
+}
+else
+{
+    <Button class="mt-2" ButtonStyle="success" OnPressed="@OpenCreation">New mailbox</Button>
+}
+
+@code {
+    private const string Endpoint = "api/v1/MailboxSettings";
+
+    private static readonly List<TableColumn> Columns =
+    [
+        new("Mailbox", false),
+        new("Email address", false),
+        new("Status", false),
+        new("Sending", false),
+        new("Accounts", false),
+    ];
+
+    private readonly ClientSideResourceStatus<MailboxRow> rows = new();
+    private readonly MailboxRow creating = new();
+    private string? statusMessage;
+    private SiteNoticeType statusType;
+
+    public MailboxSettingsList() : base(new SortHelper(nameof(MailboxSettingsDTO.Name), SortDirection.Ascending))
+    {
+    }
+
+    [Parameter]
+    public EventCallback<List<MailboxSettingsDTO>> OnMailboxesLoaded { get; set; }
+
+    [CascadingParameter]
+    public IModalService Modal { get; set; } = null!;
+
+    protected override Task<List<MailboxSettingsDTO>?> StartQuery(Dictionary<string, string?> requestParams)
+    {
+        return Http.GetFromJsonAsync<List<MailboxSettingsDTO>>(Endpoint);
+    }
+
+    protected override Task OnDataReceived()
+    {
+        return Data == null ? Task.CompletedTask : OnMailboxesLoaded.InvokeAsync(Data);
+    }
+
+    private static void ToggleDetails(MailboxSettingsDTO mailbox, MailboxRow row)
+    {
+        if (row.Expanded)
+        {
+            row.Close();
+            return;
+        }
+
+        row.Open(new MailboxSettingsForm
+        {
+            Version = mailbox.Version,
+            Name = mailbox.Name,
+            Address = mailbox.Address,
+            Active = mailbox.Active,
+            ImapHost = mailbox.ImapHost,
+            ImapPort = mailbox.ImapPort,
+            SendingEnabled = mailbox.SendingEnabled,
+            SmtpHost = mailbox.SmtpHost,
+            SmtpPort = mailbox.SmtpPort ?? 587,
+            Grants = mailbox.Grants.Select(grant => new MailboxGrantDTO
+            {
+                UserId = grant.UserId, CanSend = grant.CanSend,
+            }).ToList(),
+        });
+    }
+
+    private void OpenCreation()
+    {
+        statusMessage = null;
+        creating.Open(new MailboxSettingsForm());
+    }
+
+    private void CloseCreation()
+    {
+        creating.Close();
+    }
+
+    private async Task Save(MailboxRow row, long? id)
+    {
+        row.Processing = true;
+        row.Message = null;
+
+        try
+        {
+            using var response = id.HasValue ? await Http.PutAsJsonAsync($"{Endpoint}/{id}", row.Draft) :
+                await Http.PostAsJsonAsync(Endpoint, row.Draft);
+            await MailboxHttp.EnsureSuccess(response);
+            row.Close();
+            statusMessage = id.HasValue ? "Mailbox settings saved." : "Mailbox created.";
+            statusType = SiteNoticeType.Success;
+            await FetchData();
+        }
+        catch (Exception e)
+        {
+            row.Message = e.Message;
+            row.MessageType = SiteNoticeType.Danger;
+        }
+        finally
+        {
+            row.Processing = false;
+        }
+    }
+
+    private async Task TestImap(long id, MailboxRow row)
+    {
+        row.Processing = true;
+        row.Message = null;
+
+        try
+        {
+            using var response = await Http.PostAsync($"{Endpoint}/{id}/testImap", null);
+            await MailboxHttp.EnsureSuccess(response);
+            row.Message = "Authenticated and opened the IMAP inbox.";
+            row.MessageType = SiteNoticeType.Success;
+        }
+        catch (Exception e)
+        {
+            row.Message = e.Message;
+            row.MessageType = SiteNoticeType.Danger;
+        }
+        finally
+        {
+            row.Processing = false;
+        }
+    }
+
+    private async Task ConfirmArchive(MailboxSettingsDTO mailbox, MailboxRow row)
+    {
+        var parameters = new ModalParameters
+        {
+            { nameof(ConfirmAction.Name), mailbox.Name },
+            { nameof(ConfirmAction.ActionVerb), "archive" },
+            { nameof(ConfirmAction.ExtraInfo), "This pauses email synchronization and hides the mailbox from users." },
+            { nameof(ConfirmAction.AcceptButton), "Archive" },
+        };
+        var confirmation = await Modal.Show<ConfirmAction>("Archive mailbox", parameters).Result;
+        if (!confirmation.Cancelled)
+            await SetArchived(mailbox, row, true);
+    }
+
+    private async Task SetArchived(MailboxSettingsDTO mailbox, MailboxRow row, bool archive)
+    {
+        row.Processing = true;
+        row.Message = null;
+
+        try
+        {
+            using var response = archive ? await Http.DeleteAsync($"{Endpoint}/{mailbox.Id}") :
+                await Http.PostAsync($"{Endpoint}/{mailbox.Id}/restore", null);
+            await MailboxHttp.EnsureSuccess(response);
+            row.Close();
+            statusMessage = archive ? "Mailbox archived." : "Mailbox restored. It is paused until reactivated.";
+            statusType = SiteNoticeType.Success;
+            await FetchData();
+        }
+        catch (Exception e)
+        {
+            row.Message = e.Message;
+            row.MessageType = SiteNoticeType.Danger;
+        }
+        finally
+        {
+            row.Processing = false;
+        }
+    }
+
+    private sealed class MailboxRow : ExpandableResourceStatus
+    {
+        public MailboxSettingsForm? Draft { get; private set; }
+        public EditContext? Context { get; private set; }
+        public string? Message { get; set; }
+        public SiteNoticeType MessageType { get; set; }
+
+        public void Open(MailboxSettingsForm form)
+        {
+            Draft = form;
+            Context = new EditContext(form);
+            Expanded = true;
+        }
+
+        public void Close()
+        {
+            Expanded = false;
+            Draft = null;
+            Context = null;
+            Message = null;
+        }
+    }
+}

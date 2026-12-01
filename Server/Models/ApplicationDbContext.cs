@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Emails;
 using Enums;
+using Mailboxes;
 using Microsoft.EntityFrameworkCore;
 using Pages;
 using Services;
@@ -104,6 +105,11 @@ public class ApplicationDbContext : DbContext
     public DbSet<UserEmailPreferences> UserEmailPreferences { get; set; } = null!;
     public DbSet<DirectEmailPreferences> DirectEmailPreferences { get; set; } = null!;
     public DbSet<Mailbox> Mailboxes { get; set; } = null!;
+    public DbSet<MailboxGrant> MailboxGrants { get; set; } = null!;
+    public DbSet<MailboxFolder> MailboxFolders { get; set; } = null!;
+    public DbSet<MailboxMessage> MailboxMessages { get; set; } = null!;
+    public DbSet<MailboxDelivery> MailboxDeliveries { get; set; } = null!;
+    public DbSet<MailboxSendQuota> MailboxSendQuotas { get; set; } = null!;
     public DbSet<EmailBounce> EmailBounces { get; set; } = null!;
     public DbSet<PendingUserSignup> PendingUserSignups { get; set; } = null!;
     public DbSet<TranslationProject> TranslationProjects { get; set; } = null!;
@@ -387,6 +393,12 @@ public class ApplicationDbContext : DbContext
                 Username = null,
                 Password = null,
             });
+        });
+
+        modelBuilder.Entity<MailboxDelivery>(entity =>
+        {
+            entity.HasOne(delivery => delivery.RequestedBy).WithMany().OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(delivery => delivery.AttemptBy).WithMany().OnDelete(DeleteBehavior.SetNull);
         });
 
         // modelBuilder.Entity<PatreonSettings>(entity => { });

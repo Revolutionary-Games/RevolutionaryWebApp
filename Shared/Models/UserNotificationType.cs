@@ -31,4 +31,5 @@ public enum UserNotificationType
     ModerationDailyReminder,
     UserReportApproved,
     MediaProcessingFailed,
+    MailboxDeliveryFailed,
 }

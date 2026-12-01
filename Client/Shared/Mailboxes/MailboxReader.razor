@@ -1,0 +1,409 @@
+@using System.Net
+@using System.Threading
+@using RevolutionaryWebApp.Client.Utilities
+@using RevolutionaryWebApp.Shared
+@using RevolutionaryWebApp.Shared.Forms
+@using RevolutionaryWebApp.Shared.Models
+@using RevolutionaryWebApp.Shared.Models.Enums
+@using SharedBase.Utilities
+@inject HttpClient Http
+@implements IAsyncDisposable
+
+<p class="mb-2">
+    <NavLink href="mailboxes">All mailboxes</NavLink>
+</p>
+
+<StatusMessageShower Message="@loadError" Type="@SiteNoticeType.Danger"/>
+
+@if (mailbox == null)
+{
+    @if (loadError == null)
+    {
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Loading mailbox</span>
+        </div>
+    }
+}
+else
+{
+    <div class="d-flex gap-2 justify-content-between align-items-start mb-3 flex-wrap">
+        <div>
+            <h3 class="mb-1 text-break">@mailbox.Name</h3>
+            <div class="text-muted text-break">@mailbox.Address</div>
+            @if (!mailbox.Active)
+            {
+                <div class="text-muted">Mailbox synchronization and sending are paused.</div>
+            }
+        </div>
+        @if (mailbox.CanSend)
+        {
+            <Button OnPressed="@Compose" Enabled="@(draft == null)">New email</Button>
+        }
+    </div>
+
+    <StatusMessageShower Message="@actionMessage" Type="@actionType" OnClosed="@(() => actionMessage = null)"/>
+
+    <div class="row g-3">
+        <aside class="col-md-3 col-xl-2">
+            <div class="border rounded p-2">
+                <h5 class="ps-2 mt-1">Folders</h5>
+                @if (folders.Count == 0)
+                {
+                    <p class="small text-muted px-2 mb-2">No folders have been synchronized yet.</p>
+                }
+                else
+                {
+                    <MailboxFolderTree Folders="@folders" SelectedId="@selectedFolder?.Id" OnSelected="@SelectFolder"/>
+                }
+            </div>
+        </aside>
+        <div class="col-md-9 col-xl-10">
+            @if (draft != null && mailbox.CanSend)
+            {
+                <MailboxComposer @key="draft" Draft="@draft" Endpoint="@Endpoint"
+                                 OnCancel="@CloseDraft" OnQueued="@MailQueued"/>
+            }
+
+            @if (selectedFolder is { } folder)
+            {
+                <h5 class="text-break">@folder.Name</h5>
+                <MailboxMessageList @key="folder.Id" @ref="messageList" Endpoint="@Endpoint" Folder="@folder"
+                                    SelectedId="@selectedMessage?.Id"
+                                    OpeningMessage="@(openingMessage || changingMessage)"
+                                    OnSelected="@OpenMessage" OnPageLoaded="@MessagesLoaded"/>
+
+                @if (openingMessage)
+                {
+                    <div class="spinner-border spinner-border-sm text-primary mt-3" role="status">
+                        <span class="visually-hidden">Loading email</span>
+                    </div>
+                }
+                else if (selectedMessage is { } message)
+                {
+                    <section @key="(folder.Id, message.Id)" class="card card-body mt-3">
+                        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+                            <h5 class="text-break mb-0">@Subject(message)</h5>
+                            <Button ButtonStyle="outline-primary" Small="@true" OnPressed="@OpenFullSize">
+                                Open full size
+                            </Button>
+                        </div>
+                        <div class="d-flex gap-2 flex-wrap mb-3">
+                            @if (folder.Id != 0)
+                            {
+                                @if (mailbox.CanSend && folder.Kind != MailboxFolderKind.Sent && message.ReplyAddress != null)
+                                {
+                                    <Button Small="@true" Enabled="@(draft == null)" OnPressed="@Reply">Reply</Button>
+                                }
+
+                                <Button ButtonStyle="outline-secondary" Small="@true"
+                                        Enabled="@(!changingMessage && message.PendingMove == null)"
+                                        OnPressed="@(() => SetRead(!message.IsRead))">
+                                    @(message.IsRead ? "Mark unread" : "Mark read")
+                                </Button>
+                                @if (mailbox.Active && folder.Kind != MailboxFolderKind.Sent)
+                                {
+                                    var isJunk = folder.Kind == MailboxFolderKind.Junk;
+                                    <Button ButtonStyle="outline-secondary" Small="@true"
+                                            Enabled="@(!changingMessage && message.PendingMove == null)"
+                                            OnPressed="@(() => SetSpam(!isJunk))">@(isJunk ? "Not spam" : "Mark as spam")</Button>
+                                }
+
+                                @if (message.PendingMove != null)
+                                {
+                                    <span class="small text-muted align-self-center">Waiting for IMAP to move this message.</span>
+                                }
+                            }
+                        </div>
+                        <StatusMessageShower Message="@message.MoveError" Type="@SiteNoticeType.Danger"/>
+                        <MailboxMessageContent Message="@message" Endpoint="@MessageEndpoint(folder.Id, message.Id)"/>
+                    </section>
+                }
+            }
+        </div>
+    </div>
+
+    <DevCenterTitle>@mailbox.Name</DevCenterTitle>
+}
+
+@code {
+    private readonly CancellationTokenSource stop = new();
+    private List<MailboxFolderDTO> folders = [];
+    private MailboxInfo? mailbox;
+    private MailboxFolderDTO? selectedFolder;
+    private MailboxMessageDTO? selectedMessage;
+    private MailboxMessageList? messageList;
+    private MailboxComposeForm? draft;
+    private string? loadError;
+    private string? actionMessage;
+    private SiteNoticeType actionType;
+    private bool openingMessage;
+    private bool changingMessage;
+    private int selectionVersion;
+
+    [Parameter, EditorRequired]
+    public long MailboxId { get; set; }
+
+    [CascadingParameter]
+    public IModalService Modal { get; set; } = null!;
+
+    private string Endpoint => $"api/v1/Mailboxes/{MailboxId}";
+
+    public async ValueTask DisposeAsync()
+    {
+        await stop.CancelAsync();
+        stop.Dispose();
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var cancellationToken = stop.Token;
+        await LoadMailbox(cancellationToken);
+        _ = Poll(cancellationToken);
+    }
+
+    private static string Subject(MailboxMessageInfo message)
+    {
+        return string.IsNullOrWhiteSpace(message.Subject) ? "(No subject)" : message.Subject;
+    }
+
+    private string MessageEndpoint(long folderId, long messageId)
+    {
+        return $"{Endpoint}/folders/{folderId}/messages/{messageId}";
+    }
+
+    private async Task Poll(CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(20));
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                await InvokeAsync(async () =>
+                {
+                    await LoadMailbox(cancellationToken);
+                    if (mailbox != null && selectedFolder != null && messageList != null && !changingMessage)
+                        await messageList.Refresh();
+
+                    StateHasChanged();
+                });
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    private async Task LoadMailbox(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var info = Http.GetFromJsonAsync<MailboxInfo>(Endpoint, cancellationToken);
+            var directory = Http.GetFromJsonAsync<List<MailboxFolderDTO>>($"{Endpoint}/folders", cancellationToken);
+            await Task.WhenAll(info, directory);
+
+            mailbox = await info;
+            folders = await directory ?? [];
+            loadError = null;
+
+            if (selectedFolder == null || folders.All(folder => folder.Id != selectedFolder.Id || !folder.Selectable))
+            {
+                var initial = folders.FirstOrDefault(folder => folder.Selectable && folder.Kind == MailboxFolderKind.Inbox) ??
+                    folders.FirstOrDefault(folder => folder.Selectable);
+                SelectFolder(initial);
+            }
+            else
+            {
+                selectedFolder = folders.Find(folder => folder.Id == selectedFolder.Id);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (HttpRequestException e) when (e.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden
+                                                 or HttpStatusCode.Unauthorized)
+        {
+            mailbox = null;
+            draft = null;
+            SelectFolder(null);
+            loadError = "This mailbox is unavailable or your account does not have access to it.";
+        }
+        catch (Exception e)
+        {
+            loadError = $"Could not load the mailbox. {e.Message}";
+        }
+    }
+
+    private void SelectFolder(MailboxFolderDTO? folder)
+    {
+        if (selectedFolder?.Id == folder?.Id)
+            return;
+
+        selectedFolder = folder;
+        selectedMessage = null;
+        messageList = null;
+        openingMessage = false;
+        ++selectionVersion;
+    }
+
+    private async Task OpenMessage(long messageId)
+    {
+        if (selectedFolder == null || openingMessage || changingMessage || selectedMessage?.Id == messageId)
+            return;
+
+        var folderId = selectedFolder.Id;
+        var version = ++selectionVersion;
+        openingMessage = true;
+        selectedMessage = null;
+        actionMessage = null;
+
+        try
+        {
+            var message = await Http.GetFromJsonAsync<MailboxMessageDTO>(MessageEndpoint(folderId, messageId), stop.Token);
+            if (version != selectionVersion)
+                return;
+
+            selectedMessage = message;
+            if (message is { IsRead: false, PendingMove: null } && folderId != 0)
+                await SetRead(true);
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+        }
+        catch (Exception e)
+        {
+            if (version == selectionVersion)
+            {
+                actionMessage = $"Could not open the email. {e.Message}";
+                actionType = SiteNoticeType.Danger;
+            }
+        }
+        finally
+        {
+            if (version == selectionVersion)
+                openingMessage = false;
+        }
+    }
+
+    private Task SetRead(bool read)
+    {
+        return UpdateMessage("read", read);
+    }
+
+    private Task SetSpam(bool spam)
+    {
+        return UpdateMessage("spam", spam);
+    }
+
+    private async Task UpdateMessage(string action, bool value)
+    {
+        if (selectedMessage == null || changingMessage)
+            return;
+
+        var message = selectedMessage;
+        var version = selectionVersion;
+        changingMessage = true;
+        actionMessage = null;
+
+        try
+        {
+            using var response = await Http.PutAsJsonAsync($"{Endpoint}/messages/{message.Id}/{action}",
+                new MailboxMessageChange { Value = value }, stop.Token);
+            await MailboxHttp.EnsureSuccess(response);
+            if (version == selectionVersion)
+            {
+                if (action == "read")
+                {
+                    message.IsRead = value;
+                }
+                else
+                {
+                    message.PendingMove = value ? MailboxFolderKind.Junk : MailboxFolderKind.Inbox;
+                    message.MoveError = null;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+        }
+        catch (Exception e)
+        {
+            if (version == selectionVersion)
+            {
+                actionMessage = e.Message;
+                actionType = SiteNoticeType.Danger;
+            }
+        }
+        finally
+        {
+            changingMessage = false;
+        }
+
+        if (version == selectionVersion && messageList != null && !stop.IsCancellationRequested)
+            await messageList.Refresh();
+    }
+
+    private void MessagesLoaded(MailboxMessageInfo[] messages)
+    {
+        if (selectedMessage == null || changingMessage)
+            return;
+
+        var updated = Array.Find(messages, message => message.Id == selectedMessage.Id);
+        if (updated != null)
+        {
+            selectedMessage.IsRead = updated.IsRead;
+            selectedMessage.PendingMove = updated.PendingMove;
+            selectedMessage.MoveError = updated.MoveError;
+        }
+        else if (selectedMessage.PendingMove.HasValue)
+        {
+            selectedMessage = null;
+        }
+    }
+
+    private void Compose()
+    {
+        draft = new MailboxComposeForm();
+    }
+
+    private void Reply()
+    {
+        if (selectedMessage?.ReplyAddress == null)
+            return;
+
+        var subject = selectedMessage.Subject;
+        draft = new MailboxComposeForm
+        {
+            Recipient = selectedMessage.ReplyAddress,
+            Subject = (subject.StartsWith("Re:", StringComparison.OrdinalIgnoreCase) ?
+                subject :
+                "Re: " + subject).Truncate(500),
+            ReplyToMessageId = selectedMessage.Id,
+        };
+    }
+
+    private void CloseDraft()
+    {
+        draft = null;
+    }
+
+    private void MailQueued()
+    {
+        CloseDraft();
+        actionMessage = "Email queued for sending. It will appear in Sent from this app after delivery.";
+        actionType = SiteNoticeType.Success;
+    }
+
+    private void OpenFullSize()
+    {
+        if (selectedFolder == null || selectedMessage == null)
+            return;
+
+        var parameters = new ModalParameters
+        {
+            { nameof(FullMailboxMessage.Message), selectedMessage },
+            { nameof(FullMailboxMessage.Endpoint), MessageEndpoint(selectedFolder.Id, selectedMessage.Id) },
+        };
+        Modal.Show<FullMailboxMessage>(Subject(selectedMessage), parameters);
+    }
+
+}

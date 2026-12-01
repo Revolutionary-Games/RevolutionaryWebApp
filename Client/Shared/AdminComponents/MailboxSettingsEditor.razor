@@ -1,0 +1,129 @@
+@using RevolutionaryWebApp.Shared.Forms
+@using RevolutionaryWebApp.Shared.Models
+@inherits EditFormBase<MailboxSettingsForm>
+
+<EditForm EditContext="@EditContext" OnValidSubmit="@OnValidSubmit">
+    <DataAnnotationsValidator />
+    <ValidationSummary />
+
+    <fieldset disabled="@Processing">
+        <div class="row g-3 mb-3">
+            <div class="col-md-6">
+                <label for="@Control("name")" class="form-label">Mailbox name</label>
+                <InputText id="@Control("name")" class="form-control" @bind-Value="EditedData.Name" maxlength="100" />
+            </div>
+            <div class="col-md-6">
+                <label for="@Control("address")" class="form-label">Email address and username</label>
+                <InputText id="@Control("address")" class="form-control" type="email" maxlength="254"
+                           @bind-Value="EditedData.Address" />
+            </div>
+            <div class="col-sm-8">
+                <label for="@Control("imap")" class="form-label">IMAP host</label>
+                <InputText id="@Control("imap")" class="form-control" @bind-Value="EditedData.ImapHost" />
+            </div>
+            <div class="col-sm-4">
+                <label for="@Control("imap-port")" class="form-label">IMAP port</label>
+                <InputNumber id="@Control("imap-port")" class="form-control" @bind-Value="EditedData.ImapPort" />
+            </div>
+            <div class="col-md-6">
+                <label for="@Control("password")" class="form-label">
+                    @(EditedData.Version == Guid.Empty ? "Password" : "Set a new password")
+                </label>
+                <InputText id="@Control("password")" class="form-control" type="password" autocomplete="new-password"
+                           maxlength="500" @bind-Value="EditedData.Password" />
+                @if (EditedData.Version != Guid.Empty)
+                {
+                    <div class="form-text">Enter the password again if you change the email address or a server.</div>
+                }
+            </div>
+            <div class="col-md-6 d-flex flex-column justify-content-end">
+                <div class="form-check">
+                    <InputCheckbox id="@Control("active")" class="form-check-input" @bind-Value="EditedData.Active" />
+                    <label for="@Control("active")" class="form-check-label">Active</label>
+                </div>
+                <div class="form-check">
+                    <InputCheckbox id="@Control("sending")" class="form-check-input"
+                                   @bind-Value="EditedData.SendingEnabled" />
+                    <label for="@Control("sending")" class="form-check-label">Enable sending</label>
+                </div>
+            </div>
+            @if (EditedData.SendingEnabled)
+            {
+                <div class="col-sm-8">
+                    <label for="@Control("smtp")" class="form-label">SMTP host</label>
+                    <InputText id="@Control("smtp")" class="form-control" @bind-Value="EditedData.SmtpHost" />
+                </div>
+                <div class="col-sm-4">
+                    <label for="@Control("smtp-port")" class="form-label">SMTP port</label>
+                    <InputNumber id="@Control("smtp-port")" class="form-control" @bind-Value="EditedData.SmtpPort" />
+                </div>
+            }
+        </div>
+
+        <h5>Account access</h5>
+        @if (EditedData.Grants.Count == 0)
+        {
+            <p>No accounts have access to this mailbox.</p>
+        }
+        else
+        {
+            <ul class="list-unstyled">
+                @foreach (var grant in EditedData.Grants)
+                {
+                    <li @key="grant.UserId" class="d-flex flex-wrap gap-2 align-items-center mb-2">
+                        <UsernameDisplayer UserId="@grant.UserId" />
+                        <InputSelect class="form-select form-select-sm w-auto" @bind-Value="grant.CanSend"
+                                     aria-label="@($"Access for account {grant.UserId}")">
+                            <option value="false">Read</option>
+                            <option value="true">Read and send</option>
+                        </InputSelect>
+                        <Button Small="@true" ButtonStyle="outline-danger"
+                                OnPressed="@(() => EditedData.Grants.Remove(grant))">Remove</Button>
+                    </li>
+                }
+            </ul>
+        }
+
+        <Button type="submit" Enabled="@(!Processing)" Spinner="@Processing">@SaveButtonText</Button>
+        <Button ButtonStyle="secondary" Enabled="@(!Processing)" OnPressed="@OnCancel">Cancel</Button>
+    </fieldset>
+</EditForm>
+
+@if (!Processing)
+{
+    <div class="mt-3">
+        <Button ButtonStyle="outline-primary" Small="@true" OnPressed="@ToggleAccountPicker">
+            @(showAccountPicker ? "Close account picker" : "Add account")
+        </Button>
+
+        @if (showAccountPicker)
+        {
+            <UserPicker OnSelected="@AddAccount" />
+        }
+    </div>
+}
+
+@code {
+    private bool showAccountPicker;
+
+    [Parameter]
+    public EventCallback OnCancel { get; set; }
+
+    private string Control(string name)
+    {
+        return $"mailbox-{name}-{ControlIdSuffix}";
+    }
+
+    private void ToggleAccountPicker()
+    {
+        showAccountPicker = !showAccountPicker;
+    }
+
+    private void AddAccount(long userId)
+    {
+        if (!Processing && EditedData.Grants.All(grant => grant.UserId != userId))
+            EditedData.Grants.Add(new MailboxGrantDTO { UserId = userId });
+
+        showAccountPicker = false;
+    }
+}

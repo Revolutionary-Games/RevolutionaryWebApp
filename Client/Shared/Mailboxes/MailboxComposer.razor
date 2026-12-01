@@ -1,0 +1,175 @@
+@using System.Net.Http.Headers
+@using System.Threading
+@using RevolutionaryWebApp.Client.Utilities
+@using RevolutionaryWebApp.Shared
+@using RevolutionaryWebApp.Shared.Forms
+@inject HttpClient Http
+@implements IAsyncDisposable
+
+<section class="card card-body mb-3">
+    <h5>@(Draft.ReplyToMessageId.HasValue ? "Reply" : "New email")</h5>
+
+    <StatusMessageShower Message="@error" Type="@SiteNoticeType.Danger" OnClosed="@(() => error = null)" />
+
+    <EditForm Model="@Draft" OnValidSubmit="@Send">
+        <DataAnnotationsValidator />
+        <ValidationSummary />
+        <fieldset disabled="@sending">
+            <div class="mb-2">
+                <label for="mail-compose-recipient" class="form-label">To</label>
+                <InputText id="mail-compose-recipient" type="email" class="form-control"
+                           maxlength="254" @bind-Value="Draft.Recipient" />
+            </div>
+            <div class="mb-2">
+                <label for="mail-compose-subject" class="form-label">Subject</label>
+                <InputText id="mail-compose-subject" class="form-control" maxlength="500" @bind-Value="Draft.Subject" />
+            </div>
+            <div class="mb-2">
+                <label for="mail-compose-text" class="form-label">Plain text</label>
+                <InputTextArea id="mail-compose-text" class="form-control" rows="6"
+                               maxlength="@MailboxComposeForm.MaxBodyLength" @bind-Value="Draft.Text" />
+            </div>
+            @if (editHtml)
+            {
+                <div class="mb-2">
+                    <label for="mail-compose-html" class="form-label">HTML</label>
+                    <InputTextArea id="mail-compose-html" class="form-control font-monospace" rows="6"
+                                   maxlength="@MailboxComposeForm.MaxBodyLength" @bind-Value="Draft.Html" />
+                </div>
+            }
+            else
+            {
+                <Button ButtonStyle="outline-secondary" Small="@true" class="mb-2" OnPressed="@ShowHtmlEditor">
+                    Add an HTML version
+                </Button>
+            }
+
+            <div class="mb-2">
+                <label for="mail-compose-files" class="form-label">Attachments</label>
+                <InputFile id="mail-compose-files" class="form-control" OnChange="@SelectAttachments" multiple />
+                <div class="form-text">Up to 10 files, 10 MiB total.</div>
+                @if (files.Count > 0)
+                {
+                    <ul class="list-unstyled mt-2">
+                        @foreach (var file in files)
+                        {
+                            <li class="d-flex gap-2 align-items-center mb-1" @key="file">
+                                <span class="text-break">@file.Name</span>
+                                <Button ButtonStyle="outline-secondary" Small="@true"
+                                        OnPressed="@(() => files.Remove(file))">Remove</Button>
+                            </li>
+                        }
+                    </ul>
+                }
+            </div>
+            <Button type="submit" Enabled="@(!sending)" Spinner="@sending">Send</Button>
+            <Button ButtonStyle="secondary" Enabled="@(!sending)" OnPressed="@OnCancel">Cancel</Button>
+        </fieldset>
+    </EditForm>
+</section>
+
+@code {
+    private readonly CancellationTokenSource stop = new();
+    private readonly List<IBrowserFile> files = new();
+    private string? error;
+    private bool sending;
+    private bool editHtml;
+
+    [Parameter, EditorRequired]
+    public MailboxComposeForm Draft { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public string Endpoint { get; set; } = string.Empty;
+
+    [Parameter]
+    public EventCallback OnCancel { get; set; }
+
+    [Parameter]
+    public EventCallback OnQueued { get; set; }
+
+    public async ValueTask DisposeAsync()
+    {
+        await stop.CancelAsync();
+        stop.Dispose();
+    }
+
+    private void ShowHtmlEditor()
+    {
+        editHtml = true;
+    }
+
+    private void SelectAttachments(InputFileChangeEventArgs args)
+    {
+        files.Clear();
+        error = null;
+        if (args.FileCount > MailboxComposeForm.MaxAttachments)
+        {
+            error = "Attach at most 10 files.";
+            return;
+        }
+
+        var selection = args.GetMultipleFiles(MailboxComposeForm.MaxAttachments);
+        if (selection.Sum(file => file.Size) > MailboxComposeForm.MaxAttachmentBytes)
+        {
+            error = "The attachments exceed 10 MiB total.";
+            return;
+        }
+
+        files.AddRange(selection);
+    }
+
+    private async Task Send()
+    {
+        if (sending)
+            return;
+
+        error = null;
+        if (string.IsNullOrWhiteSpace(Draft.Text) && string.IsNullOrWhiteSpace(Draft.Html))
+        {
+            error = "Enter an email body.";
+            return;
+        }
+
+        sending = true;
+
+        try
+        {
+            using var body = new MultipartFormDataContent();
+            body.Add(new StringContent(Draft.Recipient), nameof(Draft.Recipient));
+            body.Add(new StringContent(Draft.Subject), nameof(Draft.Subject));
+            if (!string.IsNullOrWhiteSpace(Draft.Text))
+                body.Add(new StringContent(Draft.Text), nameof(Draft.Text));
+
+            if (!string.IsNullOrWhiteSpace(Draft.Html))
+                body.Add(new StringContent(Draft.Html), nameof(Draft.Html));
+
+            if (Draft.ReplyToMessageId.HasValue)
+            {
+                body.Add(new StringContent(Draft.ReplyToMessageId.Value.ToString(CultureInfo.InvariantCulture)),
+                    nameof(Draft.ReplyToMessageId));
+            }
+
+            foreach (var file in files)
+            {
+                var part = new StreamContent(file.OpenReadStream(MailboxComposeForm.MaxAttachmentBytes, stop.Token));
+                part.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+                body.Add(part, "attachments", file.Name);
+            }
+
+            using var response = await Http.PostAsync($"{Endpoint}/send", body, stop.Token);
+            await MailboxHttp.EnsureSuccess(response);
+            await OnQueued.InvokeAsync();
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+        }
+        catch (Exception e)
+        {
+            error = e.Message;
+        }
+        finally
+        {
+            sending = false;
+        }
+    }
+}
