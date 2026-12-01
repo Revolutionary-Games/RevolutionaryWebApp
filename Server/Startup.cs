@@ -682,6 +682,7 @@ public class Startup
         AddJobHelper<DeleteOldServerLogsJob>(configurationSection["DeleteOldServerLogs"]);
         AddJobHelper<DeleteOldActionLogsJob>(configurationSection["DeleteOldActionLogs"]);
         AddJobHelper<DeleteOldAdminActionLogsJob>(configurationSection["DeleteOldAdminActionLogs"]);
+        AddJobHelper<DeleteOldBackupRunStatusesJob>(configurationSection["DeleteOldBackupRunStatuses"]);
         AddJobHelper<DeleteOldCIJobOutputJob>(configurationSection["DeleteOldCIJobOutput"]);
         AddJobHelper<DeleteOldCIBuildsJob>(configurationSection["DeleteOldCIBuilds"]);
         AddJobHelper<CleanOldPrecompiledObjectVersionsJob>(configurationSection["CleanOldPrecompiledObjectVersions"]);
