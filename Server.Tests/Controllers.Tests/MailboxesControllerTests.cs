@@ -144,9 +144,9 @@ public class MailboxesControllerTests
             token));
         Assert.Equal("text/plain; charset=utf-8", source.ContentType);
         Assert.Equal(stream.ToArray(), source.FileContents);
-        var html = Assert.IsType<ContentResult>(
-            await controller.ShowHtml(mailbox.Id, folderId, messageId, false, token));
-        Assert.Contains(formattedText, html.Content);
+        var html = (await controller.ShowHtml(mailbox.Id, folderId, messageId, false, token)).Value;
+        Assert.NotNull(html);
+        Assert.Contains(formattedText, html.Document);
         var preview = Assert.IsType<ContentResult>(
             await controller.Attachment(mailbox.Id, folderId, messageId, 0, true, token));
         Assert.Contains(attachmentText, preview.Content);
@@ -165,7 +165,8 @@ public class MailboxesControllerTests
             var result = await controller.GetMessage(mailbox.Id, folderId, messageId, token);
             Assert.IsType<NotFoundResult>(result.Result);
             Assert.IsType<NotFoundResult>(await controller.GetRawSource(mailbox.Id, folderId, messageId, token));
-            Assert.IsType<NotFoundResult>(await controller.ShowHtml(mailbox.Id, folderId, messageId, true, token));
+            var htmlResult = await controller.ShowHtml(mailbox.Id, folderId, messageId, true, token);
+            Assert.IsType<NotFoundResult>(htmlResult.Result);
             Assert.IsType<NotFoundResult>(await controller.Attachment(mailbox.Id, folderId, messageId, 0, true, token));
             Assert.IsType<NotFoundResult>(await controller.Attachment(mailbox.Id, folderId, messageId, 0, false,
                 token));

@@ -21,32 +21,39 @@ public class MailboxHtmlTests
                    <html><head>
                        <base href="https://example.invalid/">
                        <link rel="stylesheet" href="https://example.invalid/stylesheet">
+                       <link rel="dns-prefetch" href="//tracking.example.invalid">
+                       <meta http-equiv="refresh" content="0;url=https://example.invalid/refresh">
                        <script type="application/json">{"test":true}</script>
                    </head><body>
-                       <p style="color:red">Email body</p>
+                       <p style="background-image:url(https://example.invalid/background)">Email body</p>
                        <form action="https://example.invalid/submit"><input name="test"></form>
                        <iframe src="https://example.invalid/frame"></iframe>
                        <svg><image href="https://example.invalid/svg-image"></image></svg>
                        <img alt="Remote image" onload="void(0)" src="https://example.invalid/picture"
                             srcset="https://example.invalid/other-picture 2x">
                        <img src="/same-origin">
-                       <a href="https://example.invalid/link">Example link</a>
+                       <a href="https://example.invalid/link" ping="https://example.invalid/ping">Example link</a>
                        <a href="data:text/plain,test">Invalid link</a>
+                       <a href="/relative-link">Relative link</a>
+                       <a href="https://name@example.invalid/link">Link with user information</a>
                    </body></html>
                    """,
         };
 
-        var html = await MailboxHtml.Render(message, allowImages, CancellationToken.None);
-        var document = new HtmlParser().ParseDocument(html);
+        var preview = await MailboxHtml.Render(message, allowImages, CancellationToken.None);
+        var document = new HtmlParser().ParseDocument(preview.Document);
         var policy = document.QuerySelector("meta[http-equiv='Content-Security-Policy']")?.GetAttribute("content");
         Assert.Contains("default-src 'none'", policy);
         Assert.Contains("form-action 'none'", policy);
         Assert.Equal("no-referrer", document.QuerySelector("meta[name='referrer']")?.GetAttribute("content"));
-        Assert.Null(document.QuerySelector("base, link, script, form, input, iframe, svg, " +
-            "[onload], [srcset], [style]"));
+        Assert.Null(document.QuerySelector(
+            "base, link, meta[http-equiv='refresh'], script, form, input, iframe, svg, " +
+            "[href], [ping], [onload], [srcset], [style], [src]:not(img)"));
         Assert.Equal("Email body", document.QuerySelector("p")?.TextContent);
-        var link = Assert.Single(document.QuerySelectorAll("a[href]"));
-        Assert.Equal("https://example.invalid/link", link.GetAttribute("href"));
+        var link = Assert.Single(document.QuerySelectorAll("a[title]"));
+        Assert.Equal("Example link", link.TextContent);
+        Assert.Equal("https://example.invalid/link", link.GetAttribute("title"));
+        Assert.Equal("https://example.invalid/link", Assert.Single(preview.Links));
 
         if (allowImages)
         {
@@ -71,9 +78,9 @@ public class MailboxHtmlTests
         message.Body = body.ToMessageBody();
 
         var hidden = await MailboxHtml.Render(message, false, CancellationToken.None);
-        Assert.DoesNotContain("data:image", hidden);
+        Assert.DoesNotContain("data:image", hidden.Document);
         var visible = await MailboxHtml.Render(message, true, CancellationToken.None);
-        Assert.Equal("data:image/png;base64,AQID", new HtmlParser().ParseDocument(visible)
+        Assert.Equal("data:image/png;base64,AQID", new HtmlParser().ParseDocument(visible.Document)
             .QuerySelector("img")?.GetAttribute("src"));
     }
 

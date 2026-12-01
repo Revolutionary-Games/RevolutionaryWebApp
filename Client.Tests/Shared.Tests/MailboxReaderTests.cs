@@ -43,14 +43,18 @@ public class MailboxReaderTests : BunitContext
     }
 
     [Fact]
-    public async Task HtmlAndAttachmentRequestsIncludeMailboxHeader()
+    public async Task HtmlAndAttachmentRequestsUseSandboxAndRequireImageOptIn()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         var http = Services.AddMockHttpClient();
         const string endpoint = "/api/v1/Mailboxes/7/folders/1/messages/1";
-        http.When(endpoint + "/html")
+        var hiddenImages = http.When(endpoint + "/html").WithQueryString("images", "false")
             .WithHeaders(AppInfo.MailboxContentRequestHeader, AppInfo.MailboxContentRequestValue)
-            .Respond("text/plain", "<p>Message</p>");
+            .RespondJson(new MailboxHtmlPreviewDTO { Document = "<p>Message</p>" });
+        const string visibleImageDocument = "<img src=\"https://example.invalid/picture\">";
+        var visibleImages = http.When(endpoint + "/html").WithQueryString("images", "true")
+            .WithHeaders(AppInfo.MailboxContentRequestHeader, AppInfo.MailboxContentRequestValue)
+            .RespondJson(new MailboxHtmlPreviewDTO { Document = visibleImageDocument });
         var attachment = http.When(endpoint + "/attachments/0")
             .WithHeaders(AppInfo.MailboxContentRequestHeader, AppInfo.MailboxContentRequestValue)
             .Respond("text/plain", "Attachment");
@@ -62,13 +66,49 @@ public class MailboxReaderTests : BunitContext
                 Attachments = [new MailboxAttachmentDTO { Index = 0, FileName = "notes.txt", CanPreview = true }],
             }));
 
-        await content.WaitForAssertionAsync(() => Assert.Single(content.FindAll("iframe[title='Email content']")));
+        await content.WaitForAssertionAsync(() => Assert.Equal(string.Empty,
+            content.Find("iframe[title='Email content']").GetAttribute("sandbox")));
+        Assert.Equal(1, http.GetMatchCount(hiddenImages));
+        Assert.Equal(0, http.GetMatchCount(visibleImages));
+
+        await content.FindAll("button").Single(button => button.TextContent.Trim() == "Load images").ClickAsync();
+        Assert.Equal(1, http.GetMatchCount(visibleImages));
+        var frame = content.Find("iframe[title='Email content']");
+        Assert.Equal(string.Empty, frame.GetAttribute("sandbox"));
+        Assert.Equal(visibleImageDocument, frame.GetAttribute("srcdoc"));
+
         await content.FindAll("button").Single(button => button.TextContent.Trim() == "View").ClickAsync();
-        await content.WaitForAssertionAsync(() =>
-            Assert.Single(content.FindAll("iframe[title='Attachment notes.txt']")));
+        await content.WaitForAssertionAsync(() => Assert.Equal(string.Empty,
+            content.Find("iframe[title='Attachment notes.txt']").GetAttribute("sandbox")));
         await content.FindAll("button").Single(button => button.TextContent.Trim() == "Download").ClickAsync();
         Assert.Equal(2, http.GetMatchCount(attachment));
         JSInterop.VerifyInvoke("downloadFileFromBytes");
+    }
+
+    [Fact]
+    public async Task DisplayingLinkDestinationsDoesNotOpenThem()
+    {
+        const string destination = "https://example.invalid/page";
+        JSInterop.SetupVoid("openMailboxLink", destination).SetVoidResult();
+        var http = Services.AddMockHttpClient();
+        const string endpoint = "/api/v1/Mailboxes/7/folders/1/messages/1";
+        http.When(endpoint + "/html").WithQueryString("images", "false")
+            .RespondJson(new MailboxHtmlPreviewDTO { Document = "<p>Message</p>", Links = [destination] });
+        var content = Render<MailboxMessageContent>(parameters => parameters
+            .Add(component => component.Endpoint, endpoint)
+            .Add(component => component.Message, new MailboxMessageDTO { HasHtml = true }));
+
+        var showLinks = await content.WaitForElementAsync("button[aria-expanded='false']");
+        Assert.Equal("Show links", showLinks.TextContent.Trim());
+        Assert.Empty(content.FindAll("ul[aria-label='Email link destinations']"));
+        await showLinks.ClickAsync();
+
+        var destinations = content.Find("ul[aria-label='Email link destinations']");
+        Assert.Empty(destinations.QuerySelectorAll("[href]"));
+        Assert.Empty(JSInterop.Invocations);
+
+        await destinations.QuerySelector("button")!.ClickAsync();
+        Assert.Equal(destination, JSInterop.VerifyInvoke("openMailboxLink").Arguments.Single());
     }
 
     [Fact]
