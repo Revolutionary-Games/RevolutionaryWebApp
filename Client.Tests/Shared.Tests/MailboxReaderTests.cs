@@ -18,6 +18,31 @@ using Xunit;
 public class MailboxReaderTests : BunitContext
 {
     [Fact]
+    public async Task RawSourceIncludesHeadersAndRendersAsText()
+    {
+        var http = Services.AddMockHttpClient();
+        const string endpoint = "/api/v1/Mailboxes/7/folders/1/messages/1";
+        const string rawSource = "Subject: Test message\nContent-Type: text/html\n\n<p>Raw body</p>";
+        var source = http.When(endpoint + "/source")
+            .WithHeaders(AppInfo.MailboxContentRequestHeader, AppInfo.MailboxContentRequestValue)
+            .Respond("text/plain", rawSource);
+        var content = Render<MailboxMessageContent>(parameters => parameters
+            .Add(component => component.Endpoint, endpoint)
+            .Add(component => component.Message, new MailboxMessageDTO
+            {
+                HasRawSource = true, ContentUnavailable = "The email is not in a readable MIME format.",
+            }));
+
+        Assert.Equal(0, http.GetMatchCount(source));
+        await content.FindAll("button").Single(button => button.TextContent.Trim() == "View raw source").ClickAsync();
+        Assert.Equal(rawSource, content.Find("pre").TextContent);
+        Assert.Empty(content.FindAll("pre p"));
+
+        await content.FindAll("button").Single(button => button.TextContent.Trim() == "Close raw source").ClickAsync();
+        Assert.Empty(content.FindAll("pre"));
+    }
+
+    [Fact]
     public async Task HtmlAndAttachmentRequestsIncludeMailboxHeader()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;

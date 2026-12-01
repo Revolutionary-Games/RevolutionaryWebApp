@@ -67,6 +67,7 @@ public class MailboxMessageDTO : MailboxMessageInfo
     public string? ReplyAddress { get; set; }
     public string? Text { get; set; }
     public bool HasHtml { get; set; }
+    public bool HasRawSource { get; set; }
     public string? ContentUnavailable { get; set; }
     public List<MailboxAttachmentDTO> Attachments { get; set; } = [];
 }

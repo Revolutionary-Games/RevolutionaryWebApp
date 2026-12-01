@@ -31,6 +31,7 @@ public class MailboxesControllerTests
     [Theory]
     [InlineData(nameof(MailboxesController.ShowHtml))]
     [InlineData(nameof(MailboxesController.Attachment))]
+    [InlineData(nameof(MailboxesController.GetRawSource))]
     public async Task PrivateContentRequiresMailboxHeaderAndCsrfToken(string action)
     {
         var metadata = typeof(MailboxesController).GetMethod(action)!.GetCustomAttributes(true);
@@ -138,6 +139,11 @@ public class MailboxesControllerTests
         var details = await controller.GetMessage(mailbox.Id, folderId, messageId, token);
         Assert.Equal("Private email", details.Value?.Subject);
         Assert.Equal(plainText, details.Value?.Text);
+        Assert.True(details.Value?.HasRawSource);
+        var source = Assert.IsType<FileContentResult>(await controller.GetRawSource(mailbox.Id, folderId, messageId,
+            token));
+        Assert.Equal("text/plain; charset=utf-8", source.ContentType);
+        Assert.Equal(stream.ToArray(), source.FileContents);
         var html = Assert.IsType<ContentResult>(
             await controller.ShowHtml(mailbox.Id, folderId, messageId, false, token));
         Assert.Contains(formattedText, html.Content);
@@ -158,6 +164,7 @@ public class MailboxesControllerTests
         {
             var result = await controller.GetMessage(mailbox.Id, folderId, messageId, token);
             Assert.IsType<NotFoundResult>(result.Result);
+            Assert.IsType<NotFoundResult>(await controller.GetRawSource(mailbox.Id, folderId, messageId, token));
             Assert.IsType<NotFoundResult>(await controller.ShowHtml(mailbox.Id, folderId, messageId, true, token));
             Assert.IsType<NotFoundResult>(await controller.Attachment(mailbox.Id, folderId, messageId, 0, true, token));
             Assert.IsType<NotFoundResult>(await controller.Attachment(mailbox.Id, folderId, messageId, 0, false,

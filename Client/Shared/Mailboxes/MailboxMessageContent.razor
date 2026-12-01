@@ -20,15 +20,11 @@
 
 <StatusMessageShower Message="@error" Type="@SiteNoticeType.Danger" OnClosed="@(() => error = null)" />
 
-@if (Message.ContentUnavailable != null)
+@if (Message.HasRawSource || (Message.HasHtml && Message.ContentUnavailable == null))
 {
-    <p>@Message.ContentUnavailable</p>
-}
-else
-{
-    @if (Message.HasHtml)
-    {
-        <div class="d-flex flex-wrap gap-2 mb-2">
+    <div class="d-flex flex-wrap gap-2 mb-2">
+        @if (rawSource == null && Message.HasHtml && Message.ContentUnavailable == null)
+        {
             @if (Message.Text != null)
             {
                 <Button ButtonStyle="outline-secondary" Small="@true" Enabled="@(!loadingHtml)"
@@ -43,9 +39,27 @@ else
                     <span class="small text-muted align-self-center">Loading remote images can notify the sender.</span>
                 }
             }
-        </div>
-    }
+        }
+        @if (Message.HasRawSource)
+        {
+            <Button ButtonStyle="outline-secondary" Small="@true" Enabled="@(!loadingSource)"
+                    Spinner="@loadingSource" OnPressed="@ToggleRawSource">
+                @(rawSource == null ? "View raw source" : "Close raw source")
+            </Button>
+        }
+    </div>
+}
 
+@if (rawSource != null)
+{
+    <pre class="border rounded p-3 bg-light mail-text @(Large ? "mail-text-wide" : null)">@rawSource</pre>
+}
+else if (Message.ContentUnavailable != null)
+{
+    <p>@Message.ContentUnavailable</p>
+}
+else
+{
     @if (showText || !Message.HasHtml)
     {
         <pre class="border rounded p-3 bg-light mail-text @(Large ? "mail-text-wide" : null)">@PlainText</pre>
@@ -93,12 +107,14 @@ else
 @code {
     private readonly CancellationTokenSource stop = new();
     private string? document;
+    private string? rawSource;
     private string? attachmentDocument;
     private string? previewName;
     private string? error;
     private bool showText;
     private bool images;
     private bool loadingHtml;
+    private bool loadingSource;
     private bool loadingAttachment;
 
     [Parameter, EditorRequired]
@@ -140,6 +156,35 @@ else
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.Add(AppInfo.MailboxContentRequestHeader, AppInfo.MailboxContentRequestValue);
         return await Http.SendAsync(request, stop.Token);
+    }
+
+    private async Task ToggleRawSource()
+    {
+        if (rawSource != null)
+        {
+            rawSource = null;
+            return;
+        }
+
+        loadingSource = true;
+        error = null;
+        try
+        {
+            using var response = await FetchContent($"{Endpoint}/source");
+            await MailboxHttp.EnsureSuccess(response);
+            rawSource = await response.Content.ReadAsStringAsync(stop.Token);
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+        }
+        catch (Exception e)
+        {
+            error = e.Message;
+        }
+        finally
+        {
+            loadingSource = false;
+        }
     }
 
     private async Task LoadHtml(bool allowImages)

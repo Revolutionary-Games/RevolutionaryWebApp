@@ -178,6 +178,7 @@ public class MailboxesController(ApplicationDbContext database, IMemoryCache cac
             return stored.Details;
         }
 
+        stored.Details.HasRawSource = true;
         try
         {
             using var message = await MailboxMime.Load(stored.Mime, cancellationToken);
@@ -189,6 +190,18 @@ public class MailboxesController(ApplicationDbContext database, IMemoryCache cac
         }
 
         return stored.Details;
+    }
+
+    [HttpGet("{id:long}/folders/{folderId:long}/messages/{messageId:long}/source")]
+    [RequireMailboxContentHeader]
+    public async Task<IActionResult> GetRawSource(long id, long folderId, long messageId,
+        CancellationToken cancellationToken)
+    {
+        var stored = await GetMessageContent(id, folderId, messageId, cancellationToken);
+        if (stored?.Mime == null)
+            return NotFound();
+
+        return File(stored.Mime, "text/plain; charset=utf-8");
     }
 
     [HttpGet("{id:long}/folders/{folderId:long}/messages/{messageId:long}/html")]
