@@ -1,32 +1,36 @@
 namespace RevolutionaryWebApp.Server.Utilities;
 
 using System;
-using System.ComponentModel.DataAnnotations;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.DataProtection;
-using SharedBase.Utilities;
+using Models;
 
 /// <summary>
-///   Token used for password reset links. Encodes the target user email.
+///   Token used for password reset links. Binds the link to an account and its current credentials.
 /// </summary>
 public class PasswordResetToken
 {
-    public const string ProtectionPurpose = "PasswordResetToken.v1";
+    public const string ProtectionPurpose = "PasswordResetToken.v2";
     public static readonly TimeSpan DefaultLifetime = TimeSpan.FromHours(1);
 
     [JsonConstructor]
-    public PasswordResetToken(string email)
+    public PasswordResetToken(long userId, string email, string passwordVersion)
     {
+        UserId = userId;
         Email = email;
+        PasswordVersion = passwordVersion;
     }
 
-    /// <summary>
-    ///   Email address to reset password for.
-    /// </summary>
-    [MaxLength(GlobalConstants.MaxEmailLength)]
-    public string Email { get; set; }
+    public long UserId { get; }
+    public string Email { get; }
+    public string PasswordVersion { get; }
+
+    public static PasswordResetToken ForUser(User user)
+    {
+        return new PasswordResetToken(user.Id, user.Email, GetPasswordVersion(user));
+    }
 
     public static PasswordResetToken? TryToLoadFromString(ITimeLimitedDataProtector dataProtector, string tokenStr)
     {
@@ -53,5 +57,16 @@ public class PasswordResetToken
         });
 
         return dataProtector.Protect(payload, lifetime ?? DefaultLifetime);
+    }
+
+    public bool Matches(User user)
+    {
+        return user.Id == UserId && user.Email == Email && GetPasswordVersion(user) == PasswordVersion;
+    }
+
+    private static string GetPasswordVersion(User user)
+    {
+        // Password changes always generate a fresh salt, even when the new password is the same.
+        return SelectByHashedProperty.HashForDatabaseValue(user.PasswordHash ?? string.Empty);
     }
 }

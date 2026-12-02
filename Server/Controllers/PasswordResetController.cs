@@ -1,6 +1,7 @@
 namespace RevolutionaryWebApp.Server.Controllers;
 
 using System;
+using System.Data;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -14,6 +15,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Models;
+using Npgsql;
 using Services;
 using Shared;
 using Shared.Forms;
@@ -25,20 +27,26 @@ using Utilities;
 [Route("api/v1/password")]
 public class PasswordResetController : Controller
 {
-    private readonly ApplicationDbContext database;
+    private const string InvalidTokenMessage = "Invalid or expired token.";
+    private const string ResetConflictMessage = "The account changed during the reset. Try the link again.";
+
+    private readonly NotificationsEnabledDb database;
     private readonly ILogger<PasswordResetController> logger;
     private readonly IMailQueue mailQueue;
     private readonly IConfiguration configuration;
     private readonly ITimeLimitedDataProtector protector;
     private readonly ITimeLimitedDataProtector preferencesProtector;
+    private readonly ModerationSessionService sessions;
 
-    public PasswordResetController(ILogger<PasswordResetController> logger, ApplicationDbContext database,
-        IMailQueue mailQueue, IConfiguration configuration, IDataProtectionProvider dataProtectionProvider)
+    public PasswordResetController(ILogger<PasswordResetController> logger, NotificationsEnabledDb database,
+        IMailQueue mailQueue, IConfiguration configuration, IDataProtectionProvider dataProtectionProvider,
+        ModerationSessionService sessions)
     {
         this.database = database;
         this.logger = logger;
         this.mailQueue = mailQueue;
         this.configuration = configuration;
+        this.sessions = sessions;
         protector = dataProtectionProvider.CreateProtector(PasswordResetToken.ProtectionPurpose)
             .ToTimeLimitedDataProtector();
         preferencesProtector = dataProtectionProvider.CreateProtector(EmailPreferenceToken.ProtectionPurpose)
@@ -104,19 +112,7 @@ public class PasswordResetController : Controller
 
         var decoded = PasswordResetToken.TryToLoadFromString(protector, request.Token);
         if (decoded == null)
-        {
-            return BadRequest("Invalid or expired token.");
-        }
-
-        var targetUser = await database.Users
-            .Where(u => u.Email == decoded.Email)
-            .FirstOrDefaultAsync(HttpContext.RequestAborted);
-
-        if (targetUser == null)
-        {
-            // Generic message to avoid disclosing account existence details
-            return BadRequest("Invalid or expired token.");
-        }
+            return BadRequest(InvalidTokenMessage);
 
         // Validate password length explicitly (even though DTO validates) to be safe
         if (string.IsNullOrWhiteSpace(request.Password) ||
@@ -126,42 +122,94 @@ public class PasswordResetController : Controller
             return BadRequest("Invalid password length.");
         }
 
-        targetUser.PasswordHash = Passwords.CreateSaltedPasswordHash(request.Password);
+        var cancellationToken = HttpContext.RequestAborted;
+        User? targetUser;
 
-        // Mark as allowed for local login!
-        targetUser.Local = true;
-
-        await database.ActionLogEntries.AddAsync(new ActionLogEntry("Password reset by email")
+        try
         {
-            PerformedById = targetUser.Id,
-        });
+            // Validate and consume the password version in the same transaction that revokes the old sessions.
+            await using var transaction = database.Database.IsRelational() ?
+                await database.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken) :
+                null;
 
-        database.UserNotifications.Add(new UserNotification
+            targetUser = await database.Users.SingleOrDefaultAsync(u => u.Id == decoded.UserId, cancellationToken);
+            if (targetUser == null || !decoded.Matches(targetUser))
+                return BadRequest(InvalidTokenMessage);
+
+            targetUser.PasswordHash = Passwords.CreateSaltedPasswordHash(request.Password);
+            targetUser.Local = true;
+            await sessions.RevokeSessions(targetUser.Id);
+
+            await database.ActionLogEntries.AddAsync(new ActionLogEntry("Password reset by email")
+            {
+                PerformedById = targetUser.Id,
+            }, cancellationToken);
+
+            await database.UserNotifications.AddAsync(new UserNotification
+            {
+                UserId = targetUser.Id,
+                DeduplicationKey = $"password-changed:{Guid.NewGuid()}",
+                Type = UserNotificationType.PasswordChanged,
+                Priority = NotificationPriority.High,
+                Message = "Your password was changed. If this wasn't you, secure your account immediately.",
+                TargetPath = $"/users/{targetUser.Id}",
+            }, cancellationToken);
+
+            // The clients are notified of revocation after the transaction commits.
+            var notificationSender = database.AutoSendNotifications;
+            database.AutoSendNotifications = null;
+            try
+            {
+                await database.SaveChangesAsync(cancellationToken);
+                if (transaction != null)
+                    await transaction.CommitAsync(cancellationToken);
+            }
+            finally
+            {
+                database.AutoSendNotifications = notificationSender;
+            }
+        }
+        catch (Exception e) when (IsResetConflict(e))
         {
-            UserId = targetUser.Id,
-            DeduplicationKey = $"password-changed:{Guid.NewGuid()}",
-            Type = UserNotificationType.PasswordChanged,
-            Priority = NotificationPriority.High,
-            Message = "Your password was changed. If this wasn't you, secure your account immediately.",
-            TargetPath = $"/users/{targetUser.Id}",
-        });
-        await database.SaveChangesAsync(HttpContext.RequestAborted);
+            return Conflict(ResetConflictMessage);
+        }
 
-        logger.LogInformation("Password reset completed for {Email}", targetUser.Email);
+        logger.LogInformation("Password reset completed for user {UserId}", targetUser.Id);
 
-        // Send a notification email to the user to let them know their password has been reset, which is a very
-        // important email
-        await SendNoticeEmailToUserAsync(targetUser);
+        try
+        {
+            await sessions.CompleteRevocation();
+        }
+        catch (Exception e)
+        {
+            logger.LogError(e, "Failed to notify clients of session revocation for user {UserId}", targetUser.Id);
+        }
+
+        try
+        {
+            await SendNoticeEmailToUserAsync(targetUser);
+        }
+        catch (Exception e)
+        {
+            logger.LogError(e, "Failed to queue password reset notice for user {UserId}", targetUser.Id);
+        }
 
         return Ok("Password has been reset.");
     }
 
+    private static bool IsResetConflict(Exception exception)
+    {
+        return exception is DbUpdateConcurrencyException ||
+            exception.GetBaseException() is PostgresException { SqlState: PostgresErrorCodes.SerializationFailure };
+    }
+
     private async Task SendPasswordResetEmailAsync(User targetUser)
     {
-        var token = new PasswordResetToken(targetUser.Email).ToEncodedString(protector);
+        var token = PasswordResetToken.ForUser(targetUser).ToEncodedString(protector);
         var baseUrl = configuration.GetBaseUrl();
 
-        var resetUrl = new Uri(baseUrl, $"/reset-password/{Uri.EscapeDataString(token)}").ToString();
+        // The browser keeps the fragment out of HTTP request URLs and referrers.
+        var resetUrl = new Uri(baseUrl, $"/reset-password#{Uri.EscapeDataString(token)}").ToString();
 
         var subject = "Password reset instructions";
         var baseHtml =
