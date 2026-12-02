@@ -11,7 +11,7 @@
     </div>
     <div class="modal-footer">
         <Button class="me-1" ButtonStyle="secondary" OnPressed="@Cancel">Cancel</Button>
-        <Button class="me-1" ButtonStyle="danger" OnPressed="@Confirm">@AcceptButton</Button>
+        <Button class="me-1" ButtonStyle="@AcceptButtonStyle" OnPressed="@Confirm">@AcceptButton</Button>
     </div>
 </BootstrapModal>
 
@@ -33,6 +33,12 @@
 
     [Parameter]
     public string AcceptButton { get; set; } = "Confirm";
+
+    /// <summary>
+    ///   Bootstrap style of the accept button. Defaults to danger, use primary for actions that aren't destructive.
+    /// </summary>
+    [Parameter]
+    public string AcceptButtonStyle { get; set; } = "danger";
 
     private void Confirm()
     {
