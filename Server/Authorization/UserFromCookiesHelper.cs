@@ -49,8 +49,8 @@ public static class UserFromCookiesHelper
     public static async Task<User?> GetUserFromSession(Session? existingSession,
         ApplicationDbContext database, bool updateLastUsed = true, IPAddress? clientAddress = null)
     {
-        // No user if the session was not found
-        if (existingSession?.User == null)
+        var now = DateTime.UtcNow;
+        if (existingSession?.User == null || IsExpired(existingSession, now))
             return null;
 
         // There's now a bunch of code that relies on suspended users being disallowed here
@@ -61,8 +61,6 @@ public static class UserFromCookiesHelper
         // TODO: should non-user sessions be able to update the last used time?
         if (updateLastUsed)
         {
-            var now = DateTime.UtcNow;
-
             // For performance optimization, last used isn't updated always
             if (now - existingSession.LastUsed >= AppInfo.LastUsedSessionAccuracy ||
                 existingSession.LastUsedFrom == null ||
@@ -87,24 +85,15 @@ public static class UserFromCookiesHelper
     {
         // TODO: maybe it should be configurable if the user info should be fetched, as in some cases it might be
         // not needed
-        Guid parsed;
-
-        try
-        {
-            parsed = Guid.Parse(sessionId);
-        }
-        catch (Exception)
-        {
-            // Instead of spamming exceptions on invalid data, just ignore
+        if (!Guid.TryParse(sessionId, out var parsed))
             return null;
-        }
 
         var session = await database.Sessions.WhereHashed(nameof(Session.Id), sessionId).Include(s => s.User)
             .ThenInclude(u => u!.AssociationMember)
             .Include(s => s.User).ThenInclude(u => u!.ContributionCount)
             .ToAsyncEnumerable().FirstOrDefaultAsync(s => s.Id == parsed);
 
-        if (session == null)
+        if (session == null || IsExpired(session, DateTime.UtcNow))
             return null;
 
         // If the user doesn't match the expected id, fail even if the session was otherwise fine
@@ -132,5 +121,11 @@ public static class UserFromCookiesHelper
             return Task.FromResult<Session?>(null);
 
         return GetSession(data[0], expectedUserId, database);
+    }
+
+    private static bool IsExpired(Session session, DateTime now)
+    {
+        return now - session.LastUsed >= TimeSpan.FromSeconds(AppInfo.SessionExpirySeconds) ||
+            now - session.StartedAt >= TimeSpan.FromSeconds(AppInfo.AbsoluteMaxSessionDuration);
     }
 }
