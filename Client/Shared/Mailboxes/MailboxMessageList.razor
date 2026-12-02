@@ -4,7 +4,10 @@
 @using RevolutionaryWebApp.Shared.Models
 @using RevolutionaryWebApp.Shared.Models.Enums
 @inject HttpClient Http
+@inject IJSRuntime JS
 @inherits PaginatedPage<MailboxMessageInfo>
+
+<div @ref="dragRoot">
 
 <StatusMessageShower Message="@Error" Type="@SiteNoticeType.Danger" OnClosed="@(() => Error = null)"/>
 
@@ -21,12 +24,12 @@
 
         <Button ButtonStyle="outline-secondary" Small="@true" Enabled="@CanRunBulkAction"
                 Spinner="@(runningAction == MailboxBulkAction.MarkRead)"
-                OnPressed="@(() => RunBulkAction(MailboxBulkAction.MarkRead))">
+                OnPressed="@(() => RunSelectionAction(MailboxBulkAction.MarkRead))">
             Mark read
         </Button>
         <Button ButtonStyle="outline-secondary" Small="@true" Enabled="@CanRunBulkAction"
                 Spinner="@(runningAction == MailboxBulkAction.MarkUnread)"
-                OnPressed="@(() => RunBulkAction(MailboxBulkAction.MarkUnread))">
+                OnPressed="@(() => RunSelectionAction(MailboxBulkAction.MarkUnread))">
             Mark unread
         </Button>
 
@@ -36,7 +39,7 @@
             {
                 var spamAction = isJunk ? MailboxBulkAction.MarkNotSpam : MailboxBulkAction.MarkSpam;
                 <Button ButtonStyle="outline-secondary" Small="@true" Enabled="@CanRunBulkAction"
-                        Spinner="@(runningAction == spamAction)" OnPressed="@(() => RunBulkAction(spamAction))">
+                        Spinner="@(runningAction == spamAction)" OnPressed="@(() => RunSelectionAction(spamAction))">
                     @(isJunk ? "Not spam" : "Mark as spam")
                 </Button>
             }
@@ -56,7 +59,7 @@
                     <Button ButtonStyle="outline-secondary" Small="@true"
                             Enabled="@(CanRunBulkAction && moveTarget != null)"
                             Spinner="@(runningAction == MailboxBulkAction.Move)"
-                            OnPressed="@(() => RunBulkAction(MailboxBulkAction.Move))">
+                            OnPressed="@(() => RunSelectionAction(MailboxBulkAction.Move))">
                         Move
                     </Button>
                 </div>
@@ -79,7 +82,12 @@
             var readClass = message.IsRead ? null : "table-info";
             var selectedClass = SelectedId == message.Id ? "table-active" : null;
             var subject = string.IsNullOrEmpty(message.Subject) ? "(No subject)" : message.Subject;
-            <tr @key="message.Id" class="@readClass @selectedClass">
+            var draggable = CanDrag(message);
+            var draggedClass = draggedIds.Contains(message.Id) ? "opacity-50" : null;
+            <tr @key="message.Id" class="@readClass @selectedClass @draggedClass"
+                draggable="@(draggable ? "true" : "false")"
+                title="@(draggable ? "Drag to a folder to move" : null)"
+                @ondragstart="@(() => StartDrag(message))">
                 @if (CanBulkEdit)
                 {
                     <td>
@@ -117,6 +125,7 @@
         }
     }
 </PaginatedTable>
+</div>
 
 @code {
 
@@ -140,6 +149,9 @@
 
     private readonly HashSet<long> selected = [];
 
+    private List<long> draggedIds = [];
+    private DotNetObjectReference<MailboxMessageList>? dotNetReference;
+    private ElementReference dragRoot;
     private long? moveTarget;
     private bool processingBulk;
     private MailboxBulkAction? runningAction;
@@ -180,6 +192,15 @@
     [Parameter]
     public EventCallback<MailboxMessageInfo[]> OnPageLoaded { get; set; }
 
+    /// <summary>
+    ///   Called with true when emails start being dragged and with false when the drag ends
+    /// </summary>
+    [Parameter]
+    public EventCallback<bool> OnDragChanged { get; set; }
+
+    [CascadingParameter]
+    public IModalService Modal { get; set; } = null!;
+
     // The folder of emails sent by this app is not an IMAP folder, so its messages can't be changed
     private bool CanBulkEdit => Folder.Id != 0;
 
@@ -202,21 +223,125 @@
         return FetchData(true);
     }
 
+    [JSInvokable]
+    public Task OnNativeDragEnd()
+    {
+        return InvokeAsync(EndDrag);
+    }
+
+    public override async ValueTask DisposeAsync()
+    {
+        await base.DisposeAsync();
+        dotNetReference?.Dispose();
+    }
+
+    /// <summary>
+    ///   Handles the currently dragged emails being dropped on a folder by asking the user to confirm the move
+    /// </summary>
+    public async Task DropOnFolder(MailboxFolderDTO target)
+    {
+        var ids = draggedIds;
+        draggedIds = [];
+
+        if (ids.Count == 0 || processingBulk || !CanMove || target.Id == 0 || target.Id == Folder.Id ||
+            !target.Selectable)
+        {
+            return;
+        }
+
+        var emails = ids.Count == 1 ? "this email" : $"{ids.Count} emails";
+        MailboxBulkAction action;
+        string actionVerb;
+        string name;
+        string extraInfo;
+        string accept;
+
+        // Moves into or out of the spam folder need to go through the spam actions to change the spam status
+        if (Folder.Kind == MailboxFolderKind.Junk)
+        {
+            action = MailboxBulkAction.MarkNotSpam;
+            actionVerb = $"mark {emails} as";
+            name = "not spam";
+            extraInfo = "Emails can't be moved directly out of the spam folder. " +
+                "Marking them as not spam moves them to the inbox.";
+            accept = "Not spam";
+        }
+        else if (target.Kind == MailboxFolderKind.Junk)
+        {
+            if (Folder.Kind == MailboxFolderKind.Sent)
+            {
+                bulkMessage = "Sent emails can't be marked as spam.";
+                bulkMessageType = SiteNoticeType.Warning;
+                await InvokeAsync(StateHasChanged);
+                return;
+            }
+
+            action = MailboxBulkAction.MarkSpam;
+            actionVerb = $"mark {emails} as";
+            name = "spam";
+            extraInfo = "Emails can't be moved directly into the spam folder. Marking them as spam moves them there.";
+            accept = "Mark as spam";
+        }
+        else
+        {
+            action = MailboxBulkAction.Move;
+            actionVerb = $"move {emails} to";
+            name = target.FullName;
+            extraInfo = "The emails are moved on the mail server during the next mailbox synchronization.";
+            accept = "Move";
+        }
+
+        var parameters = new ModalParameters
+        {
+            { nameof(ConfirmAction.Name), name },
+            { nameof(ConfirmAction.ActionVerb), actionVerb },
+            { nameof(ConfirmAction.ExtraInfo), extraInfo },
+            { nameof(ConfirmAction.AcceptButton), accept },
+            { nameof(ConfirmAction.AcceptButtonStyle), "primary" },
+        };
+
+        await InvokeAsync(StateHasChanged);
+        var title = action == MailboxBulkAction.Move ? "Move emails" : accept;
+        var confirmation = await Modal.Show<ConfirmAction>(title, parameters).Result;
+        if (confirmation.Cancelled)
+            return;
+
+        await RunBulkAction(action, ids, action == MailboxBulkAction.Move ? target.Id : null);
+    }
+
     protected override Task<PagedResult<MailboxMessageInfo>?> StartQuery(Dictionary<string, string?> requestParams)
     {
         var uri = QueryHelpers.AddQueryString($"{Endpoint}/folders/{Folder.Id}/messages", requestParams);
         return Http.GetFromJsonAsync<PagedResult<MailboxMessageInfo>>(uri);
     }
 
-    protected override Task OnDataReceived()
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        await base.OnAfterRenderAsync(firstRender);
+
+        if (firstRender)
+        {
+            dotNetReference = DotNetObjectReference.Create(this);
+            await JS.InvokeVoidAsync("registerDragDataSource", dragRoot,
+                "application/x-revolutionary-mailbox-messages", dotNetReference, nameof(OnNativeDragEnd));
+        }
+    }
+
+    protected override async Task OnDataReceived()
     {
         // Only keep selected the emails that are still visible and can be changed
         selected.IntersectWith(SelectableMessages);
 
+        // Normally the end of the drag is reported by the browser, but in case the dragged emails disappeared that
+        // might not happen
+        if (draggedIds.Count > 0 && Data != null && !Data.Results.Any(message => draggedIds.Contains(message.Id)))
+            await EndDrag();
+
         if (moveTarget != null && MoveTargets.All(folder => folder.Id != moveTarget))
             moveTarget = null;
 
-        return Data != null && Error == null ? OnPageLoaded.InvokeAsync(Data.Results) : Task.CompletedTask;
+        if (Data != null && Error == null)
+            await OnPageLoaded.InvokeAsync(Data.Results);
     }
 
     private static string DescribeResult(MailboxBulkAction action, MailboxBulkChangeResult result)
@@ -235,6 +360,29 @@
         }
 
         return changed;
+    }
+
+    private bool CanDrag(MailboxMessageInfo message)
+    {
+        return CanBulkEdit && CanMove && !processingBulk && message.PendingMove == null;
+    }
+
+    private async Task StartDrag(MailboxMessageInfo message)
+    {
+        if (!CanDrag(message))
+            return;
+
+        // Dragging a selected email drags the whole selection, otherwise just the one email is dragged
+        draggedIds = selected.Contains(message.Id) ? selected.ToList() : [message.Id];
+        await OnDragChanged.InvokeAsync(true);
+    }
+
+    private async Task EndDrag()
+    {
+        // A drop clears the dragged emails itself, this handles drags that were cancelled
+        draggedIds = [];
+        await OnDragChanged.InvokeAsync(false);
+        StateHasChanged();
     }
 
     private void ToggleSelected(long messageId, bool value)
@@ -261,12 +409,20 @@
         }
     }
 
-    private async Task RunBulkAction(MailboxBulkAction action)
+    private Task RunSelectionAction(MailboxBulkAction action)
     {
         if (!CanRunBulkAction)
-            return;
+            return Task.CompletedTask;
 
         if (action == MailboxBulkAction.Move && moveTarget == null)
+            return Task.CompletedTask;
+
+        return RunBulkAction(action, selected.ToList(), action == MailboxBulkAction.Move ? moveTarget : null);
+    }
+
+    private async Task RunBulkAction(MailboxBulkAction action, List<long> messageIds, long? folderId)
+    {
+        if (processingBulk || messageIds.Count == 0)
             return;
 
         processingBulk = true;
@@ -278,8 +434,8 @@
         var request = new MailboxBulkMessageChange
         {
             Action = action,
-            MessageIds = selected.ToList(),
-            FolderId = action == MailboxBulkAction.Move ? moveTarget : null,
+            MessageIds = messageIds,
+            FolderId = folderId,
         };
 
         try
@@ -292,11 +448,11 @@
 
             bulkMessage = DescribeResult(action, result);
             bulkMessageType = result.Changed > 0 ? SiteNoticeType.Success : SiteNoticeType.Info;
-            selected.Clear();
+            selected.ExceptWith(messageIds);
         }
         catch (Exception e)
         {
-            bulkMessage = $"Could not change the selected emails. {e.Message}";
+            bulkMessage = $"Could not change the emails. {e.Message}";
             bulkMessageType = SiteNoticeType.Danger;
         }
         finally

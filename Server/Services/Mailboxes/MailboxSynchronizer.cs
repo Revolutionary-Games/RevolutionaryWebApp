@@ -26,6 +26,53 @@ public class MailboxSynchronizer(IServiceScopeFactory scopes, MailboxConnections
     private static readonly TimeSpan ConnectionRetryWindow = TimeSpan.FromMinutes(3);
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    ///   Detects which kind of special folder an IMAP folder is, based on its attributes and name
+    /// </summary>
+    public static MailboxFolderKind FolderKind(IMailFolder folder, ImapClient client)
+    {
+        if (folder == client.Inbox || folder.Attributes.HasFlag(FolderAttributes.Inbox))
+            return MailboxFolderKind.Inbox;
+
+        if (folder.Attributes.HasFlag(FolderAttributes.Junk))
+            return MailboxFolderKind.Junk;
+
+        var byName = FolderKindFromName(folder.Name);
+        if (byName == MailboxFolderKind.Junk)
+            return byName;
+
+        if (folder.Attributes.HasFlag(FolderAttributes.Sent))
+            return MailboxFolderKind.Sent;
+
+        return byName == MailboxFolderKind.Sent ? byName : MailboxFolderKind.Other;
+    }
+
+    /// <summary>
+    ///   Detects the special folder kind implied by just a folder name. Used to detect folders that don't
+    ///   have special-use attributes and to prevent creating folders that would be detected as special.
+    /// </summary>
+    public static MailboxFolderKind FolderKindFromName(string name)
+    {
+        if (name.Equals("INBOX", StringComparison.OrdinalIgnoreCase))
+            return MailboxFolderKind.Inbox;
+
+        if (name.Equals("Spam", StringComparison.OrdinalIgnoreCase) ||
+            name.Equals("Junk", StringComparison.OrdinalIgnoreCase) ||
+            name.Equals("Junk Email", StringComparison.OrdinalIgnoreCase) ||
+            name.Equals("Bulk Mail", StringComparison.OrdinalIgnoreCase))
+        {
+            return MailboxFolderKind.Junk;
+        }
+
+        if (name.Equals("Sent", StringComparison.OrdinalIgnoreCase) ||
+            name.Equals("Sent Items", StringComparison.OrdinalIgnoreCase))
+        {
+            return MailboxFolderKind.Sent;
+        }
+
+        return MailboxFolderKind.Other;
+    }
+
     public async Task<bool> Run(Mailbox mailbox, CancellationToken cancellationToken)
     {
         DateTime? firstFailure = null;
@@ -102,30 +149,6 @@ public class MailboxSynchronizer(IServiceScopeFactory scopes, MailboxConnections
         return changes.Changed;
     }
 
-    private static MailboxFolderKind FolderKind(IMailFolder folder, ImapClient client)
-    {
-        if (folder == client.Inbox || folder.Attributes.HasFlag(FolderAttributes.Inbox))
-            return MailboxFolderKind.Inbox;
-
-        if (folder.Attributes.HasFlag(FolderAttributes.Junk) ||
-            folder.Name.Equals("Spam", StringComparison.OrdinalIgnoreCase) ||
-            folder.Name.Equals("Junk", StringComparison.OrdinalIgnoreCase) ||
-            folder.Name.Equals("Junk Email", StringComparison.OrdinalIgnoreCase) ||
-            folder.Name.Equals("Bulk Mail", StringComparison.OrdinalIgnoreCase))
-        {
-            return MailboxFolderKind.Junk;
-        }
-
-        if (folder.Attributes.HasFlag(FolderAttributes.Sent) ||
-            folder.Name.Equals("Sent", StringComparison.OrdinalIgnoreCase) ||
-            folder.Name.Equals("Sent Items", StringComparison.OrdinalIgnoreCase))
-        {
-            return MailboxFolderKind.Sent;
-        }
-
-        return MailboxFolderKind.Other;
-    }
-
     private static async Task ImportMessages(ApplicationDbContext database, IMailFolder remote, MailboxFolder folder,
         UniqueId[] uids, CancellationToken cancellationToken)
     {
@@ -196,58 +219,67 @@ public class MailboxSynchronizer(IServiceScopeFactory scopes, MailboxConnections
         if (client.Capabilities.Contains(ImapCapability.CondStore))
             items |= StatusItems.HighestModSeq;
 
-        var remoteFolders = new Dictionary<string, IMailFolder>(StringComparer.Ordinal)
-        {
-            [client.Inbox.FullName] = client.Inbox,
-        };
-        foreach (var folderNamespace in client.PersonalNamespaces)
-        {
-            foreach (var folder in await client.GetFoldersAsync(folderNamespace, items,
-                         cancellationToken: cancellationToken))
-            {
-                if (!folder.Attributes.HasFlag(FolderAttributes.NonExistent))
-                    remoteFolders[folder.FullName] = folder;
-            }
-        }
-
         await using var scope = scopes.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        var folders = database.MailboxFolders.Where(folder => folder.MailboxId == mailbox.Id);
-        await folders.Where(folder => folder.SourceId != mailbox.SourceId &&
-                folder.Mailbox.SourceId == mailbox.SourceId)
-            .ExecuteDeleteAsync(cancellationToken);
-        var cached = await folders.Where(folder => folder.SourceId == mailbox.SourceId)
-            .ToDictionaryAsync(folder => folder.FullName, cancellationToken);
-        var removed = cached.Values.Where(folder => !remoteFolders.ContainsKey(folder.FullName))
-            .Select(folder => folder.Id).ToArray();
+        Dictionary<string, IMailFolder> remoteFolders;
+        Dictionary<string, MailboxFolder> cached;
 
-        if (removed.Length > 0)
+        // Folder changes made through the website take turns with this part. Otherwise, a folder created or renamed
+        // between listing the server folders and loading the database rows would be mistaken for a removed folder and
+        // deleted along with its cached messages. The lock is released before the potentially slow message sync.
+        await using (await MailboxAdvisoryLock.AcquireAsync(database, mailbox.Id, cancellationToken))
         {
-            await database.MailboxFolders.Where(folder => removed.Contains(folder.Id))
-                .ExecuteDeleteAsync(cancellationToken);
-        }
-
-        foreach (var remote in remoteFolders.Values)
-        {
-            if (!cached.TryGetValue(remote.FullName, out var folder))
+            remoteFolders = new Dictionary<string, IMailFolder>(StringComparer.Ordinal)
             {
-                folder = new MailboxFolder
+                [client.Inbox.FullName] = client.Inbox,
+            };
+            foreach (var folderNamespace in client.PersonalNamespaces)
+            {
+                foreach (var folder in await client.GetFoldersAsync(folderNamespace, items,
+                             cancellationToken: cancellationToken))
                 {
-                    MailboxId = mailbox.Id,
-                    SourceId = mailbox.SourceId,
-                    FullName = remote.FullName,
-                };
-                cached.Add(folder.FullName, folder);
-                await database.MailboxFolders.AddAsync(folder, cancellationToken);
+                    if (!folder.Attributes.HasFlag(FolderAttributes.NonExistent))
+                        remoteFolders[folder.FullName] = folder;
+                }
             }
 
-            folder.Name = remote.Name;
-            folder.Delimiter = remote.DirectorySeparator == '\0' ? null : remote.DirectorySeparator;
-            folder.Kind = FolderKind(remote, client);
-            folder.Selectable = !remote.Attributes.HasFlag(FolderAttributes.NoSelect);
-        }
+            var folders = database.MailboxFolders.Where(folder => folder.MailboxId == mailbox.Id);
+            await folders.Where(folder => folder.SourceId != mailbox.SourceId &&
+                    folder.Mailbox.SourceId == mailbox.SourceId)
+                .ExecuteDeleteAsync(cancellationToken);
+            cached = await folders.Where(folder => folder.SourceId == mailbox.SourceId)
+                .ToDictionaryAsync(folder => folder.FullName, cancellationToken);
+            var removed = cached.Values.Where(folder => !remoteFolders.ContainsKey(folder.FullName))
+                .Select(folder => folder.Id).ToArray();
 
-        await database.SaveChangesAsync(cancellationToken);
+            if (removed.Length > 0)
+            {
+                await database.MailboxFolders.Where(folder => removed.Contains(folder.Id))
+                    .ExecuteDeleteAsync(cancellationToken);
+            }
+
+            foreach (var remote in remoteFolders.Values)
+            {
+                if (!cached.TryGetValue(remote.FullName, out var folder))
+                {
+                    folder = new MailboxFolder
+                    {
+                        MailboxId = mailbox.Id,
+                        SourceId = mailbox.SourceId,
+                        FullName = remote.FullName,
+                    };
+                    cached.Add(folder.FullName, folder);
+                    await database.MailboxFolders.AddAsync(folder, cancellationToken);
+                }
+
+                folder.Name = remote.Name;
+                folder.Delimiter = remote.DirectorySeparator == '\0' ? null : remote.DirectorySeparator;
+                folder.Kind = FolderKind(remote, client);
+                folder.Selectable = !remote.Attributes.HasFlag(FolderAttributes.NoSelect);
+            }
+
+            await database.SaveChangesAsync(cancellationToken);
+        }
 
         var junk = remoteFolders.Values.Where(folder => cached[folder.FullName].Selectable &&
                 cached[folder.FullName].Kind == MailboxFolderKind.Junk)

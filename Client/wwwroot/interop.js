@@ -128,6 +128,42 @@ function registerFileDropArea(dropElement, inputElementId) {
     dropElement.dataset.dropListen = inputElementId;
 }
 
+// Firefox only starts dragging an element when the drag carries some data, which Blazor can't set. This makes
+// draggable elements inside the container carry data. A custom type is used so that dropping on text inputs or other
+// pages doesn't insert anything.
+// Blazor's own drag end handler doesn't run if the dragged element is removed during the drag, so when dotNetHelper is
+// given, dragEndMethod is called on it when the drag ends instead.
+function registerDragDataSource(container, dataType, dotNetHelper, dragEndMethod) {
+    if (!container)
+        return;
+
+    // Skip duplicate listeners
+    if (container.dataset.dragSource === dataType)
+        return;
+
+    container.addEventListener("dragstart", (event) => {
+        if (!(event.target instanceof Element))
+            return;
+
+        const source = event.target.closest('[draggable="true"]');
+        if (!source)
+            return;
+
+        event.dataTransfer.setData(dataType, "move");
+        event.dataTransfer.effectAllowed = "move";
+
+        // A listener on the element itself is still called after the element is detached
+        if (dotNetHelper) {
+            source.addEventListener("dragend", () => {
+                // The component may have been disposed during the drag
+                dotNetHelper.invokeMethodAsync(dragEndMethod).catch(() => {});
+            }, { once: true });
+        }
+    });
+
+    container.dataset.dragSource = dataType;
+}
+
 // Hack needed for putFormFile (and chunked variant) to work
 function storeFileInputFilesForLaterUse(inputElementId) {
     const inputElement = document.getElementById(inputElementId);
