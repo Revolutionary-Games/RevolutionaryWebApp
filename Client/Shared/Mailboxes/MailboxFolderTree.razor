@@ -7,6 +7,7 @@
 @code {
     private readonly HashSet<string> collapsed = new(StringComparer.Ordinal);
     private List<FolderNode> roots = [];
+    private long? dragOverId;
 
     [Parameter, EditorRequired]
     public IReadOnlyList<MailboxFolderDTO> Folders { get; set; } = [];
@@ -17,8 +18,20 @@
     [Parameter]
     public EventCallback<MailboxFolderDTO> OnSelected { get; set; }
 
+    /// <summary>
+    ///   True while emails are being dragged, which makes folders accept drops
+    /// </summary>
+    [Parameter]
+    public bool DragActive { get; set; }
+
+    [Parameter]
+    public EventCallback<MailboxFolderDTO> OnDropped { get; set; }
+
     protected override void OnParametersSet()
     {
+        if (!DragActive)
+            dragOverId = null;
+
         var nodes = new Dictionary<string, FolderNode>(StringComparer.Ordinal);
         roots = new List<FolderNode>();
 
@@ -73,12 +86,22 @@
                            @if (node.Folder is { Selectable: true } folder)
                            {
                                var selected = SelectedId == folder.Id;
-                               <Button Small="@true" ButtonStyle="@(selected ? "primary" : "link")"
-                                       class="text-start text-break"
-                                       aria-current="@(selected ? "true" : null)"
-                                       OnPressed="@(() => OnSelected.InvokeAsync(folder))">
-                                   @folder.Name
-                               </Button>
+                               var dropTarget = IsDropTarget(folder);
+                               var hovered = dropTarget && dragOverId == folder.Id;
+                               <span
+                                   class="folder-drop-area @(dropTarget ? "drop-target" : null) @(hovered ? "drop-hover" : null)"
+                                   @ondragenter="@(() => DragEnter(folder))"
+                                   @ondragleave="@(() => DragLeave(folder))"
+                                   @ondragover:preventDefault="@dropTarget"
+                                   @ondrop="@(() => Drop(folder))"
+                                   @ondrop:preventDefault="@true">
+                                   <Button Small="@true" ButtonStyle="@(selected ? "primary" : "link")"
+                                           class="text-start text-break"
+                                           aria-current="@(selected ? "true" : null)"
+                                           OnPressed="@(() => OnSelected.InvokeAsync(folder))">
+                                       @folder.Name
+                                   </Button>
+                               </span>
                            }
                            else
                            {
@@ -92,6 +115,31 @@
                        </li>
                    }
                </ul>;
+    }
+
+    private bool IsDropTarget(MailboxFolderDTO folder)
+    {
+        // The folder for emails sent from this app is not a real folder on the server
+        return DragActive && folder.Id != 0 && folder.Id != SelectedId;
+    }
+
+    private void DragEnter(MailboxFolderDTO folder)
+    {
+        if (IsDropTarget(folder))
+            dragOverId = folder.Id;
+    }
+
+    private void DragLeave(MailboxFolderDTO folder)
+    {
+        if (dragOverId == folder.Id)
+            dragOverId = null;
+    }
+
+    private async Task Drop(MailboxFolderDTO folder)
+    {
+        dragOverId = null;
+        if (IsDropTarget(folder))
+            await OnDropped.InvokeAsync(folder);
     }
 
     private void Toggle(string key)

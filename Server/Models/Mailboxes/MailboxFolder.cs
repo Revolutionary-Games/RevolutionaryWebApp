@@ -4,7 +4,8 @@ using System;
 using Microsoft.EntityFrameworkCore;
 using Shared.Models.Enums;
 
-[Index(nameof(MailboxId), nameof(SourceId))]
+// Folder rows can be created both by synchronization and by users creating folders, this prevents duplicates
+[Index(nameof(MailboxId), nameof(SourceId), nameof(FullName), IsUnique = true)]
 public class MailboxFolder : BaseModel
 {
     public long MailboxId { get; set; }

@@ -1,0 +1,77 @@
+@using RevolutionaryWebApp.Client.Utilities
+@using RevolutionaryWebApp.Shared
+@using RevolutionaryWebApp.Shared.Forms
+@using RevolutionaryWebApp.Shared.Models
+@inject HttpClient Http
+
+<div class="mb-2">
+    <StatusMessageShower Message="@error" Type="@SiteNoticeType.Danger" OnClosed="@(() => error = null)"/>
+
+    <EditForm EditContext="@editContext" OnValidSubmit="@Rename">
+        <DataAnnotationsValidator/>
+        <ValidationSummary/>
+        <div class="d-flex flex-wrap gap-1 align-items-center">
+            <label for="mailbox-rename-folder" class="visually-hidden">New folder name</label>
+            <CustomInputText id="mailbox-rename-folder" class="form-control form-control-sm w-auto" maxlength="100"
+                             disabled="@renaming" @bind-Value="form.Name"/>
+            <Button type="submit" Small="@true" Enabled="@(!renaming)" Spinner="@renaming">Rename</Button>
+            <Button ButtonStyle="secondary" Small="@true" Enabled="@(!renaming)" OnPressed="@OnCancel">
+                Cancel
+            </Button>
+        </div>
+    </EditForm>
+</div>
+
+@code {
+    private readonly MailboxFolderRenameForm form = new();
+    private EditContext editContext = null!;
+
+    private bool renaming;
+    private string? error;
+
+    [Parameter, EditorRequired]
+    public string Endpoint { get; set; } = string.Empty;
+
+    [Parameter, EditorRequired]
+    public MailboxFolderDTO Folder { get; set; } = null!;
+
+    [Parameter]
+    public EventCallback<MailboxFolderDTO> OnRenamed { get; set; }
+
+    [Parameter]
+    public EventCallback OnCancel { get; set; }
+
+    protected override void OnInitialized()
+    {
+        form.Name = Folder.Name;
+        editContext = new EditContext(form);
+    }
+
+    private async Task Rename()
+    {
+        renaming = true;
+        error = null;
+        await InvokeAsync(StateHasChanged);
+
+        try
+        {
+            using var response = await Http.PutAsJsonAsync($"{Endpoint}/folders/{Folder.Id}", form);
+            await MailboxHttp.EnsureSuccess(response);
+
+            var renamed = await response.Content.ReadFromJsonAsync<MailboxFolderDTO>() ??
+                throw new HttpRequestException("The server returned an empty response.");
+
+            await OnRenamed.InvokeAsync(renamed);
+        }
+        catch (Exception e)
+        {
+            error = $"Could not rename the folder. {e.Message}";
+        }
+        finally
+        {
+            renaming = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+}

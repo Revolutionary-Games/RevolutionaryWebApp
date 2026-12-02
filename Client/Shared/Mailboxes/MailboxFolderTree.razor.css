@@ -1,0 +1,22 @@
+.folder-drop-area {
+    display: inline-block;
+    border-radius: 0.25rem;
+
+    /* An outline doesn't change the layout when dragging starts */
+    outline: 2px dashed transparent;
+    outline-offset: -2px;
+}
+
+.folder-drop-area.drop-target {
+    outline-color: rgba(13, 110, 253, 0.5);
+}
+
+.folder-drop-area.drop-hover {
+    outline-color: #0d6efd;
+    background-color: rgba(13, 110, 253, 0.15);
+}
+
+/* Child elements would otherwise send their own drag enter and leave events, which makes the highlight flicker */
+.folder-drop-area.drop-target ::deep * {
+    pointer-events: none;
+}

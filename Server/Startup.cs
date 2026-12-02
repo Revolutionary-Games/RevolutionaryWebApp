@@ -372,6 +372,7 @@ public class Startup
         services.AddSingleton<MailboxConnections>();
         services.AddSingleton<MailboxSynchronizer>();
         services.AddScoped<MailboxOutbox>();
+        services.AddSingleton<IMailboxFolderManager, MailboxFolderManager>();
         services.AddHostedService<MailboxImapWorker>();
         services.AddHostedService<MailboxDeliveryWorker>();
         services.AddScoped<EmailTokens>();

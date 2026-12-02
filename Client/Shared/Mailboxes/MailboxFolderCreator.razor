@@ -1,0 +1,101 @@
+@using System.Net
+@using RevolutionaryWebApp.Client.Utilities
+@using RevolutionaryWebApp.Shared
+@using RevolutionaryWebApp.Shared.Forms
+@using RevolutionaryWebApp.Shared.Models
+@inject HttpClient Http
+
+<div class="border-top mt-2 pt-2 px-2">
+    <StatusMessageShower Message="@error" Type="@SiteNoticeType.Danger" OnClosed="@(() => error = null)"/>
+
+    <EditForm EditContext="@editContext" OnValidSubmit="@Create">
+        <DataAnnotationsValidator/>
+        <ValidationSummary/>
+        <fieldset disabled="@creating">
+            <div class="mb-2">
+                <label for="mailbox-new-folder-name" class="form-label small">Folder name</label>
+                <CustomInputText id="mailbox-new-folder-name" class="form-control form-control-sm" maxlength="100"
+                                 @bind-Value="form.Name"/>
+            </div>
+            <div class="mb-2">
+                <label for="mailbox-new-folder-parent" class="form-label small">Inside</label>
+                <select id="mailbox-new-folder-parent" class="form-select form-select-sm" @bind="form.ParentId">
+                    <option value="">Top level</option>
+                    @foreach (var folder in Folders.Where(folder => folder.Id != 0))
+                    {
+                        <option value="@folder.Id">@folder.FullName</option>
+                    }
+                </select>
+            </div>
+        </fieldset>
+        <div class="d-flex gap-1">
+            <Button type="submit" Small="@true" Enabled="@(!creating)" Spinner="@creating">Create</Button>
+            <Button ButtonStyle="secondary" Small="@true" Enabled="@(!creating)" OnPressed="@OnCancel">
+                Cancel
+            </Button>
+        </div>
+    </EditForm>
+</div>
+
+@code {
+    private readonly MailboxFolderCreateForm form = new();
+    private readonly EditContext editContext;
+
+    private bool creating;
+    private string? error;
+
+    public MailboxFolderCreator()
+    {
+        editContext = new EditContext(form);
+    }
+
+    [Parameter, EditorRequired]
+    public string Endpoint { get; set; } = string.Empty;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<MailboxFolderDTO> Folders { get; set; } = [];
+
+    /// <summary>
+    ///   Called with the new folder. The folder is null when the mail server created it but didn't report it back, in
+    ///   which case it appears after the next mailbox synchronization.
+    /// </summary>
+    [Parameter]
+    public EventCallback<MailboxFolderDTO?> OnCreated { get; set; }
+
+    [Parameter]
+    public EventCallback OnCancel { get; set; }
+
+    private async Task Create()
+    {
+        creating = true;
+        error = null;
+        await InvokeAsync(StateHasChanged);
+
+        try
+        {
+            using var response = await Http.PostAsJsonAsync($"{Endpoint}/folders", form);
+            await MailboxHttp.EnsureSuccess(response);
+
+            if (response.StatusCode == HttpStatusCode.Accepted)
+            {
+                await OnCreated.InvokeAsync(null);
+                return;
+            }
+
+            var created = await response.Content.ReadFromJsonAsync<MailboxFolderDTO>() ??
+                throw new HttpRequestException("The server returned an empty response.");
+
+            await OnCreated.InvokeAsync(created);
+        }
+        catch (Exception e)
+        {
+            error = $"Could not create the folder. {e.Message}";
+        }
+        finally
+        {
+            creating = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+}

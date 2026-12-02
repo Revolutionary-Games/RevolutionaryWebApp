@@ -15,6 +15,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Models;
 using Models.Mailboxes;
+using Npgsql;
 using Services.Mailboxes;
 using Shared.Forms;
 using Shared.Models;
@@ -25,7 +26,7 @@ using Shared.Models.Enums;
 [AuthorizeBasicAccessLevelFilter(RequiredAccess = GroupType.User)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class MailboxesController(ApplicationDbContext database, IMemoryCache cache, MailboxOutbox outbox,
-    ILogger<MailboxesController> logger) : Controller
+    IMailboxFolderManager folderManager, ILogger<MailboxesController> logger) : Controller
 {
     // This virtual folder lists copies of successful SMTP deliveries stored by this app.
     private const long AppSentFolderId = 0;
@@ -33,7 +34,9 @@ public class MailboxesController(ApplicationDbContext database, IMemoryCache cac
     [HttpGet]
     public async Task<List<MailboxInfo>> List(CancellationToken cancellationToken)
     {
-        var userId = HttpContext.AuthenticatedUserOrThrow().Id;
+        var user = HttpContext.AuthenticatedUserOrThrow();
+        var userId = user.Id;
+        var admin = user.AccessCachedGroupsOrThrow().HasAccessLevel(GroupType.Admin);
         var items = await AccessibleMailboxes(userId).OrderBy(mailbox => mailbox.Name).ThenBy(mailbox => mailbox.Id)
             .Select(mailbox => new
             {
@@ -48,6 +51,7 @@ public class MailboxesController(ApplicationDbContext database, IMemoryCache cac
                         mailbox.Grants.Any(grant => grant.UserId == userId && grant.CanSend),
                     NotifyNewMail = mailbox.Grants.Any(grant =>
                         grant.UserId == userId && grant.NotifyNewMailSince != null),
+                    CanManageFolders = admin || mailbox.Grants.Any(grant => grant.UserId == userId && grant.CanSend),
                     UnreadCount = database.MailboxMessages.Count(message => message.Folder.MailboxId == mailbox.Id &&
                         message.Folder.SourceId == mailbox.SourceId && message.Folder.Kind != MailboxFolderKind.Sent &&
                         !message.RemoteDeleted && !message.IsRead),
@@ -73,7 +77,9 @@ public class MailboxesController(ApplicationDbContext database, IMemoryCache cac
     [HttpGet("{id:long}")]
     public async Task<ActionResult<MailboxInfo>> Get(long id, CancellationToken cancellationToken)
     {
-        var userId = HttpContext.AuthenticatedUserOrThrow().Id;
+        var user = HttpContext.AuthenticatedUserOrThrow();
+        var userId = user.Id;
+        var admin = user.AccessCachedGroupsOrThrow().HasAccessLevel(GroupType.Admin);
         var mailbox = await AccessibleMailboxes(userId).Where(mailbox => mailbox.Id == id).Select(mailbox =>
             new MailboxInfo
             {
@@ -85,6 +91,7 @@ public class MailboxesController(ApplicationDbContext database, IMemoryCache cac
                     mailbox.Grants.Any(grant => grant.UserId == userId && grant.CanSend),
                 NotifyNewMail = mailbox.Grants.Any(grant =>
                     grant.UserId == userId && grant.NotifyNewMailSince != null),
+                CanManageFolders = admin || mailbox.Grants.Any(grant => grant.UserId == userId && grant.CanSend),
             }).SingleOrDefaultAsync(cancellationToken);
 
         if (mailbox == null)
@@ -126,6 +133,234 @@ public class MailboxesController(ApplicationDbContext database, IMemoryCache cac
         }
 
         return folders;
+    }
+
+    [HttpPost("{id:long}/folders")]
+    public async Task<ActionResult<MailboxFolderDTO>> CreateFolder(long id, [FromBody] MailboxFolderCreateForm request,
+        CancellationToken cancellationToken)
+    {
+        var user = HttpContext.AuthenticatedUserOrThrow();
+        var (mailbox, error) = await FindMailboxForFolderChange(id, user, cancellationToken);
+        if (mailbox == null)
+            return error!;
+
+        var name = request.Name.Trim();
+        var nameError = ValidateFolderName(name);
+        if (nameError != null)
+            return BadRequest(nameError);
+
+        // Folder changes take turns with the synchronization of the folder list, see MailboxSynchronizer
+        await using var folderLock = await MailboxAdvisoryLock.AcquireAsync(database, id, cancellationToken);
+
+        string? parentName = null;
+        if (request.ParentId != null)
+        {
+            parentName = await CurrentFolders(id).Where(folder => folder.Id == request.ParentId)
+                .Select(folder => folder.FullName).SingleOrDefaultAsync(cancellationToken);
+            if (parentName == null)
+                return BadRequest("The parent folder does not exist.");
+        }
+
+        RemoteMailboxFolder? created;
+        try
+        {
+            created = await folderManager.Create(mailbox, parentName, name, cancellationToken);
+        }
+        catch (MailboxFolderException e)
+        {
+            return Conflict(e.Message);
+        }
+
+        // From here on the server has the new folder, so the database must be updated even if the request is cancelled
+        if (created == null)
+        {
+            await AuditAdmin(user, $"Created folder in mailbox {id}", CancellationToken.None);
+            logger.LogInformation("User {UserId} created a folder in mailbox {MailboxId}, which was not reported " +
+                "back by the mail server", user.Id, id);
+            return Accepted();
+        }
+
+        var folder = new MailboxFolder
+        {
+            MailboxId = id,
+            SourceId = mailbox.SourceId,
+            FullName = created.FullName,
+            Name = created.Name,
+            Delimiter = created.Delimiter,
+            Kind = created.Kind,
+            Selectable = created.Selectable,
+        };
+
+        await database.MailboxFolders.AddAsync(folder, CancellationToken.None);
+        try
+        {
+            await database.SaveChangesAsync(CancellationToken.None);
+        }
+        catch (DbUpdateException)
+        {
+            // The lock should prevent this, but in case the synchronization already stored the folder, that is used
+            database.Entry(folder).State = EntityState.Detached;
+            folder = await CurrentFolders(id).FirstOrDefaultAsync(existing => existing.FullName == created.FullName,
+                CancellationToken.None);
+            if (folder == null)
+                throw;
+        }
+
+        await AuditAdmin(user, $"Created folder {folder.Id} in mailbox {id}", CancellationToken.None);
+
+        logger.LogInformation("User {UserId} created folder {FolderId} in mailbox {MailboxId}", user.Id, folder.Id,
+            id);
+        return ToDTO(folder);
+    }
+
+    [HttpPut("{id:long}/folders/{folderId:long}")]
+    public async Task<ActionResult<MailboxFolderDTO>> RenameFolder(long id, long folderId,
+        [FromBody] MailboxFolderRenameForm request, CancellationToken cancellationToken)
+    {
+        var user = HttpContext.AuthenticatedUserOrThrow();
+        var (mailbox, error) = await FindMailboxForFolderChange(id, user, cancellationToken);
+        if (mailbox == null)
+            return error!;
+
+        var name = request.Name.Trim();
+        var nameError = ValidateFolderName(name);
+        if (nameError != null)
+            return BadRequest(nameError);
+
+        // Folder changes take turns with the synchronization of the folder list, see MailboxSynchronizer
+        await using var folderLock = await MailboxAdvisoryLock.AcquireAsync(database, id, cancellationToken);
+
+        var folder = await CurrentFolders(id).SingleOrDefaultAsync(folder => folder.Id == folderId, cancellationToken);
+        if (folder == null)
+            return NotFound();
+
+        if (folder.Kind != MailboxFolderKind.Other)
+            return Conflict("The inbox, spam, and sent folders can't be renamed.");
+
+        if (folder.Name == name)
+            return ToDTO(folder);
+
+        RemoteMailboxFolder renamed;
+        try
+        {
+            renamed = await folderManager.Rename(mailbox, folder.FullName, name, cancellationToken);
+        }
+        catch (MailboxFolderException e)
+        {
+            return Conflict(e.Message);
+        }
+
+        // From here on the server has the new name, so the database must be updated even if the request is cancelled.
+        // Subfolders have the renamed folder as part of their full names, so they are renamed as well. This is done in
+        // one transaction as otherwise a partial update would make the synchronization delete the subfolders.
+        var folders = CurrentFolders(id);
+        var oldPrefix = folder.FullName + folder.Delimiter;
+        var newPrefix = renamed.FullName + folder.Delimiter;
+        var hasChildren = folder.Delimiter != null;
+        var renamedInPlace = true;
+
+        await using (var transaction = await database.Database.BeginTransactionAsync(CancellationToken.None))
+        {
+            try
+            {
+                await folders.Where(existing => existing.Id == folderId).ExecuteUpdateAsync(set => set
+                    .SetProperty(existing => existing.FullName, renamed.FullName)
+                    .SetProperty(existing => existing.Name, renamed.Name), CancellationToken.None);
+
+                if (hasChildren)
+                {
+                    await folders.Where(child => child.FullName.StartsWith(oldPrefix)).ExecuteUpdateAsync(set =>
+                        set.SetProperty(child => child.FullName,
+                            child => newPrefix + child.FullName.Substring(oldPrefix.Length)), CancellationToken.None);
+                }
+
+                await transaction.CommitAsync(CancellationToken.None);
+            }
+            catch (Exception e) when (IsUniqueViolation(e))
+            {
+                // A unique violation aborts the whole transaction, so the cleanup is done outside it
+                await transaction.RollbackAsync(CancellationToken.None);
+                renamedInPlace = false;
+            }
+        }
+
+        if (!renamedInPlace)
+        {
+            // The lock should prevent this, but in case the synchronization already stored the folders with their
+            // new names, the old rows are stale
+            await folders.Where(existing => existing.FullName == folder.FullName ||
+                    (hasChildren && existing.FullName.StartsWith(oldPrefix)))
+                .ExecuteDeleteAsync(CancellationToken.None);
+        }
+
+        var updated = await CurrentFolders(id).FirstOrDefaultAsync(existing => existing.FullName == renamed.FullName,
+            CancellationToken.None);
+
+        await AuditAdmin(user, $"Renamed folder {folderId} in mailbox {id}", CancellationToken.None);
+
+        logger.LogInformation("User {UserId} renamed folder {FolderId} in mailbox {MailboxId}", user.Id, folderId, id);
+
+        if (updated == null)
+            return NotFound();
+
+        return ToDTO(updated);
+    }
+
+    [HttpDelete("{id:long}/folders/{folderId:long}")]
+    public async Task<IActionResult> DeleteFolder(long id, long folderId, CancellationToken cancellationToken)
+    {
+        var user = HttpContext.AuthenticatedUserOrThrow();
+        var (mailbox, error) = await FindMailboxForFolderChange(id, user, cancellationToken);
+        if (mailbox == null)
+            return error!;
+
+        // Folder changes take turns with the synchronization of the folder list, see MailboxSynchronizer
+        await using var folderLock = await MailboxAdvisoryLock.AcquireAsync(database, id, cancellationToken);
+
+        var folder = await CurrentFolders(id).Where(folder => folder.Id == folderId)
+            .Select(folder => new { folder.FullName, folder.Delimiter, folder.Kind })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (folder == null)
+            return NotFound();
+
+        if (folder.Kind != MailboxFolderKind.Other)
+            return Conflict("The inbox, spam, and sent folders can't be deleted.");
+
+        if (await database.MailboxMessages.AnyAsync(message => message.FolderId == folderId && !message.RemoteDeleted,
+                cancellationToken))
+        {
+            return Conflict("The folder is not empty. Move its emails to another folder first.");
+        }
+
+        if (await database.MailboxMessages.AnyAsync(message => message.PendingMoveFolderId == folderId,
+                cancellationToken))
+        {
+            return Conflict("Emails are waiting to be moved into this folder. Try again after they have moved.");
+        }
+
+        if (folder.Delimiter != null)
+        {
+            var prefix = folder.FullName + folder.Delimiter;
+            if (await CurrentFolders(id).AnyAsync(child => child.FullName.StartsWith(prefix), cancellationToken))
+                return Conflict("The folder has subfolders. Delete them first.");
+        }
+
+        try
+        {
+            await folderManager.Delete(mailbox, folder.FullName, cancellationToken);
+        }
+        catch (MailboxFolderException e)
+        {
+            return Conflict(e.Message);
+        }
+
+        // The folder is gone from the server, so the database must be updated even if the request is cancelled
+        await database.MailboxFolders.Where(existing => existing.Id == folderId)
+            .ExecuteDeleteAsync(CancellationToken.None);
+        await AuditAdmin(user, $"Deleted folder {folderId} in mailbox {id}", CancellationToken.None);
+
+        logger.LogInformation("User {UserId} deleted folder {FolderId} in mailbox {MailboxId}", user.Id, folderId, id);
+        return Ok();
     }
 
     [HttpGet("{id:long}/folders/{folderId:long}/messages")]
@@ -551,10 +786,73 @@ public class MailboxesController(ApplicationDbContext database, IMemoryCache cac
         return Accepted(delivery.Id);
     }
 
+    private static string? ValidateFolderName(string name)
+    {
+        if (name.Length == 0 || name.Any(char.IsControl) || name is "." or "..")
+            return "Enter a folder name without control characters.";
+
+        // The synchronization would treat folders with these names as special folders
+        if (MailboxSynchronizer.FolderKindFromName(name) != MailboxFolderKind.Other)
+            return "That name is reserved for the inbox, spam, or sent folder.";
+
+        return null;
+    }
+
+    private static bool IsUniqueViolation(Exception exception)
+    {
+        return (exception as PostgresException ?? exception.InnerException as PostgresException)?.SqlState ==
+            PostgresErrorCodes.UniqueViolation;
+    }
+
+    private static MailboxFolderDTO ToDTO(MailboxFolder folder)
+    {
+        return new MailboxFolderDTO
+        {
+            Id = folder.Id,
+            Name = folder.Name,
+            FullName = folder.FullName,
+            Delimiter = folder.Delimiter,
+            Kind = folder.Kind,
+            Selectable = folder.Selectable,
+        };
+    }
+
     private IQueryable<Mailbox> AccessibleMailboxes(long userId)
     {
         return database.Mailboxes.AsNoTracking().Where(mailbox => mailbox.Address != null && !mailbox.Archived &&
             mailbox.Grants.Any(grant => grant.UserId == userId));
+    }
+
+    /// <summary>
+    ///   Finds a mailbox whose folders the user wants to change. Only users who can send from the mailbox and admins
+    ///   are allowed to change the folders.
+    /// </summary>
+    /// <returns>The mailbox or the error to respond with</returns>
+    private async Task<(Mailbox? Mailbox, ActionResult? Error)> FindMailboxForFolderChange(long id, User user,
+        CancellationToken cancellationToken)
+    {
+        var mailbox = await AccessibleMailboxes(user.Id).SingleOrDefaultAsync(mailbox => mailbox.Id == id,
+            cancellationToken);
+        if (mailbox == null)
+            return (null, NotFound());
+
+        if (!user.AccessCachedGroupsOrThrow().HasAccessLevel(GroupType.Admin) && !await database.MailboxGrants
+                .AnyAsync(grant => grant.MailboxId == id && grant.UserId == user.Id && grant.CanSend,
+                    cancellationToken))
+        {
+            return (null, Forbid());
+        }
+
+        if (mailbox.Disabled)
+            return (null, Conflict("The mailbox is paused so its folders can't be changed."));
+
+        return (mailbox, null);
+    }
+
+    private IQueryable<MailboxFolder> CurrentFolders(long id)
+    {
+        return database.MailboxFolders.AsNoTracking().Where(folder => folder.MailboxId == id &&
+            folder.SourceId == folder.Mailbox.SourceId);
     }
 
     private IQueryable<MailboxMessage> Messages(long id, long userId)

@@ -2838,8 +2838,9 @@ namespace RevolutionaryWebApp.Server.Migrations
                     b.HasKey("Id")
                         .HasName("pk_mailbox_folders");
 
-                    b.HasIndex("MailboxId", "SourceId")
-                        .HasDatabaseName("ix_mailbox_folders_mailbox_id_source_id");
+                    b.HasIndex("MailboxId", "SourceId", "FullName")
+                        .IsUnique()
+                        .HasDatabaseName("ix_mailbox_folders_mailbox_id_source_id_full_name");
 
                     b.ToTable("mailbox_folders", (string)null);
                 });

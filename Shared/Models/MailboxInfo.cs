@@ -16,6 +16,11 @@ public class MailboxInfo : IIdentifiable
     public long SizeBytes { get; set; }
     public DateTime? LastReceivedAt { get; set; }
     public bool NotifyNewMail { get; set; }
+
+    /// <summary>
+    ///   True when the user can create, rename, and delete folders (requires permission to send or being an admin)
+    /// </summary>
+    public bool CanManageFolders { get; set; }
 }
 
 public class MailboxSettingsDTO : IIdentifiable

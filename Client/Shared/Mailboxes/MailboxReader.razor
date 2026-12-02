@@ -59,14 +59,29 @@ else
     <div class="row g-3">
         <aside class="col-md-3 col-xl-2">
             <div class="border rounded p-2">
-                <h5 class="ps-2 mt-1">Folders</h5>
+                <div class="d-flex justify-content-between align-items-center ps-2 mt-1 mb-2">
+                    <h5 class="mb-0">Folders</h5>
+                    @if (CanChangeFolders && !creatingFolder)
+                    {
+                        <Button ButtonStyle="outline-primary" Small="@true" OnPressed="@StartCreatingFolder">
+                            New folder
+                        </Button>
+                    }
+                </div>
                 @if (folders.Count == 0)
                 {
                     <p class="small text-muted px-2 mb-2">No folders have been synchronized yet.</p>
                 }
                 else
                 {
-                    <MailboxFolderTree Folders="@folders" SelectedId="@selectedFolder?.Id" OnSelected="@SelectFolder"/>
+                    <MailboxFolderTree Folders="@folders" SelectedId="@selectedFolder?.Id" OnSelected="@SelectFolder"
+                                       DragActive="@draggingMessages" OnDropped="@DropOnFolder"/>
+                }
+
+                @if (creatingFolder && CanChangeFolders)
+                {
+                    <MailboxFolderCreator Endpoint="@Endpoint" Folders="@folders" OnCreated="@FolderCreated"
+                                          OnCancel="@CancelCreatingFolder"/>
                 }
             </div>
         </aside>
@@ -79,9 +94,37 @@ else
 
             @if (selectedFolder is { } folder)
             {
-                <h5 class="text-break">@folder.Name</h5>
+                var canEditFolder = CanChangeFolders && folder.Id != 0 && folder.Kind == MailboxFolderKind.Other;
+                @if (renamingFolder && canEditFolder)
+                {
+                    <MailboxFolderRenamer @key="folder.Id" Endpoint="@Endpoint" Folder="@folder"
+                                          OnRenamed="@FolderRenamed" OnCancel="@CancelRenamingFolder"/>
+                }
+                else
+                {
+                    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+                        <h5 class="text-break mb-0">@folder.Name</h5>
+                        @if (canEditFolder)
+                        {
+                            <div class="d-flex gap-1">
+                                <Button ButtonStyle="outline-secondary" Small="@true" Enabled="@(!deletingFolder)"
+                                        OnPressed="@StartRenamingFolder">
+                                    Rename folder
+                                </Button>
+                                <Button ButtonStyle="outline-danger" Small="@true" Enabled="@(!deletingFolder)"
+                                        Spinner="@deletingFolder" OnPressed="@(() => ConfirmDeleteFolder(folder))"
+                                        title="Only empty folders without subfolders can be deleted">
+                                    Delete folder
+                                </Button>
+                            </div>
+                        }
+                    </div>
+                }
+
                 <MailboxMessageList @key="folder.Id" @ref="messageList" Endpoint="@Endpoint" Folder="@folder"
-                                    Folders="@folders" CanMove="@mailbox.Active" SelectedId="@selectedMessage?.Id"
+                                    Folders="@folders" CanMove="@mailbox.Active"
+                                    OnDragChanged="@(dragging => draggingMessages = dragging)"
+                                    SelectedId="@selectedMessage?.Id"
                                     OpeningMessage="@(openingMessage || changingMessage)"
                                     OnSelected="@OpenMessage" OnPageLoaded="@MessagesLoaded"/>
 
@@ -152,6 +195,10 @@ else
     private bool openingMessage;
     private bool changingMessage;
     private bool savingNotifications;
+    private bool creatingFolder;
+    private bool deletingFolder;
+    private bool renamingFolder;
+    private bool draggingMessages;
     private int selectionVersion;
 
     [Parameter, EditorRequired]
@@ -161,6 +208,9 @@ else
     public IModalService Modal { get; set; } = null!;
 
     private string Endpoint => $"api/v1/Mailboxes/{MailboxId}";
+
+    // Only users who can send from the mailbox (or admins) can change its folders
+    private bool CanChangeFolders => mailbox is { Active: true, CanManageFolders: true };
 
     public async ValueTask DisposeAsync()
     {
@@ -261,6 +311,7 @@ else
         selectedFolder = folder;
         selectedMessage = null;
         messageList = null;
+        renamingFolder = false;
         openingMessage = false;
         ++selectionVersion;
     }
@@ -418,6 +469,95 @@ else
             savingNotifications = false;
             await InvokeAsync(StateHasChanged);
         }
+    }
+
+    private async Task DropOnFolder(MailboxFolderDTO folder)
+    {
+        draggingMessages = false;
+        if (messageList != null)
+            await messageList.DropOnFolder(folder);
+    }
+
+    private void StartCreatingFolder()
+    {
+        creatingFolder = true;
+    }
+
+    private void CancelCreatingFolder()
+    {
+        creatingFolder = false;
+    }
+
+    private async Task FolderCreated(MailboxFolderDTO? folder)
+    {
+        creatingFolder = false;
+        actionMessage = folder != null ?
+            $"Folder \"{folder.FullName}\" created." :
+            "Folder created. It will appear after the next mailbox synchronization.";
+        actionType = SiteNoticeType.Success;
+
+        await LoadMailbox(stop.Token);
+    }
+
+    private void StartRenamingFolder()
+    {
+        renamingFolder = true;
+    }
+
+    private void CancelRenamingFolder()
+    {
+        renamingFolder = false;
+    }
+
+    private async Task FolderRenamed(MailboxFolderDTO folder)
+    {
+        renamingFolder = false;
+        actionMessage = $"Folder renamed to \"{folder.FullName}\".";
+        actionType = SiteNoticeType.Success;
+
+        await LoadMailbox(stop.Token);
+    }
+
+    private async Task ConfirmDeleteFolder(MailboxFolderDTO folder)
+    {
+        var parameters = new ModalParameters
+        {
+            { nameof(ConfirmDelete.Name), folder.FullName },
+        };
+
+        var confirmation = await Modal.Show<ConfirmDelete>("Delete folder", parameters).Result;
+        if (confirmation.Cancelled)
+            return;
+
+        deletingFolder = true;
+        actionMessage = null;
+        await InvokeAsync(StateHasChanged);
+
+        try
+        {
+            using var response = await Http.DeleteAsync($"{Endpoint}/folders/{folder.Id}", stop.Token);
+            await MailboxHttp.EnsureSuccess(response);
+
+            actionMessage = $"Folder \"{folder.FullName}\" deleted.";
+            actionType = SiteNoticeType.Success;
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception e)
+        {
+            actionMessage = $"Could not delete the folder. {e.Message}";
+            actionType = SiteNoticeType.Danger;
+        }
+        finally
+        {
+            deletingFolder = false;
+            await InvokeAsync(StateHasChanged);
+        }
+
+        await LoadMailbox(stop.Token);
+        await InvokeAsync(StateHasChanged);
     }
 
     private void Compose()
