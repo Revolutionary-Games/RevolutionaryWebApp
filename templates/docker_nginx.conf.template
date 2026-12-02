@@ -14,8 +14,14 @@ events {
 }
 
 http {
-    log_format  main  '$remote_addr - $remote_user [$time_local] "$request" '
-                      '$status $body_bytes_sent "$http_referer" '
+    # Query strings, referrers and the suffixes of these paths can contain credentials.
+    map $uri $logged_request_path {
+        ~*^/(?<credential_route>reset-password|complete-signup|email-preferences|api/v1/signups/pending)(?:/|$) /$credential_route;
+        default $uri;
+    }
+
+    log_format  main  '$remote_addr - $remote_user [$time_local] "$request_method $logged_request_path $server_protocol" '
+                      '$status $body_bytes_sent '
                       '"$http_user_agent" "$http_x_forwarded_for"';
 
     access_log  /var/log/nginx/access.log  main;
