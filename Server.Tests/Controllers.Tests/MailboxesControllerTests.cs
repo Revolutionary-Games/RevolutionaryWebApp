@@ -119,7 +119,8 @@ public class MailboxesControllerTests
         var connections = new MailboxConnections(new EphemeralDataProtectionProvider(),
             new ConfigurationBuilder().Build());
         var outbox = new MailboxOutbox(database, connections, NullLogger<MailboxOutbox>.Instance);
-        var controller = new MailboxesController(database, cache, outbox, NullLogger<MailboxesController>.Instance)
+        var controller = new MailboxesController(database, cache, outbox,
+            Substitute.For<IMailboxFolderManager>(), NullLogger<MailboxesController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };

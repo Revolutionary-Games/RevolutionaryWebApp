@@ -11,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 using Server.Controllers;
 using Server.Jobs.RegularlyScheduled;
 using Server.Models;
@@ -182,7 +183,7 @@ public class NotifyNewMailboxMessagesJobTests
             new ConfigurationBuilder().Build());
         var outbox = new MailboxOutbox(database, connections, NullLogger<MailboxOutbox>.Instance);
         var controller = new MailboxesController(database, new MemoryCache(new MemoryCacheOptions()), outbox,
-            NullLogger<MailboxesController>.Instance)
+            Substitute.For<IMailboxFolderManager>(), NullLogger<MailboxesController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };
