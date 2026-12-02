@@ -128,6 +128,19 @@ public class TokenOrCookieAuthenticationMiddleware : BaseAuthenticationHelper
     {
         // TODO: should maybe move the launcher to use a more standard format for tokens
 
+        const string launcherRestriction = nameof(AuthenticationScopeRestriction.LauncherOnly);
+        var metadata = context.GetEndpoint()?.Metadata;
+        var basicRestriction = metadata?.GetMetadata<AuthorizeBasicAccessLevelFilterAttribute>()?.RequiredRestriction;
+        var groupRestriction = metadata?.GetMetadata<AuthorizeGroupMemberFilterAttribute>()?.RequiredRestriction;
+        if (basicRestriction != launcherRestriction && groupRestriction != launcherRestriction)
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsync(new BasicJSONErrorResult("No launcher access",
+                "This endpoint does not accept launcher credentials").ToString(), context.RequestAborted);
+            return AuthMethodResult.Error;
+        }
+
         var cacheKey = "launcher:" + tokenValue;
 
         if (IsNegativeAuthenticationAttemptCached(cacheKey))
@@ -193,7 +206,7 @@ public class TokenOrCookieAuthenticationMiddleware : BaseAuthenticationHelper
             if (needsSave)
             {
                 // Save the computed groups to the database
-                await database.SaveChangesAsync();
+                await database.SaveChangesAsync(context.RequestAborted);
             }
 
             return AuthMethodResult.Error;
