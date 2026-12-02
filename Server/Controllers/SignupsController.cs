@@ -281,11 +281,8 @@ public class SignupsController : Controller
         LoginController.SetSessionCookie(session, Response,
             configuration.GetValue("UseSecureCookies", true));
 
-        logger.LogInformation("Completed signup and logged in new user {User}", user.Email);
-
-        logger.LogInformation("Successful login (user created) for user {Email} from {RemoteAddress}, session: {Id}",
-            user.Email,
-            remoteAddress, session.Id);
+        logger.LogInformation("Completed signup and logged in user {UserId} from {RemoteAddress} " +
+            "(session audit ID {AuditId})", user.Id, remoteAddress, session.GetDoubleHashedId());
 
         // Client handles redirect
         return Ok();

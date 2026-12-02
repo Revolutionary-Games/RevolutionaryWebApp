@@ -67,7 +67,8 @@ public class OAuthController : SSOLoginController
             throw new Exception("Failed to setup sso nonce for OAuth in session");
 
         await Database.SaveChangesAsync();
-        Logger.LogInformation("OAuth started for Github for attaching to a signature, session {Id}", session.Id);
+        Logger.LogInformation("GitHub OAuth started for attaching to a signature (session audit ID {AuditId})",
+            session.GetDoubleHashedId());
 
         return new JSONWrappedRedirect
         {

@@ -13,7 +13,7 @@ public class LfsDownloadUrls : BaseCDNDownload
 
     public static string OidStoragePath(LfsProject project, string oid)
     {
-        return $"{project.Slug}/objs/{oid[0..1]}/{oid[2..3]}/{oid[4..]}";
+        return $"{project.Slug}/objs/v2/{oid[..2]}/{oid[2..4]}/{oid[4..]}";
     }
 
     public string CreateDownloadFor(LfsObject lfsObject, TimeSpan expiresIn)

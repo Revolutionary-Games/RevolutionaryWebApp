@@ -368,8 +368,8 @@ public class UserManagementController : Controller
         database.Sessions.RemoveRange(sessions);
         await database.SaveChangesAsync();
 
-        logger.LogInformation("User ({Email}) deleted their other sessions than {Id} from {RemoteIpAddress}",
-            user.Email, requestSession.Id, HttpContext.Connection.RemoteIpAddress);
+        logger.LogInformation("User ({Email}) deleted their other sessions from {RemoteIpAddress}",
+            user.Email, HttpContext.Connection.RemoteIpAddress);
 
         var externalLogout = LogoutExternalSessions(user.Id);
 
@@ -417,7 +417,7 @@ public class UserManagementController : Controller
 
         if (admin && actingUser.Id != user.Id)
         {
-            await database.AdminActions.AddAsync(new AdminAction($"Force ended session {session.Id}")
+            await database.AdminActions.AddAsync(new AdminAction($"Force ended session (session audit ID {sessionId})")
             {
                 PerformedById = actingUser.Id,
                 TargetUserId = user.Id,
@@ -425,8 +425,8 @@ public class UserManagementController : Controller
         }
         else
         {
-            logger.LogInformation("User ({Email}) deleted their session {Id} from {RemoteIpAddress}",
-                user.Email, session.Id, HttpContext.Connection.RemoteIpAddress);
+            logger.LogInformation("User {UserId} ended session (audit ID {AuditId}) from {RemoteIpAddress}",
+                user.Id, sessionId, HttpContext.Connection.RemoteIpAddress);
         }
 
         database.Sessions.Remove(session);

@@ -21,6 +21,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Models;
+using Npgsql;
 using Pages;
 using Services;
 using Shared;
@@ -34,7 +35,7 @@ using Utilities;
 [Route("api/v1/lfs")]
 public class LFSController : Controller
 {
-    private const string LfsUploadProtectionPurposeString = "LFSController.Upload.v1";
+    private const string LfsUploadProtectionPurposeString = "LFSController.Upload.v2";
 
     private static readonly TimeSpan UploadValidTime = TimeSpan.FromMinutes(60);
     private static readonly TimeSpan S3UploadValidTime = UploadValidTime + TimeSpan.FromSeconds(15);
@@ -131,6 +132,9 @@ public class LFSController : Controller
             };
         }
 
+        if (request.Objects.Any(obj => !IsValidOid(obj.Oid)))
+            return CreateErrorResult("Object IDs must be 64 hexadecimal characters");
+
         List<LFSResponse.LFSObject> objects;
 
         try
@@ -207,29 +211,31 @@ public class LFSController : Controller
             };
         }
 
-        var project = await database.LfsProjects.Where(p => p.Slug == slug && p.Deleted != true)
-            .FirstOrDefaultAsync();
+        if (!IsValidOid(verifiedToken.Oid) || verifiedToken.UploadId == Guid.Empty ||
+            verifiedToken.Size < 0 || verifiedToken.Size > AppInfo.MaxLfsUploadSize)
+        {
+            return CreateErrorResult("Invalid upload verification data");
+        }
+
+        var oid = verifiedToken.Oid.ToLowerInvariant();
+        var cancellationToken = HttpContext.RequestAborted;
+        var project = await database.LfsProjects.FirstOrDefaultAsync(p =>
+            p.Slug == slug && p.Id == verifiedToken.ProjectId && !p.Deleted, cancellationToken);
 
         if (project == null)
             return NotFound();
 
-        var existingObject = await database.LfsObjects
-            .Where(o => o.LfsProjectId == project.Id && o.LfsOid == verifiedToken.Oid).FirstOrDefaultAsync();
+        var objectPath = LfsDownloadUrls.OidStoragePath(project, oid);
+        var uploadStoragePath = $"uploads/{objectPath}/{verifiedToken.UploadId:N}";
+        var existingObject = await database.LfsObjects.FirstOrDefaultAsync(o =>
+            o.LfsProjectId == project.Id && o.LfsOid == oid, cancellationToken);
 
         if (existingObject != null)
         {
-            logger.LogWarning("Duplicate LFS oid attempted to be verified: {Oid}", verifiedToken.Oid);
-            return new ObjectResult(new GitLFSErrorResponse
-                    { Message = "Object with the given OID has already been verified" }
-                .ToString())
-            {
-                StatusCode = StatusCodes.Status400BadRequest,
-                ContentTypes = new MediaTypeCollection { AppInfo.GitLfsContentType },
-            };
+            await DeleteUnpublishedUpload(uploadStoragePath);
+            return existingObject.Size == verifiedToken.Size ? Ok() :
+                CreateErrorResult("The verified object has a different size");
         }
-
-        var finalStoragePath = LfsDownloadUrls.OidStoragePath(project, verifiedToken.Oid);
-        var uploadStoragePath = "uploads/" + finalStoragePath;
 
         try
         {
@@ -274,7 +280,7 @@ public class LFSController : Controller
         {
             logger.LogError(e,
                 "Failed to find user / update quota for upload verify to LFS. Will delete the uploaded file");
-            await remoteStorage.DeleteObject(uploadStoragePath);
+            await DeleteUnpublishedUpload(uploadStoragePath);
             return new ObjectResult(new GitLFSErrorResponse
                     { Message = "Verification failed: failed to retrieve the user / resolve quota" }
                 .ToString())
@@ -283,63 +289,48 @@ public class LFSController : Controller
             };
         }
 
+        // Each attempt verifies a separate, server-only object. Only the path committed in LfsObjects is
+        // downloadable. Concurrent attempts can neither overwrite a published path nor clean it up on failure.
+        var candidatePath = $"{objectPath}/{Guid.NewGuid():N}";
         try
         {
-            // Move the uploaded file to a path the user can't any more access to overwrite it
-            await remoteStorage.MoveObject(uploadStoragePath, finalStoragePath);
-
-            // Check the stored file hash
-            var actualHash = await remoteStorage.ComputeSha256OfObject(finalStoragePath);
-
-            if (actualHash != verifiedToken.Oid)
+            await remoteStorage.MoveObject(uploadStoragePath, candidatePath);
+            if (await remoteStorage.GetObjectSize(candidatePath) != verifiedToken.Size ||
+                await remoteStorage.ComputeSha256OfObject(candidatePath) != oid)
             {
-                logger.LogWarning("Uploaded file OID doesn't match: {Oid}, actual: {ActualHash}", verifiedToken.Oid,
-                    actualHash);
-
-                logger.LogInformation("Attempting to delete the copied invalid file");
-
-                await remoteStorage.DeleteObject(finalStoragePath);
-
-                return new ObjectResult(new GitLFSErrorResponse
-                    {
-                        Message =
-                            "Verification failed: the file you uploaded doesn't match the oid you claimed it to be",
-                    }
-                    .ToString())
-                {
-                    StatusCode = StatusCodes.Status400BadRequest,
-                    ContentTypes = new MediaTypeCollection { AppInfo.GitLfsContentType },
-                };
+                logger.LogWarning("Uploaded LFS object failed verification for OID {Oid}", oid);
+                await DeleteUnpublishedUpload(candidatePath);
+                return CreateErrorResult("The uploaded file does not match the OID and size in the upload grant");
             }
         }
         catch (Exception e)
         {
             logger.LogError(e, "Upload verify storage operation failed");
-            return new ObjectResult(new GitLFSErrorResponse { Message = "Internal storage operation failed" }
-                .ToString())
-            {
-                StatusCode = StatusCodes.Status500InternalServerError,
-                ContentTypes = new MediaTypeCollection { AppInfo.GitLfsContentType },
-            };
+            await DeleteUnpublishedUpload(candidatePath);
+            return LfsErrorResult(StatusCodes.Status500InternalServerError, "Internal storage operation failed");
         }
 
-        // Everything has been verified now so we can save the object
-        // TODO: store the user Id who uploaded the object / if this was anonymous (for PRs)
         await database.LfsObjects.AddAsync(new LfsObject
         {
-            LfsOid = verifiedToken.Oid,
+            LfsOid = oid,
             Size = verifiedToken.Size,
             LfsProjectId = project.Id,
-            StoragePath = finalStoragePath,
+            StoragePath = candidatePath,
         });
 
-        await database.SaveChangesAsync();
+        try
+        {
+            // Finish publication even if the request has been cancelled after moving the upload.
+            await database.SaveChangesAsync(CancellationToken.None);
+        }
+        catch (DbUpdateException e) when (IsDuplicateOid(e))
+        {
+            // The unique project/OID index picked another verified attempt. This path was never published.
+            await DeleteUnpublishedUpload(candidatePath);
+            return Ok();
+        }
 
-        // TODO: queue one more hash check to happen in 30 minutes to ensure the file is right to avoid any possible
-        // timing attack against managing to replace the file with incorrect content
-
-        logger.LogInformation("New LFS object uploaded: {Oid} for project: {Name}", verifiedToken.Oid,
-            project.Name);
+        logger.LogInformation("New LFS object uploaded: {Oid} for project: {Name}", oid, project.Name);
 
         return Ok();
     }
@@ -352,6 +343,20 @@ public class LFSController : Controller
         {
             StatusCode = StatusCodes.Status501NotImplemented,
             ContentTypes = new MediaTypeCollection { AppInfo.GitLfsContentType },
+        };
+    }
+
+    private static bool IsValidOid(string? oid)
+    {
+        return oid is { Length: 64 } && oid.All(Uri.IsHexDigit);
+    }
+
+    private static bool IsDuplicateOid(DbUpdateException exception)
+    {
+        return exception.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation,
+            ConstraintName: "ix_lfs_objects_lfs_project_id_lfs_oid",
         };
     }
 
@@ -438,8 +443,9 @@ public class LFSController : Controller
     private async ValueTask<LFSResponse.LFSObject> HandleDownload(LfsProject project, LFSRequest.LFSObject obj,
         CancellationToken cancellationToken)
     {
+        var oid = obj.Oid.ToLowerInvariant();
         var existingObject = await database.LfsObjects
-            .Where(o => o.LfsOid == obj.Oid && o.LfsProjectId == project.Id).Include(o => o.LfsProject)
+            .Where(o => o.LfsOid == oid && o.LfsProjectId == project.Id).Include(o => o.LfsProject)
             .FirstOrDefaultAsync(cancellationToken);
 
         if (existingObject == null)
@@ -468,26 +474,25 @@ public class LFSController : Controller
     }
 
     [NonAction]
-    private string GenerateUploadVerifyToken(LFSRequest.LFSObject obj, User user)
+    private async Task DeleteUnpublishedUpload(string path)
     {
-        var token = new UploadVerifyToken
+        try
         {
-            Oid = obj.Oid,
-            Size = obj.Size,
-            UserId = user.Id,
-        };
-
-        var value = JsonSerializer.Serialize(token);
-
-        return dataProtector.Protect(value, UploadTokenValidTime);
+            await remoteStorage.DeleteObject(path);
+        }
+        catch (Exception e)
+        {
+            logger.LogWarning(e, "Failed to clean up unpublished LFS upload at {StoragePath}", path);
+        }
     }
 
     [NonAction]
     private async ValueTask<LFSResponse.LFSObject> HandleUpload(LfsProject project, LFSRequest.LFSObject obj,
         CancellationToken cancellationToken)
     {
+        var oid = obj.Oid.ToLowerInvariant();
         var existingObject = await database.LfsObjects
-            .Where(o => o.LfsOid == obj.Oid && o.LfsProjectId == project.Id).Include(o => o.LfsProject)
+            .Where(o => o.LfsOid == oid && o.LfsProjectId == project.Id).Include(o => o.LfsProject)
             .FirstOrDefaultAsync(cancellationToken);
 
         if (existingObject != null)
@@ -531,9 +536,15 @@ public class LFSController : Controller
         // We don't yet create the LfsObject here to guard against upload failures
         // instead the verify callback does that
 
-        // The uploads prefix is used here to ensure the user can't overwrite the file after uploading and
-        // verification
-        var storagePath = "uploads/" + LfsDownloadUrls.OidStoragePath(project, obj.Oid);
+        var grant = new UploadVerifyToken
+        {
+            Oid = oid,
+            Size = obj.Size,
+            UserId = user.Id,
+            ProjectId = project.Id,
+            UploadId = Guid.NewGuid(),
+        };
+        var storagePath = $"uploads/{LfsDownloadUrls.OidStoragePath(project, oid)}/{grant.UploadId:N}";
 
         if (!bucketChecked)
         {
@@ -561,7 +572,7 @@ public class LFSController : Controller
 
         var verifyUrl = QueryHelpers.AddQueryString(
             new Uri(configuration.GetBaseUrl(), $"api/v1/lfs/{project.Slug}/verify").ToString(),
-            "token", GenerateUploadVerifyToken(obj, user));
+            "token", dataProtector.Protect(JsonSerializer.Serialize(grant), UploadTokenValidTime));
 
         return new LFSResponse.LFSObject(obj.Oid, obj.Size)
         {
@@ -615,6 +626,9 @@ public class LFSController : Controller
         /// </summary>
         [Required]
         public long UserId { get; set; }
+
+        public long ProjectId { get; set; }
+        public Guid UploadId { get; set; }
     }
 
     private class InvalidAccessException : Exception
@@ -668,7 +682,7 @@ public class LFSRequest
     public class LFSObject
     {
         [Required]
-        [StringLength(128, MinimumLength = 5)]
+        [StringLength(64, MinimumLength = 64)]
         public string Oid { get; set; } = string.Empty;
 
         [Required]

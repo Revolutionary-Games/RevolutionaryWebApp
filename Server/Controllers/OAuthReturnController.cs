@@ -132,9 +132,9 @@ public class OAuthReturnController : SSOLoginController
 
         await Database.SaveChangesAsync();
         Logger.LogInformation(
-            "OAuth through Github succeeded, attaching {Login} ({Id1}) to signature of session {Id2}" +
+            "GitHub OAuth succeeded, attaching {Login} ({GithubId}) to CLA signature {SignatureId}" +
             " (github email: {GithubEmail})",
-            user.Login, user.Id, session.Id, signature.GithubEmail);
+            user.Login, user.Id, signature.Id, signature.GithubEmail);
 
         return Redirect("/cla/sign");
     }

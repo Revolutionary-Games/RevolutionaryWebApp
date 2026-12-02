@@ -292,10 +292,10 @@ public class GithubWebhookController : Controller
 
         var actualSignature = header[0];
 
-        var buffer = new MemoryStream();
+        using var buffer = new MemoryStream();
 
         // This should read the entire request even if it is being buffered
-        await Request.Body.CopyToAsync(buffer);
+        await Request.Body.CopyToAsync(buffer, HttpContext.RequestAborted);
 
         var rawPayload = buffer.ToArray();
 
@@ -308,14 +308,13 @@ public class GithubWebhookController : Controller
             };
         }
 
-        var neededSignature = "sha256=" + Convert.ToHexString(new HMACSHA256(Encoding.UTF8.GetBytes(hook.Secret))
-            .ComputeHash(rawPayload)).ToLowerInvariant();
+        var digest = HMACSHA256.HashData(Encoding.UTF8.GetBytes(hook.Secret), rawPayload);
+        var neededSignature = "sha256=" + Convert.ToHexStringLower(digest);
 
         if (!SecurityHelpers.SlowEquals(neededSignature, actualSignature))
         {
-            logger.LogWarning(
-                "Github webhook signature ({ActualSignature}) didn't match expected value ({NeededSignature})",
-                actualSignature, neededSignature);
+            Guid? deliveryId = Guid.TryParse(Request.Headers["X-GitHub-Delivery"], out var parsedId) ? parsedId : null;
+            logger.LogWarning("Rejected GitHub webhook with invalid signature (delivery ID {DeliveryId})", deliveryId);
             throw new HttpResponseException
             {
                 Status = StatusCodes.Status403Forbidden,

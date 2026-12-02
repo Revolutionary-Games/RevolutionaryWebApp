@@ -82,7 +82,7 @@ public class TokenOrCookieAuthenticationMiddleware : BaseAuthenticationHelper
         {
             key = await database.APIKeys.WhereHashed(nameof(APIKey.Id), parts[1])
                 .Include(k => k.User).ThenInclude(u => u.AssociationMember).AsAsyncEnumerable()
-                .FirstOrDefaultAsync(k => SecurityHelpers.SlowEquals(k.Id, parts[1]));
+                .FirstOrDefaultAsync(k => SecurityHelpers.SlowEquals(k.Id, parts[1]), context.RequestAborted);
         }
 
         if (key == null || !SecurityHelpers.SlowEquals(key.Secret, parts[2]) ||
@@ -141,7 +141,7 @@ public class TokenOrCookieAuthenticationMiddleware : BaseAuthenticationHelper
 
         var link = await database.LauncherLinks.WhereHashed(nameof(LauncherLink.LinkCode), tokenValue)
             .Include(l => l.User)
-            .FirstOrDefaultAsync(l => l.LinkCode == tokenValue);
+            .FirstOrDefaultAsync(l => l.LinkCode == tokenValue, context.RequestAborted);
 
         if (link?.User == null || link.User.Suspended)
         {
@@ -260,8 +260,8 @@ public class TokenOrCookieAuthenticationMiddleware : BaseAuthenticationHelper
                     {
                         // Database data problem, UpdateUserGroupCacheJob should always keep the groups in sessions up
                         // to date
-                        logger.LogError("Database session data is incorrect for user: {UserId}, session: {Session}",
-                            user.Id, sessionObject.Id);
+                        logger.LogError("Incorrect session data for user {UserId} (session audit ID {AuditId})",
+                            user.Id, sessionObject.GetDoubleHashedId());
                         return AuthMethodResult.Nothing;
                     }
 

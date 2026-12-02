@@ -86,7 +86,7 @@ public class LFSAuthenticationMiddleware : BaseAuthenticationHelper
         }
 
         var user = await database.Users.WhereHashed(nameof(User.LfsToken), parts[1]).AsAsyncEnumerable()
-            .FirstOrDefaultAsync(u => u.LfsToken == parts[1]);
+            .FirstOrDefaultAsync(u => u.LfsToken == parts[1], context.RequestAborted);
 
         // The given "username" part of the basic auth needs to either match the email or name of the found user
         if (user != null && user.Suspended != true && (user.UserName == parts[0] || user.Email == parts[0]))

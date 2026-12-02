@@ -44,7 +44,8 @@ public class LogoutController : Controller
         database.Sessions.Remove(existingSession);
         await database.SaveChangesAsync();
 
-        logger.LogInformation("Session {Id} logged out", existingSession.Id);
+        logger.LogInformation("Session logged out (session audit ID {AuditId})",
+            existingSession.GetDoubleHashedId());
 
         Response.Cookies.Delete(AppInfo.SessionCookieName);
         return Redirect("/login");

@@ -559,8 +559,8 @@ public class LoginController : SSOLoginController
 
         await Database.SaveChangesAsync();
 
-        Logger.LogInformation("Successful login for user {Email} from {RemoteAddress}, session: {Id}", user.Email,
-            remoteAddress, session.Id);
+        Logger.LogInformation("Successful login for user {UserId} from {RemoteAddress} (session audit ID {AuditId})",
+            user.Id, remoteAddress, session.GetDoubleHashedId());
 
         SetSessionCookie(session, Response, useSecureCookies);
     }
@@ -590,9 +590,6 @@ public class LoginController : SSOLoginController
         // Clear the hashed id to force it to be recomputed
         session.HashedId = null;
 
-        Logger.LogInformation("Repurposing session {OldId} for a new login, but it will be renamed to {Id}",
-            oldSession.Id, session.Id);
-
         return session;
     }
 
@@ -609,9 +606,7 @@ public class LoginController : SSOLoginController
 
         foreach (var inProgressCla in inProgressSignatures)
         {
-            Logger.LogInformation(
-                "Re-attaching in-progress CLA signature {Id} from session {OldSessionId} to {SessionId}",
-                inProgressCla.Id, oldSessionId, sessionId);
+            Logger.LogInformation("Re-attaching in-progress CLA signature {Id} to the new session", inProgressCla.Id);
             inProgressCla.SessionId = sessionId;
         }
     }
@@ -674,8 +669,8 @@ public class LoginController : SSOLoginController
             if (existingSession.IsCloseToExpiry())
             {
                 Logger.LogInformation(
-                    "Destroying an existing session for starting login as it is close to expiring {Id}",
-                    existingSession.Id);
+                    "Destroying session close to expiry before login (session audit ID {AuditId})",
+                    existingSession.GetDoubleHashedId());
                 await LogoutController.PerformSessionDestroy(existingSession, Database);
             }
             else
@@ -684,7 +679,8 @@ public class LoginController : SSOLoginController
                 // on return / success)
                 existingSession.LastUsed = DateTime.UtcNow;
 
-                Logger.LogInformation("Login starting for an existing session {Id}", existingSession.Id);
+                Logger.LogInformation("Login starting for an existing session (session audit ID {AuditId})",
+                    existingSession.GetDoubleHashedId());
             }
         }
     }
@@ -702,7 +698,8 @@ public class LoginController : SSOLoginController
         }
         else
         {
-            Logger.LogInformation("SSO login will use an existing session ({Id})", session.Id);
+            Logger.LogInformation("SSO login will use an existing session (session audit ID {AuditId})",
+                session.GetDoubleHashedId());
 
             // As SSO start might not be protected by a CSRF, don't delete the login session here yet
         }
@@ -1142,8 +1139,8 @@ public class LoginController : SSOLoginController
         await Database.SaveChangesAsync();
 
         // Need to print here to get user id for new users working (after the DB save)
-        Logger.LogInformation("SSO login succeeded to user id: {Id}, from: {RemoteAddress}, session: {SessionId}",
-            user.Id, remoteAddress, session.Id);
+        Logger.LogInformation("SSO login succeeded for user {UserId} from {RemoteAddress} (session audit ID {AuditId})",
+            user.Id, remoteAddress, session.GetDoubleHashedId());
 
         // Send updated cookie in the response
         SetSessionCookie(session, Response, useSecureCookies);

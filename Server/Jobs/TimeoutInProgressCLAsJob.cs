@@ -35,6 +35,6 @@ public class TimeoutInProgressClAsJob : IJob
         await database.SaveChangesAsync(cancellationToken);
 
         foreach (var item in toTimeOut)
-            logger.LogInformation("Timed out in-progress signature in session {SessionId}", item.SessionId);
+            logger.LogInformation("Timed out in-progress CLA signature {SignatureId}", item.Id);
     }
 }

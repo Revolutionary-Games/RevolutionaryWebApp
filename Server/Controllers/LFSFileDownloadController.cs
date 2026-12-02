@@ -1,6 +1,7 @@
 namespace RevolutionaryWebApp.Server.Controllers;
 
 using System.ComponentModel.DataAnnotations;
+using System.Linq;
 using System.Threading.Tasks;
 using Authorization;
 using Microsoft.AspNetCore.Http;
@@ -38,7 +39,7 @@ public class LFSFileDownloadController : Controller
         var projectObject = await database.LfsProjects.FindAsync(project);
 
         if (projectObject == null || projectObject.Deleted || (!projectObject.Public &&
-                !HttpContext.HasAuthenticatedUserWithGroup(GroupType.Developer, null)))
+                !HttpContext.HasAuthenticatedUserWithGroup(GroupType.Developer, AuthenticationScopeRestriction.None)))
         {
             return NotFound("Invalid project specified, or you don't have access. Logging in may help");
         }
@@ -52,9 +53,10 @@ public class LFSFileDownloadController : Controller
         if (string.IsNullOrEmpty(file.LfsOid))
             return BadRequest("File is non-lfs file");
 
-        var lfsObject =
-            await database.LfsObjects.FirstOrDefaultAsync(o =>
-                o.LfsProjectId == projectObject.Id && o.LfsOid == file.LfsOid);
+        var oid = file.LfsOid.ToLowerInvariant();
+        var lfsObject = await database.LfsObjects
+            .Where(o => o.LfsProjectId == projectObject.Id && (o.LfsOid == file.LfsOid || o.LfsOid == oid))
+            .FirstOrDefaultAsync(HttpContext.RequestAborted);
 
         if (lfsObject == null)
             return BadRequest("Required LFS object doesn't exist");

@@ -89,8 +89,8 @@ public class EmailVerificationController : Controller
                 }
 
                 // Valid CLA verified email
-                logger.LogInformation("Email verification of {Email} succeeded for CLA in session {Id}",
-                    verifiedToken.SentToEmail, session.Id);
+                logger.LogInformation("Email verification of {Email} succeeded for CLA (session audit ID {AuditId})",
+                    verifiedToken.SentToEmail, session.GetDoubleHashedId());
 
                 inProgressSign!.EmailVerified = true;
                 inProgressSign.Email = verifiedToken.SentToEmail;
