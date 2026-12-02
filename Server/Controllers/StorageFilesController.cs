@@ -991,28 +991,27 @@ public class StorageFilesController : Controller
         if (string.IsNullOrEmpty(request.Name))
             return NoContent();
 
-        var existingItem =
-            await database.StorageItems.FirstOrDefaultAsync(i =>
-                i.ParentId == request.ParentFolder && i.Name == request.Name);
+        var user = HttpContext.AuthenticatedUserOrThrow();
+        var existingItem = await database.StorageItems.AsNoTracking().Include(i => i.Parent)
+            .FirstOrDefaultAsync(i =>
+                i.ParentId == request.ParentFolder && i.Name == request.Name && i.Ftype == FileType.File &&
+                !i.Deleted, HttpContext.RequestAborted);
 
-        if (existingItem == null)
+        if (existingItem == null || !existingItem.IsReadableBy(user) ||
+            (existingItem.Parent is { } parent && (parent.Deleted || !parent.IsReadableBy(user))))
         {
-            // No existing item, won't be a duplicate
             return NoContent();
         }
 
         var latestVersion = await existingItem.GetHighestUploadedVersion(database);
 
-        if (latestVersion == null)
-            return NoContent();
-
         // Now we can finally do the duplicate check
-        if (latestVersion.StorageFile!.Size == request.Size)
+        if (latestVersion?.StorageFile?.Size == request.Size)
         {
             // It is a duplicate
             return new FileDuplicateCheckResponse
             {
-                PreviousVersionSize = latestVersion.StorageFile!.Size.Value,
+                PreviousVersionSize = request.Size,
                 PreviousVersionTime = latestVersion.CreatedAt,
             };
         }
@@ -1070,7 +1069,7 @@ public class StorageFilesController : Controller
             parentFolder = await database.StorageItems.FirstOrDefaultAsync(i =>
                 i.Ftype == FileType.Folder && i.Id == request.ParentFolder.Value);
 
-            if (parentFolder == null)
+            if (parentFolder == null || parentFolder.Deleted)
                 return NotFound("Parent folder doesn't exist");
         }
 
@@ -1085,6 +1084,12 @@ public class StorageFilesController : Controller
             // Root folder is publicly readable so that doesn't need to be checked here
             if (parentFolder?.IsReadableBy(user) == false)
                 return this.WorkingForbid("You don't have read access to the folder");
+
+            if (!existingItem.IsWritableBy(user))
+                return this.WorkingForbid("You don't have write access to the file");
+
+            if (existingItem.Deleted)
+                return BadRequest("Can't upload a new version of a deleted file");
 
             // Disallow file uploads to a folder item
             if (existingItem.Ftype != FileType.File)
@@ -1103,10 +1108,10 @@ public class StorageFilesController : Controller
                 if (!parentFolder.IsWritableBy(user))
                     return this.WorkingForbid("You don't have write access to the folder");
             }
-        }
 
-        if (existingItem == null)
-        {
+            if (request.WriteAccess == FileAccess.Nobody)
+                return BadRequest("Only the system can create system-writable files");
+
             existingItem = new StorageItem
             {
                 Name = request.Name,
@@ -1279,9 +1284,9 @@ public class StorageFilesController : Controller
     }
 
     [HttpPost("finishUpload")]
+    [AuthorizeBasicAccessLevelFilter(RequiredAccess = GroupType.RestrictedUser)]
     public async Task<IActionResult> ReportFinishedUpload([Required] [FromBody] UploadFileResponse finishedUpload)
     {
-        // Verify token first as there is no other protection on this endpoint
         UploadVerifyToken verifiedToken;
 
         try
@@ -1299,12 +1304,28 @@ public class StorageFilesController : Controller
         // TODO: unify this with the debug symbol and devbuild uploading
         // remoteStorage.HandleFinishedUploadToken
 
-        var item = await database.StorageItems.FindAsync(verifiedToken.TargetStorageItem);
+        var cancellationToken = HttpContext.RequestAborted;
+        var item = await database.StorageItems.Include(i => i.Parent)
+            .FirstOrDefaultAsync(i => i.Id == verifiedToken.TargetStorageItem, cancellationToken);
         var version = await database.StorageItemVersions.Include(v => v.StorageFile)
-            .FirstOrDefaultAsync(v => v.Id == verifiedToken.TargetStorageItemVersion);
+            .FirstOrDefaultAsync(v => v.Id == verifiedToken.TargetStorageItemVersion &&
+                v.StorageItemId == verifiedToken.TargetStorageItem, cancellationToken);
 
         if (item == null || version == null || item.Ftype != FileType.File || version.StorageFile == null)
             return BadRequest("Invalid specified version or item in verify token");
+
+        var user = HttpContext.AuthenticatedUserOrThrow();
+        if (version.UploadedById != user.Id || !item.IsWritableBy(user) ||
+            (item.Parent is { } parent && !parent.IsReadableBy(user) && !parent.IsWritableBy(user)))
+        {
+            return this.WorkingForbid("You don't have permission to finish this upload");
+        }
+
+        if (item.Deleted || version.Deleted || item.Parent?.Deleted == true)
+            return BadRequest("Can't finish an upload to a deleted item");
+
+        if (!version.Uploading)
+            return Ok();
 
         // Finish the upload if it is a multipart one
         if (verifiedToken.MultipartId.HasValue)
