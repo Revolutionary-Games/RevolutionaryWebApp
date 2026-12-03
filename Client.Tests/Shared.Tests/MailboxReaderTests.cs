@@ -116,6 +116,9 @@ public class MailboxReaderTests : BunitContext
     {
         ComponentFactories.AddStub<MediaQuery>();
         JSInterop.SetupVoid("scrollToElement", "mailbox-message-view", true, "start").SetVoidResult();
+        JSInterop.SetupVoid("registerDragDataSource",
+                invocation => Equals(invocation.Arguments[1], "application/x-revolutionary-mailbox-messages"))
+            .SetVoidResult();
         var http = Services.AddMockHttpClient();
         const string endpoint = "/api/v1/Mailboxes/7";
         http.When(endpoint).RespondJson(new MailboxInfo { Id = 7, Name = "Support", Active = true });
@@ -162,5 +165,6 @@ public class MailboxReaderTests : BunitContext
         });
 
         JSInterop.VerifyInvoke("scrollToElement");
+        JSInterop.VerifyInvoke("registerDragDataSource");
     }
 }
