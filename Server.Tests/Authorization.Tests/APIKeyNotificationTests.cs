@@ -20,6 +20,29 @@ using Xunit;
 public class APIKeyNotificationTests
 {
     [Fact]
+    public async Task ExpiredAuthorizationRefreshAbortsARevokedConnection()
+    {
+        await using var database = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var context = Substitute.For<HubCallerContext>();
+        context.Items.Returns(new Dictionary<object, object?>
+        {
+            ["User"] = new User("owner@example.test", "Owner") { Id = 123 },
+            ["Session"] = new Session { UserId = 123 },
+            ["AuthorizationRefreshedAt"] = DateTime.UtcNow.AddMinutes(-16),
+        });
+        var groups = Substitute.For<IGroupManager>();
+        using var hub = new NotificationsHub(NullLogger<NotificationsHub>.Instance,
+            Substitute.For<ITokenVerifier>(), database);
+        hub.Context = context;
+        hub.Groups = groups;
+
+        await Assert.ThrowsAsync<HubException>(() => hub.JoinGroup(NotificationGroups.UserAPIKeysUpdatedPrefix + 123));
+        context.Received(1).Abort();
+        await groups.DidNotReceive().AddToGroupAsync(Arg.Any<string>(), Arg.Any<string>());
+    }
+
+    [Fact]
     public async Task SavingKeySendsOwnerNotificationsForCreationChangesAndDeletionWithoutSecrets()
     {
         var sent = new List<Tuple<SerializedNotification, string>>();

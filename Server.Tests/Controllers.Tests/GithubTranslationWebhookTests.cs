@@ -19,6 +19,7 @@ using Server.Models;
 using Server.Models.Translations;
 using Server.Services;
 using Shared;
+using StackExchange.Redis;
 using Xunit;
 
 public class GithubTranslationWebhookTests
@@ -57,11 +58,20 @@ public class GithubTranslationWebhookTests
         context.Request.Headers["X-Hub-Signature-256"] = "sha256=" +
             Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), bytes)).ToLowerInvariant();
         var jobs = Substitute.For<IBackgroundJobClient>();
-        var controller = new GithubWebhookController(NullLogger<GithubWebhookController>.Instance, database, jobs)
+        context.Request.Headers["X-GitHub-Delivery"] = Guid.NewGuid().ToString();
+        var redis = Substitute.For<IConnectionMultiplexer>();
+        var deliveries = Substitute.For<IDatabase>();
+        redis.GetDatabase().Returns(deliveries);
+        deliveries.StringSetAsync(Arg.Any<RedisKey>(), Arg.Any<RedisValue>(), TimeSpan.FromHours(48), When.NotExists)
+            .Returns(true, false);
+        var controller = new GithubWebhookController(NullLogger<GithubWebhookController>.Instance, database, jobs,
+            redis)
         {
             ControllerContext = new ControllerContext { HttpContext = context },
         };
 
+        Assert.IsType<OkResult>(await controller.ReceiveWebhook());
+        context.Request.Body.Position = 0;
         Assert.IsType<OkResult>(await controller.ReceiveWebhook());
         jobs.Received(1).Create(Arg.Is<Job>(job => job.Type == typeof(ImportTranslationProjectJob) &&
             (long)job.Args[0] == 1), Arg.Any<IState>());

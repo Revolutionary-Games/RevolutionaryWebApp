@@ -7,10 +7,12 @@ using DevCenterCommunication.Models.Enums;
 using Fixtures;
 using Hangfire;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using RevolutionaryWebApp.Server.Controllers;
+using RevolutionaryWebApp.Server.Filters;
 using RevolutionaryWebApp.Server.Models;
 using RevolutionaryWebApp.Server.Services;
 using RevolutionaryWebApp.Shared.Models;
@@ -113,6 +115,65 @@ public sealed class StorageFilesControllerUploadTests : IDisposable
     }
 
     [Fact]
+    public async Task StorageFiles_RequiresTargetAccessForNewVersionsAndDuplicateDetails()
+    {
+        var notifications = Substitute.For<IModelUpdateNotificationSender>();
+        await using var db = new EditableInMemoryDatabaseFixtureWithNotifications(notifications,
+                nameof(StorageFiles_RequiresTargetAccessForNewVersionsAndDuplicateDetails))
+            .NotificationsEnabledDatabase;
+        var storage = Substitute.For<IGeneralRemoteStorage>();
+        storage.Configured.Returns(true);
+        var controller = new StorageFilesController(logger, db, storage, new EphemeralDataProtectionProvider(),
+            Substitute.For<IBackgroundJobClient>());
+
+        var owner = UserUtilities.CreateDeveloperUser(1101);
+        var otherUser = UserUtilities.CreateNormalUser(1102);
+        await db.Users.AddRangeAsync(owner, otherUser);
+
+        var folder = new StorageItem
+        {
+            Name = "Uploads",
+            Ftype = FileType.Folder,
+            ReadAccess = FileAccess.RestrictedUser,
+            AllowParentless = true,
+        };
+        var item = new StorageItem
+        {
+            Name = "private.bin",
+            Ftype = FileType.File,
+            Parent = folder,
+            ReadAccess = FileAccess.OwnerOrAdmin,
+            WriteAccess = FileAccess.OwnerOrAdmin,
+            OwnerId = owner.Id,
+        };
+        await db.StorageItems.AddAsync(item);
+        var version = await item.CreateNextVersion(db, owner);
+        var file = await version.CreateStorageFile(db, DateTime.UtcNow, 2048);
+        version.Uploading = false;
+        file.Uploading = false;
+        await db.SaveChangesAsync();
+
+        var request = new UploadFileRequestForm { Name = item.Name, ParentFolder = folder.Id, Size = 2048 };
+        controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = HttpContextMockHelpers.CreateContextWithUser(otherUser),
+        };
+        var denied = await Assert.ThrowsAsync<HttpResponseException>(() => controller.StartFileUpload(request));
+        Assert.Equal(StatusCodes.Status403Forbidden, denied.Status);
+        Assert.IsType<NoContentResult>((await controller.CheckDuplicateBeforeUpload(request)).Result);
+
+        item.ReadAccess = FileAccess.RestrictedUser;
+        folder.ReadAccess = FileAccess.Developer;
+        await db.SaveChangesAsync();
+        Assert.IsType<NoContentResult>((await controller.CheckDuplicateBeforeUpload(request)).Result);
+
+        controller.ControllerContext.HttpContext = HttpContextMockHelpers.CreateContextWithUser(owner);
+        Assert.NotNull((await controller.CheckDuplicateBeforeUpload(request)).Value);
+        Assert.Equal(version.Id, (await db.StorageItemVersions.SingleAsync()).Id);
+        storage.DidNotReceiveWithAnyArgs().CreatePresignedUploadURL(string.Empty, TimeSpan.Zero);
+    }
+
+    [Fact]
     public async Task StorageFiles_SizeMismatchDeletesPartial()
     {
         // Arrange database and services
@@ -129,6 +190,10 @@ public sealed class StorageFilesControllerUploadTests : IDisposable
 
         var user = UserUtilities.CreateDeveloperUser(2001);
         await db.Users.AddAsync(user);
+        controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = HttpContextMockHelpers.CreateContextWithUser(user),
+        };
 
         var folder = new StorageItem
         {
@@ -265,16 +330,36 @@ public sealed class StorageFilesControllerUploadTests : IDisposable
         storage.MoveObject(uploadPath, storagePath).Returns(Task.CompletedTask);
         storage.GetObjectSize(storagePath).Returns(size);
 
-        // Act 2: finish
-        var finish = await controller.ReportFinishedUpload(new UploadFileResponse
+        var finishedUpload = new UploadFileResponse
         {
             TargetStorageItem = startPayload.TargetStorageItem,
             TargetStorageItemVersion = startPayload.TargetStorageItemVersion,
             UploadVerifyToken = startPayload.UploadVerifyToken,
-        });
+        };
+
+        controller.ControllerContext.HttpContext =
+            HttpContextMockHelpers.CreateContextWithUser(UserUtilities.CreateDeveloperUser(3002));
+        var wrongUploader =
+            await Assert.ThrowsAsync<HttpResponseException>(() => controller.ReportFinishedUpload(finishedUpload));
+        Assert.Equal(StatusCodes.Status403Forbidden, wrongUploader.Status);
+
+        controller.ControllerContext.HttpContext = HttpContextMockHelpers.CreateContextWithUser(user);
+        var item = await db.StorageItems.SingleAsync(i => i.Id == startPayload.TargetStorageItem);
+        item.WriteAccess = FileAccess.Nobody;
+        await db.SaveChangesAsync();
+        var revokedWrite =
+            await Assert.ThrowsAsync<HttpResponseException>(() => controller.ReportFinishedUpload(finishedUpload));
+        Assert.Equal(StatusCodes.Status403Forbidden, revokedWrite.Status);
+        await storage.DidNotReceiveWithAnyArgs().MoveObject(string.Empty, string.Empty);
+
+        item.WriteAccess = FileAccess.Developer;
+        await db.SaveChangesAsync();
+        var finish = await controller.ReportFinishedUpload(finishedUpload);
+        var retry = await controller.ReportFinishedUpload(finishedUpload);
 
         // Assert: success and calls
         Assert.IsType<OkResult>(finish);
+        Assert.IsType<OkResult>(retry);
         await storage.Received(1).GetObjectSize(uploadPath);
         await storage.Received(1).MoveObject(uploadPath, storagePath);
         await storage.Received(1).GetObjectSize(storagePath);

@@ -7,9 +7,11 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using DevCenterCommunication.Utilities;
+using Hubs;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using NSubstitute;
@@ -67,7 +69,7 @@ public sealed class PasswordResetControllerTests : IDisposable
         var forgotOk = Assert.IsType<OkObjectResult>(forgotResult);
         Assert.Equal(200, forgotOk.StatusCode);
 
-        // Capture queued email and extract token from /reset-password/{token}
+        // The email keeps the token in the URL fragment.
         await mailQueue.Received(1).SendEmail(Arg.Any<MailRequest>(), Arg.Any<CancellationToken>());
         var call = mailQueue.ReceivedCalls().First();
         var args = call.GetArguments();
@@ -76,7 +78,7 @@ public sealed class PasswordResetControllerTests : IDisposable
         Assert.Equal(EmailReason.PasswordReset, mail.Category);
         Assert.NotNull(mail.HtmlBody);
 
-        var match = Regex.Match(mail.HtmlBody!, @"reset-password/([^""\s<]+)");
+        var match = Regex.Match(mail.HtmlBody!, @"reset-password#([^""\s<]+)");
         Assert.True(match.Success, "Password reset token not found in email body");
         var token = match.Groups[1].Value;
         Assert.False(string.IsNullOrWhiteSpace(token));
@@ -129,6 +131,10 @@ public sealed class PasswordResetControllerTests : IDisposable
         };
         await database.Users.AddAsync(user);
         user.ForceResolveGroupsForTesting(new CachedUserGroups(GroupType.User));
+        var activeSession = new Session { User = user };
+        var pendingSession = new Session { PendingTwoFactorUserId = user.Id };
+        var unrelatedSession = new Session();
+        await database.Sessions.AddRangeAsync(activeSession, pendingSession, unrelatedSession);
         await database.SaveChangesAsync();
 
         var mailQueue = Substitute.For<IMailQueue>();
@@ -145,7 +151,7 @@ public sealed class PasswordResetControllerTests : IDisposable
         var forgotOk = Assert.IsType<OkObjectResult>(forgotResult);
         Assert.Equal(200, forgotOk.StatusCode);
 
-        // Capture queued email and extract token from /reset-password/{token}
+        // The email keeps the token in the URL fragment.
         await mailQueue.Received(1).SendEmail(Arg.Any<MailRequest>(), Arg.Any<CancellationToken>());
         var call = mailQueue.ReceivedCalls().First();
         var args = call.GetArguments();
@@ -154,7 +160,7 @@ public sealed class PasswordResetControllerTests : IDisposable
         Assert.Equal(EmailReason.PasswordReset, mail.Category);
         Assert.NotNull(mail.HtmlBody);
 
-        var match = Regex.Match(mail.HtmlBody!, @"reset-password/([^""\s<]+)");
+        var match = Regex.Match(mail.HtmlBody!, @"reset-password#([^""\s<]+)");
         Assert.True(match.Success, "Password reset token not found in email body");
         var token = match.Groups[1].Value;
         Assert.False(string.IsNullOrWhiteSpace(token));
@@ -168,6 +174,15 @@ public sealed class PasswordResetControllerTests : IDisposable
         var resetOk = Assert.IsType<OkObjectResult>(resetResponse);
         Assert.Equal(200, resetOk.StatusCode);
         Assert.True(user.Local);
+        Assert.Equal(unrelatedSession.Id, (await database.Sessions.SingleAsync()).Id);
+
+        var replay = await controller.ResetPassword(new ResetPasswordRequest
+        {
+            Token = token,
+            Password = "AnotherPassword789",
+        });
+        Assert.IsType<BadRequestObjectResult>(replay);
+
         var notice = Assert.Single(await database.UserNotifications.ToListAsync());
         Assert.Equal(NotificationPriority.High, notice.Priority);
         Assert.Equal(UserNotificationType.PasswordChanged, notice.Type);
@@ -185,7 +200,7 @@ public sealed class PasswordResetControllerTests : IDisposable
         Assert.False(redirect.Permanent);
 
         // Assert a session was created and linked to the user
-        var session = await database.Sessions.Include(s => s.User).FirstOrDefaultAsync();
+        var session = await database.Sessions.Include(s => s.User).SingleOrDefaultAsync(s => s.UserId == user.Id);
         Assert.NotNull(session);
         Assert.NotNull(session.User);
         Assert.Equal(user.Id, session.UserId);
@@ -251,7 +266,9 @@ public sealed class PasswordResetControllerTests : IDisposable
         IConfiguration configuration)
     {
         var dataProtection = new EphemeralDataProtectionProvider();
-        var controller = new PasswordResetController(logger, database, mailQueue, configuration, dataProtection);
+        var hub = Substitute.For<IHubContext<NotificationsHub, INotifications>>();
+        var controller = new PasswordResetController(logger, database, mailQueue, configuration, dataProtection,
+            new ModerationSessionService(database, hub));
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = CreateHttpContext(),

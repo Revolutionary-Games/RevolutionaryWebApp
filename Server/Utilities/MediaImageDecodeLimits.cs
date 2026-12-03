@@ -16,7 +16,7 @@ using SixLabors.ImageSharp.Memory;
 
 internal static class MediaImageDecodeLimits
 {
-    private const int MaxFrames = 240;
+    public const int MaxFrames = 240;
     private const long MaxDecodedPixels = 40_000_000;
 
     private static readonly Configuration DecodeConfiguration = CreateConfiguration();

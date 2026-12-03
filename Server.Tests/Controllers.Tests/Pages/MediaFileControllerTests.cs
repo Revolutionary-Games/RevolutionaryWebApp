@@ -333,7 +333,10 @@ public sealed class MediaFileControllerTests : IDisposable
 
         var dataProtection = new EphemeralDataProtectionProvider();
 
-        var controller = new MediaFileController(logger, cfg, db, storage, dataProtection, jobs);
+        var controller = new MediaFileController(logger, cfg, db, storage, dataProtection, jobs)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+        };
 
         var user = CreateUser(55, GroupType.User, GroupType.Developer);
         await db.Users.AddAsync(user);

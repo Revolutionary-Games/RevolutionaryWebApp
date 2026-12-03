@@ -29,6 +29,34 @@ public class CookieAuthenticationTests : IClassFixture<SimpleFewUsersDatabase>
         database = fixture.Database;
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CookieAuthentication_ExpiredSessionsAreNeverRefreshed(bool idleExpiry)
+    {
+        using var fixture = new EditableInMemoryDatabaseFixture(Guid.NewGuid().ToString());
+        var db = fixture.Database;
+        var now = DateTime.UtcNow;
+        var lastUsed = idleExpiry ? now.AddSeconds(-AppInfo.SessionExpirySeconds - 1) : now;
+        var expiredSession = new Session
+        {
+            User = new User("expiry@example.test", "Expired"),
+            LastUsed = lastUsed,
+            StartedAt = idleExpiry ? lastUsed : now.AddSeconds(-AppInfo.AbsoluteMaxSessionDuration - 1),
+        };
+        await db.Sessions.AddAsync(expiredSession);
+        await db.SaveChangesAsync();
+
+        var (user, session) = await UserFromCookiesHelper.GetUserFromSession(expiredSession.Id.ToString(),
+            expiredSession.User!.Id, db, clientAddress: IPAddress.Loopback);
+
+        Assert.Null(user);
+        Assert.Null(session);
+        Assert.Null(await UserFromCookiesHelper.GetUserFromSession(expiredSession, db,
+            clientAddress: IPAddress.Loopback));
+        Assert.Equal(lastUsed, expiredSession.LastUsed);
+    }
+
     [Fact]
     public async Task CookieAuthentication_CSRFNotNeededWithoutCookies()
     {
