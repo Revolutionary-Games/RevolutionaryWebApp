@@ -274,6 +274,7 @@ public class GithubWebhookController : Controller
                             RemoteRef = headRef,
                             Branch = GitRunHelpers.ParseRefBranch(headRef),
                             IsSafe = false,
+                            ForkRepository = data.PullRequest.Head.Repo.FullName,
                             PreviousCommit = data.PullRequest.Base.Sha,
                             CommitMessage = $"Pull request #{data.PullRequest.Number}",
 

@@ -43,6 +43,12 @@ public class CiBuild : IUpdateNotifications
     public bool IsSafe { get; set; }
 
     /// <summary>
+    ///   Full name of the fork repository a pull request build comes from. Unsafe build caches are separated based
+    ///   on this so that one fork can't modify the caches of another fork.
+    /// </summary>
+    public string? ForkRepository { get; set; }
+
+    /// <summary>
     ///   When this build was started / created
     /// </summary>
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

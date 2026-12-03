@@ -1661,6 +1661,7 @@ public class RunnerConnectionHandler : IDisposable
             CIEarlierCommit = fullJob.Build.PreviousCommit ?? AppInfo.NoCommitHash,
             CICommitHash = fullJob.Build.CommitHash,
             CIOrigin = fullJob.Build.CiProject.RepositoryCloneUrl,
+            CIForkRepository = fullJob.Build.ForkRepository,
             CIImageDownloadUrl = imageDownloadUrl,
         };
 

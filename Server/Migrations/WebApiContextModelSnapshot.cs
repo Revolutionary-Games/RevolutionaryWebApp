@@ -496,6 +496,10 @@ namespace RevolutionaryWebApp.Server.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("finished_at");
 
+                    b.Property<string>("ForkRepository")
+                        .HasColumnType("text")
+                        .HasColumnName("fork_repository");
+
                     b.Property<bool>("IsSafe")
                         .HasColumnType("boolean")
                         .HasColumnName("is_safe");

@@ -98,6 +98,12 @@ public class CiJobCacheConfigurationEnriched : CiJobCacheConfiguration
     [JsonPropertyName("ci_origin")]
     public string? CIOrigin { get; set; }
 
+    /// <summary>
+    ///   The fork repository an unsafe build comes from, used to keep caches of different forks separate
+    /// </summary>
+    [JsonPropertyName("ci_fork_repository")]
+    public string? CIForkRepository { get; set; }
+
     [JsonPropertyName("ci_secrets")]
     public List<CiSecretExecutorData>? CISecrets { get; set; }
 
