@@ -105,7 +105,7 @@ public class PatreonAPI : IPatreonAPI
             "https://www.patreon.com/api/oauth2/v2/identity",
             new Dictionary<string, string?>
             {
-                { "fields[user]", "email,full_name,vanity,url" },
+                { "fields[user]", "email,is_email_verified,full_name,vanity,url" },
             });
 
         using var request = new HttpRequestMessage(HttpMethod.Get, url);

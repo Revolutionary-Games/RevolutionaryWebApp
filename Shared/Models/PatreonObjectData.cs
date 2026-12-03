@@ -96,6 +96,9 @@ public class PatreonObjectAttributes
 {
     public string? Email { get; set; }
 
+    [JsonPropertyName("is_email_verified")]
+    public bool? IsEmailVerified { get; set; }
+
     public string? Name { get; set; }
 
     [JsonPropertyName("full_name")]

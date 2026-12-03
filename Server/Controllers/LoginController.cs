@@ -898,6 +898,14 @@ public class LoginController : SSOLoginController
                 return Redirect(QueryHelpers.AddQueryString("/login", "error", emailError));
             }
 
+            // The email is used to link to a local account, so it must be proven to belong to the Patreon user
+            if (userDetails.Data.Attributes.IsEmailVerified != true)
+            {
+                Logger.LogWarning("Patreon login attempted with unverified email: {Email}", email);
+                return Redirect(QueryHelpers.AddQueryString("/login", "error",
+                    "Your email address is not verified on Patreon. Please verify it on Patreon and try again."));
+            }
+
             var patron = await Database.Patrons.Where(p => p.Email == email).FirstOrDefaultAsync();
 
             if (patron == null)
