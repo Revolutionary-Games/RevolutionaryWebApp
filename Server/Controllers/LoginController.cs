@@ -119,6 +119,40 @@ public class LoginController : SSOLoginController
         response.Cookies.Append(AppInfo.SessionCookieName, $"{session.Id}:{userId}", options);
     }
 
+    /// <summary>
+    ///   Creates a copy of a session with a new ID (and deletes the old one) so that a login (or signup) never
+    ///   reuses a session ID that existed before the user was authenticated (prevents session fixation)
+    /// </summary>
+    /// <returns>The new session that has been added to the database, but not saved yet</returns>
+    [NonAction]
+    public static async Task<Session> CreateDerivedSessionForLogin(Session session, ApplicationDbContext database,
+        ILogger logger)
+    {
+        var oldSession = session;
+
+        // Create a duplicate of the session with a different ID to make the negative session user cache not mess
+        // with the freshly logged in user
+        session = session.CreateSessionCopy();
+        await database.Sessions.AddAsync(session);
+
+        await UpdateSessionDependentResources(oldSession.Id, session.Id, database, logger);
+
+        // Delete the old session to make sure it is no longer valid
+        database.Sessions.Remove(oldSession);
+
+        // Just for extra safety clear the session user info here, just in case a mistake slips into the login
+        // code
+        session.User = null;
+        session.UserId = null;
+        session.CachedUserGroups = null;
+        session.SsoNonce = null;
+
+        // Clear the hashed id to force it to be recomputed
+        session.HashedId = null;
+
+        return session;
+    }
+
     [HttpGet]
     [APIKeyScope(APIKeyScope.Users)]
     public LoginOptions Get()
@@ -475,6 +509,27 @@ public class LoginController : SSOLoginController
         return Redirect("/login/two-factor");
     }
 
+    /// <summary>
+    ///   Updates all <see cref="Session"/> dependent resources to point to a new session
+    /// </summary>
+    /// <param name="oldSessionId">The old ID to modify from</param>
+    /// <param name="sessionId">The new ID to put in the dependent resources</param>
+    /// <param name="database">Database to update in</param>
+    /// <param name="logger">Where to log</param>
+    [NonAction]
+    private static async Task UpdateSessionDependentResources(Guid oldSessionId, Guid sessionId,
+        ApplicationDbContext database, ILogger logger)
+    {
+        var inProgressSignatures =
+            await database.InProgressClaSignatures.Where(s => s.SessionId == oldSessionId).ToListAsync();
+
+        foreach (var inProgressCla in inProgressSignatures)
+        {
+            logger.LogInformation("Re-attaching in-progress CLA signature {Id} to the new session", inProgressCla.Id);
+            inProgressCla.SessionId = sessionId;
+        }
+    }
+
     [NonAction]
     private async Task<IActionResult> BeginTwoFactorLogin(User user, Session? session, string? returnUrl)
     {
@@ -554,8 +609,17 @@ public class LoginController : SSOLoginController
             session = await CreateDerivedSessionForLogin(session);
         }
 
-        if (user.TwoFactorAuthentication?.Enabled == true && session.TwoFactorVerifiedAt == null)
-            throw new InvalidOperationException("Two-factor authentication must succeed before attaching a user");
+        if (user.TwoFactorAuthentication?.Enabled == true)
+        {
+            if (session.TwoFactorVerifiedAt == null)
+                throw new InvalidOperationException("Two-factor authentication must succeed before attaching a user");
+        }
+        else
+        {
+            // Don't let a verification from an earlier login on this browser carry over (admin access requires a
+            // two-factor verified session)
+            session.TwoFactorVerifiedAt = null;
+        }
 
         session.LastLoggedIn = DateTime.UtcNow;
 
@@ -574,49 +638,9 @@ public class LoginController : SSOLoginController
     }
 
     [NonAction]
-    private async Task<Session> CreateDerivedSessionForLogin(Session session)
+    private Task<Session> CreateDerivedSessionForLogin(Session session)
     {
-        var oldSession = session;
-
-        // Create a duplicate of the session with a different ID to make the negative session user cache not mess
-        // with the freshly logged in user
-        session = session.CreateSessionCopy();
-        await Database.Sessions.AddAsync(session);
-
-        await UpdateSessionDependentResources(oldSession.Id, session.Id);
-
-        // Delete the old session to make sure it is no longer valid
-        Database.Sessions.Remove(oldSession);
-
-        // Just for extra safety clear the session user info here, just in case a mistake slips into the login
-        // code
-        session.User = null;
-        session.UserId = null;
-        session.CachedUserGroups = null;
-        session.SsoNonce = null;
-
-        // Clear the hashed id to force it to be recomputed
-        session.HashedId = null;
-
-        return session;
-    }
-
-    /// <summary>
-    ///   Updates all <see cref="Session"/> dependent resources to point to a new session
-    /// </summary>
-    /// <param name="oldSessionId">The old ID to modify from</param>
-    /// <param name="sessionId">The new ID to put in the dependent resources</param>
-    [NonAction]
-    private async Task UpdateSessionDependentResources(Guid oldSessionId, Guid sessionId)
-    {
-        var inProgressSignatures =
-            await Database.InProgressClaSignatures.Where(s => s.SessionId == oldSessionId).ToListAsync();
-
-        foreach (var inProgressCla in inProgressSignatures)
-        {
-            Logger.LogInformation("Re-attaching in-progress CLA signature {Id} to the new session", inProgressCla.Id);
-            inProgressCla.SessionId = sessionId;
-        }
+        return CreateDerivedSessionForLogin(session, Database, Logger);
     }
 
     [NonAction]
@@ -883,6 +907,16 @@ public class LoginController : SSOLoginController
                     "Please become our patron and try again."));
             }
 
+            // If we know which Patreon user the pledge belongs to, it must be the one who logged in
+            if (!string.IsNullOrEmpty(patron.PatreonUserId) && patron.PatreonUserId != userDetails.Data.Id)
+            {
+                Logger.LogWarning(
+                    "Patreon login user ID {LoginId} does not match stored patron user ID for {Email}",
+                    userDetails.Data.Id, email);
+                return Redirect(QueryHelpers.AddQueryString("/login", "error",
+                    "Your Patreon account does not match the Patreon account of the patron with this email."));
+            }
+
             if (patron.Suspended == true)
             {
                 return Redirect(QueryHelpers.AddQueryString("/login", "error",
@@ -956,7 +990,9 @@ public class LoginController : SSOLoginController
         {
             await user.ComputeUserGroups(Database);
 
-            if ((ssoType == SsoTypeCommunityForum || ssoType == SsoTypeGithub || user.SsoSource != ssoType) &&
+            // Developer accounts may only be accessed through the Development Forum (or a local password)
+            if ((ssoType == SsoTypeCommunityForum || ssoType == SsoTypeGithub || ssoType == SsoTypePatreon ||
+                    user.SsoSource != ssoType) &&
                 (user.SsoSource == SsoTypeDevForum ||
                     user.AccessCachedGroupsOrThrow().HasAccessLevel(GroupType.Developer)))
             {
@@ -1135,6 +1171,9 @@ public class LoginController : SSOLoginController
         string? returnUrl = session.SsoReturnUrl;
 
         session = await CreateDerivedSessionForLogin(session);
+
+        // This user doesn't have two-factor enabled, so this session can't be two-factor verified
+        session.TwoFactorVerifiedAt = null;
 
         session.User = user;
         session.UserId = user.Id;

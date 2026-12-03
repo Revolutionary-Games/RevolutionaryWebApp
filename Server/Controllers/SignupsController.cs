@@ -257,15 +257,23 @@ public class SignupsController : Controller
         // We've created a user, so we no longer want to cancel
         await database.SaveChangesAsync(CancellationToken.None);
 
-        // Auto-login: create or update current session and set cookie similar to LoginController
-        // Create a new session for the user and set cookie using existing helpers
-        var cookieLookup = await Request.Cookies.GetUserFromSession(database, HttpContext.Connection.RemoteIpAddress);
-        var existingSession = cookieLookup.Session;
+        // Auto-login: always use a fresh session ID so a session ID known before signup can't be used to access
+        // the new account (session fixation)
+        var existingSession = await Request.Cookies.GetSession(database);
 
-        var session = existingSession ?? new Session();
+        Session session;
         if (existingSession == null)
+        {
+            session = new Session();
             await database.Sessions.AddAsync(session, CancellationToken.None);
+        }
+        else
+        {
+            session = await LoginController.CreateDerivedSessionForLogin(existingSession, database, logger);
+        }
 
+        // A brand-new account can't have two-factor authentication yet
+        session.TwoFactorVerifiedAt = null;
         session.LastLoggedIn = DateTime.UtcNow;
         session.User = user;
         session.UserId = user.Id;
