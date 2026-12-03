@@ -3,6 +3,8 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using DevCenterCommunication.Models;
 using Microsoft.EntityFrameworkCore;
@@ -20,6 +22,8 @@ using Utilities;
 [Index(nameof(Branch))]
 public class DevBuild : UpdateableModel, IUpdateNotifications
 {
+    public const string SecureUpdateMessage = "The build is currently being updated. Try again in a few minutes.";
+
     [Required]
     public string BuildHash { get; set; } = string.Empty;
 
@@ -49,6 +53,7 @@ public class DevBuild : UpdateableModel, IUpdateNotifications
     public bool BuildOfTheDay { get; set; } = false;
 
     public bool Anonymous { get; set; } = false;
+    public bool ConvertingToSecure { get; set; }
     public bool Verified { get; set; } = false;
     public long? VerifiedById { get; set; }
     public User? VerifiedBy { get; set; }
@@ -61,6 +66,14 @@ public class DevBuild : UpdateableModel, IUpdateNotifications
     ///   that are no longer needed
     /// </summary>
     public ICollection<DehydratedObject> DehydratedObjects { get; set; } = new HashSet<DehydratedObject>();
+
+    public static Task<bool> IsStorageItemBeingSecured(ApplicationDbContext database, long storageItemId,
+        CancellationToken cancellationToken)
+    {
+        return database.DevBuilds.AnyAsync(build => build.ConvertingToSecure &&
+            (build.StorageItemId == storageItemId ||
+                build.DehydratedObjects.Any(item => item.StorageItemId == storageItemId)), cancellationToken);
+    }
 
     public async Task<bool> IsUploaded(ApplicationDbContext database)
     {

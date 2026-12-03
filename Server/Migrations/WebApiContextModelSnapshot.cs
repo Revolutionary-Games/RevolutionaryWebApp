@@ -1362,6 +1362,10 @@ namespace RevolutionaryWebApp.Server.Migrations
                         .HasColumnType("text")
                         .HasColumnName("build_zip_hash");
 
+                    b.Property<bool>("ConvertingToSecure")
+                        .HasColumnType("boolean")
+                        .HasColumnName("converting_to_secure");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
