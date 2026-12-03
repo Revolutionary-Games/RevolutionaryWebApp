@@ -41,6 +41,8 @@ public class StorageUploadVerifyToken
     public long FileId { get; set; }
     public long? ParentId { get; set; }
 
+    public bool? AnonymousDevBuildUpload { get; set; }
+
     /// <summary>
     ///   This hash is done so that the remote file is ungzipped (in memory) when calculating the hash
     /// </summary>
