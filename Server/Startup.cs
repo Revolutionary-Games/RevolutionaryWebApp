@@ -444,6 +444,11 @@ public class Startup
 
         app.UseForwardedHeaders(forwardedHeadersOptions);
 
+#if !DEBUG
+        if (!env.IsDevelopment() && !env.IsEnvironment("Testing") && !Configuration.GetValue<bool>("IsActuallyTesting"))
+            app.UseHsts();
+#endif
+
         app.Use(async (context, next) =>
         {
             context.Response.Headers["X-Frame-Options"] = "DENY";
@@ -502,8 +507,6 @@ public class Startup
             app.UseExceptionHandler("/Error");
 
             // Configure CORS?
-
-            // app.UseHsts();
         }
 
         // Files are only served in development, in production a reverse proxy needs to serve them
