@@ -1,6 +1,7 @@
 ﻿namespace RevolutionaryWebApp.Server.Services;
 
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -27,6 +28,7 @@ public interface IBaseRemoteStorage : IDisposable
     public bool Configured { get; }
     public Task<bool> BucketExists();
     public string CreatePresignedUploadURL(string path, TimeSpan expiresIn);
+    public string CreateSizeBoundPresignedUploadURL(string path, TimeSpan expiresIn, long size);
     public Task UploadText(string path, string data);
 
     public Task UploadFile(string path, Stream data, string contentType, bool closeInputStream,
@@ -54,7 +56,8 @@ public interface IBaseRemoteStorage : IDisposable
     public Task DeleteObject(string path);
     public Task<string> ComputeSha256OfObject(string path);
     public Task<string> ComputeSha3OfObject(string path);
-    public Task<string> ComputeSha3UnZippedObject(string path);
+    public Task<string> ComputeSha3UnZippedObject(string path, long? maxExpandedBytes,
+        CancellationToken cancellationToken);
 
     public Task<StorageFile> HandleFinishedUploadToken(ApplicationDbContext database,
         StorageUploadVerifyToken token);
@@ -145,6 +148,21 @@ public abstract class BaseRemoteStorage : IBaseRemoteStorage
             Expires = DateTime.UtcNow + expiresIn,
             Verb = HttpVerb.PUT,
         });
+    }
+
+    public string CreateSizeBoundPresignedUploadURL(string path, TimeSpan expiresIn, long size)
+    {
+        ThrowIfNotConfigured();
+
+        var request = new GetPreSignedUrlRequest
+        {
+            BucketName = bucket,
+            Key = path,
+            Expires = DateTime.UtcNow + expiresIn,
+            Verb = HttpVerb.PUT,
+        };
+        request.Headers["Content-Length"] = size.ToString(CultureInfo.InvariantCulture);
+        return s3Client!.GetPreSignedURL(request);
     }
 
     public async Task<string> CreateMultipartUpload(string path, string mimeType)
@@ -493,17 +511,11 @@ public abstract class BaseRemoteStorage : IBaseRemoteStorage
         return Convert.ToHexString(hash).ToLowerInvariant();
     }
 
-    public async Task<string> ComputeSha3UnZippedObject(string path)
+    public async Task<string> ComputeSha3UnZippedObject(string path, long? maxExpandedBytes,
+        CancellationToken cancellationToken)
     {
         await using var dataStream = await GetObjectContent(path);
-
-        var sha3 = Sha3.Sha3256();
-
-        await using var unzipped = new GZipStream(dataStream, CompressionMode.Decompress);
-
-        var hash = await sha3.ComputeHashAsync(unzipped);
-
-        return Convert.ToHexString(hash).ToLowerInvariant();
+        return await HashGZip(dataStream, maxExpandedBytes, cancellationToken);
     }
 
     public async Task<StorageFile> HandleFinishedUploadToken(ApplicationDbContext database,
@@ -566,6 +578,42 @@ public abstract class BaseRemoteStorage : IBaseRemoteStorage
     {
         Dispose(true);
         GC.SuppressFinalize(this);
+    }
+
+    internal static async Task<string> HashGZip(Stream source, long? maxExpandedBytes,
+        CancellationToken cancellationToken)
+    {
+        await using var unzipped = new GZipStream(source, CompressionMode.Decompress, true);
+
+        using var sha3 = Sha3.Sha3256();
+        if (maxExpandedBytes == null)
+            return Convert.ToHexStringLower(await sha3.ComputeHashAsync(unzipped, cancellationToken));
+
+        var buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
+        try
+        {
+            long remaining = maxExpandedBytes.Value;
+            while (true)
+            {
+                var read = await unzipped.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, remaining + 1)),
+                    cancellationToken);
+                if (read == 0)
+                    break;
+
+                if (read > remaining)
+                    throw new InvalidDataException("The expanded upload exceeds the allowed size.");
+
+                remaining -= read;
+                sha3.TransformBlock(buffer, 0, read, null, 0);
+            }
+
+            sha3.TransformFinalBlock([], 0, 0);
+            return Convert.ToHexStringLower(sha3.Hash!);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
     }
 
     protected void ThrowIfNotConfigured()
