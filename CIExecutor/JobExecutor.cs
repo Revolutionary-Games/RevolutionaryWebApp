@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -348,7 +347,15 @@ public class JobExecutor : IJobExecutor, IDisposable
             await GitRunHelpers.Checkout(folder, ciCommit, true, cancellationToken, true);
             await output.ForwardOutputToActiveSection($"Checked out commit {ciCommit}\n");
 
-            await GitRunHelpers.UpdateSubmodules(folder, true, true, cancellationToken);
+            // Submodule URLs come from the tested commit, so they are checked before Git fetches anything from them
+            var submoduleError = await JobInputChecks.UpdateSubmodulesWithUrlChecks(folder, cancellationToken);
+            if (submoduleError != null)
+            {
+                logger.LogWarning("Rejecting job due to submodule configuration: {Error}", submoduleError);
+                await EndSectionWithFailure($"ERROR: {submoduleError}", output);
+                return;
+            }
+
             await output.ForwardOutputToActiveSection("Submodules are up to date\n");
 
             Dictionary<string, string> notAppliedCaches = new Dictionary<string, string>();
@@ -651,6 +658,12 @@ public class JobExecutor : IJobExecutor, IDisposable
             {
                 buildConfig = await LoadCIBuildConfiguration(folder, cancellationToken);
             }
+            catch (JobInputRejectedException e)
+            {
+                logger.LogWarning("Rejected build configuration file: {Message}", e.Message);
+                await EndSectionWithFailure($"ERROR: build configuration file rejected: {e.Message}", output);
+                return;
+            }
             catch (Exception e)
             {
                 logger.LogInformation(e, "Error reading build configuration file");
@@ -769,8 +782,8 @@ public class JobExecutor : IJobExecutor, IDisposable
     private async Task<CiBuildConfiguration> LoadCIBuildConfiguration(string folder,
         CancellationToken cancellationToken)
     {
-        var text = await File.ReadAllTextAsync(Path.Join(folder, AppInfo.CIConfigurationFile), Encoding.UTF8,
-            cancellationToken);
+        var text = await JobInputChecks.ReadLimitedSizeTextFile(Path.Join(folder, AppInfo.CIConfigurationFile),
+            JobInputChecks.MaxCIConfigurationFileSize, cancellationToken);
 
         var deserializer = new DeserializerBuilder().WithNamingConvention(CamelCaseNamingConvention.Instance)
             .Build();
