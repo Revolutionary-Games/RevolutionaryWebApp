@@ -151,10 +151,16 @@ public class LauncherController : Controller
     {
         Response.ContentType = "application/json";
 
-        var build = await database.DevBuilds.Include(b => b.StorageItem)
-            .FirstOrDefaultAsync(b => b.Id == buildId);
+        var download = await database.DevBuilds.Where(b => b.Id == buildId).Select(b => new
+        {
+            Build = b,
+            Item = b.StorageItem,
+            File = b.StorageItem!.StorageItemVersions
+                .Where(v => !v.Uploading && !v.Deleted)
+                .OrderByDescending(v => v.Version).Select(v => v.StorageFile).FirstOrDefault(),
+        }).FirstOrDefaultAsync(HttpContext.RequestAborted);
 
-        if (build == null)
+        if (download == null)
         {
             throw new HttpResponseException
             {
@@ -164,7 +170,7 @@ public class LauncherController : Controller
             };
         }
 
-        if (build.StorageItem == null)
+        if (download.Item == null)
         {
             throw new HttpResponseException
             {
@@ -174,7 +180,7 @@ public class LauncherController : Controller
             };
         }
 
-        if (!build.StorageItem.IsReadableBy(HttpContext.AuthenticatedUser()))
+        if (!download.Item.IsReadableBy(HttpContext.AuthenticatedUser()))
         {
             throw new HttpResponseException
             {
@@ -184,9 +190,11 @@ public class LauncherController : Controller
             };
         }
 
-        var version = await build.StorageItem.GetHighestUploadedVersion(database);
+        var build = download.Build;
+        if (build.ConvertingToSecure)
+            return BuildUpdateConflict();
 
-        if (version?.StorageFile == null)
+        if (download.File == null || download.File.Uploading)
         {
             throw new HttpResponseException
             {
@@ -202,8 +210,11 @@ public class LauncherController : Controller
 
         await database.SaveChangesAsync();
 
+        if (await DevBuild.IsStorageItemBeingSecured(database, build.StorageItemId, HttpContext.RequestAborted))
+            return BuildUpdateConflict();
+
         return new DevBuildDownload(
-            remoteDownloads.CreateDownloadFor(version.StorageFile, AppInfo.RemoteStorageDownloadExpireTime),
+            remoteDownloads.CreateDownloadFor(download.File, AppInfo.RemoteStorageDownloadExpireTime),
             build.BuildZipHash);
     }
 
@@ -288,7 +299,7 @@ public class LauncherController : Controller
         {
             case DevBuildFindByTypeForm.BuildType.BuildOfTheDay:
                 build = await database.DevBuilds.FirstOrDefaultAsync(b =>
-                    b.Platform == request.Platform && b.BuildOfTheDay);
+                    b.Platform == request.Platform && b.BuildOfTheDay && (b.Verified || !b.Anonymous));
                 break;
             case DevBuildFindByTypeForm.BuildType.Latest:
             {
@@ -312,6 +323,9 @@ public class LauncherController : Controller
                     $"Could not find build with type {request.Type}").ToString(),
             };
         }
+
+        if (build.ConvertingToSecure)
+            return BuildUpdateConflict();
 
         return build.GetLauncherDTO();
     }
@@ -339,6 +353,12 @@ public class LauncherController : Controller
         {
             Downloads = objects,
         };
+    }
+
+    private static ConflictObjectResult BuildUpdateConflict()
+    {
+        return new ConflictObjectResult(new BasicJSONErrorResult("Build update in progress",
+            DevBuild.SecureUpdateMessage));
     }
 
     [NonAction]
@@ -415,6 +435,15 @@ public class LauncherController : Controller
                 Status = StatusCodes.Status403Forbidden,
                 Value = new BasicJSONErrorResult("No access",
                     $"You don't have permission to access this object's ({sha3}) download file").ToString(),
+            };
+        }
+
+        if (await DevBuild.IsStorageItemBeingSecured(database, dehydrated.StorageItemId, cancellationToken))
+        {
+            throw new HttpResponseException
+            {
+                Status = StatusCodes.Status409Conflict,
+                Value = new BasicJSONErrorResult("Build update in progress", DevBuild.SecureUpdateMessage).ToString(),
             };
         }
 
