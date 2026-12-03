@@ -7,6 +7,7 @@
 @using RevolutionaryWebApp.Shared.Models.Enums
 @using SharedBase.Utilities
 @inject HttpClient Http
+@inject IJSRuntime JS
 @implements IAsyncDisposable
 
 <p class="mb-2">
@@ -136,7 +137,7 @@ else
                 }
                 else if (selectedMessage is { } message)
                 {
-                    <section @key="(folder.Id, message.Id)" class="card card-body mt-3">
+                    <section @key="(folder.Id, message.Id)" id="@MessageViewId" class="card card-body mt-3">
                         <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
                             <h5 class="text-break mb-0">@Subject(message)</h5>
                             <Button ButtonStyle="outline-primary" Small="@true" OnPressed="@OpenFullSize">
@@ -182,6 +183,8 @@ else
 }
 
 @code {
+    private const string MessageViewId = "mailbox-message-view";
+
     private readonly CancellationTokenSource stop = new();
     private List<MailboxFolderDTO> folders = [];
     private MailboxInfo? mailbox;
@@ -199,6 +202,7 @@ else
     private bool deletingFolder;
     private bool renamingFolder;
     private bool draggingMessages;
+    private bool scrollToMessage;
     private int selectionVersion;
 
     [Parameter, EditorRequired]
@@ -223,6 +227,18 @@ else
         var cancellationToken = stop.Token;
         await LoadMailbox(cancellationToken);
         _ = Poll(cancellationToken);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        await base.OnAfterRenderAsync(firstRender);
+
+        if (!scrollToMessage || openingMessage || selectedMessage == null)
+            return;
+
+        // Bring a just opened email into view, as otherwise it can open below the visible part of the page
+        scrollToMessage = false;
+        await JS.InvokeVoidAsync("scrollToElement", stop.Token, MessageViewId, true, "start");
     }
 
     private static string Subject(MailboxMessageInfo message)
@@ -334,6 +350,7 @@ else
                 return;
 
             selectedMessage = message;
+            scrollToMessage = message != null;
             if (message is { IsRead: false, PendingMove: null } && folderId != 0)
                 await SetRead(true);
         }

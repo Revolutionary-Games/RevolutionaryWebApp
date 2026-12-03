@@ -49,13 +49,13 @@ function registerPageUnloadCallback(notifyObject) {
     }
 }
 
-function scrollToElement(id, smooth) {
+function scrollToElement(id, smooth, block) {
     const element = document.getElementById(id);
 
     if (element instanceof HTMLElement) {
         element.scrollIntoView({
             behavior: smooth ? "smooth" : "auto",
-            block: "center",
+            block: block ?? "center",
             inline: "nearest"
         });
     }
