@@ -99,7 +99,7 @@ public class Program
 
         try
         {
-            JobExecutor.DeleteOldUnsafeCache(cacheFolder, baseLogger);
+            ExecutorCacheHelpers.DeleteOldUnsafeCache(cacheFolder, baseLogger);
         }
         catch (Exception e)
         {

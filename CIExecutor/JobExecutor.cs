@@ -5,12 +5,10 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
-using Mono.Unix;
 using RevolutionaryWebApp.Server.Common.Models;
 using RevolutionaryWebApp.Server.Common.Services;
 using RevolutionaryWebApp.Server.Common.Utilities;
@@ -27,21 +25,6 @@ using YamlDotNet.Serialization.NamingConventions;
 /// </summary>
 public class JobExecutor : IJobExecutor, IDisposable
 {
-    private const string SafeCacheFolder = "executor/safe";
-
-    /// <summary>
-    ///   Folder for unsafe job caches. Changed from "executor/unsafe" when unsafe jobs lost write access to the
-    ///   cached Git metadata, as the old caches may contain malicious Git hooks or configuration.
-    /// </summary>
-    private const string UnsafeCacheFolder = "executor/unsafe-v2";
-
-    private const string OldUnsafeCacheFolder = "executor/unsafe";
-
-    /// <summary>
-    ///   Maximum number of characters taken from the fork name for a cache folder (a hash is added after this)
-    /// </summary>
-    private const int MaxForkNameLengthInCache = 32;
-
     private readonly ILogger logger;
 
     private readonly SemaphoreSlim semaphore = new(1, 1);
@@ -58,11 +41,7 @@ public class JobExecutor : IJobExecutor, IDisposable
 
     private bool isSafe;
 
-    private string cacheBaseFolder = "/unknown";
-    private string sharedCacheFolder = "/unknown";
-    private string unsafeGitCacheFolder = "/unknown";
-    private string safeCacheBaseFolder = "/unknown";
-    private string jobCacheBaseFolder = "/unknown";
+    private JobCacheFolders cacheFolders = new("/unknown", "/unknown", "/unknown", "/unknown", "/unknown");
 
     private string ciRef = "unknown";
     private string defaultBranch = "unknown";
@@ -88,25 +67,6 @@ public class JobExecutor : IJobExecutor, IDisposable
     public bool Verbose { get; set; }
 
     public bool CreateStatusSection { get; set; }
-
-    /// <summary>
-    ///   Deletes the unsafe job cache folder used by older executor versions. It can't be trusted, as unsafe jobs
-    ///   could write to its Git metadata.
-    /// </summary>
-    /// <param name="cacheBaseFolder">The base folder of the executor cache</param>
-    /// <param name="logger">Logger for reporting the deletion</param>
-    public static void DeleteOldUnsafeCache(string cacheBaseFolder, ILogger logger)
-    {
-        var oldFolder = Path.Join(cacheBaseFolder, OldUnsafeCacheFolder);
-
-        if (!Directory.Exists(oldFolder))
-            return;
-
-        logger.LogInformation("Deleting old unsafe job cache at {Folder}", oldFolder);
-
-        // Recursive delete doesn't follow symbolic links, so links left by jobs can't redirect this
-        Directory.Delete(oldFolder, true);
-    }
 
     public async Task<bool> ExecuteJobAsync(CiJobCacheConfigurationEnriched cacheConfiguration, CIJobDTO jobDTO,
         IRunnerClientDataService dataService, IJobOutputForwarder jobOutput, IExecutorCache cache,
@@ -144,24 +104,8 @@ public class JobExecutor : IJobExecutor, IDisposable
 
             // Calculate job stats that we'll use
             imageCacheFolder = Path.Join(cache.BaseFolder, "images");
-            cacheBaseFolder = isSafe ?
-                Path.Join(cache.BaseFolder, SafeCacheFolder) :
-                Path.Join(cache.BaseFolder, UnsafeCacheFolder);
-            sharedCacheFolder = Path.Join(cacheBaseFolder, "shared");
-
-            safeCacheBaseFolder = Path.Join(cache.BaseFolder, SafeCacheFolder);
-
-            // Only the host writes here, so it is safe for host Git to follow links into this folder
-            unsafeGitCacheFolder = Path.Join(cacheBaseFolder, "git-shared");
-            jobCacheBaseFolder = Path.Join(cacheBaseFolder, "named");
-
-            // Cache names come from the CI configuration in the built commit, so unsafe jobs could name any cache.
-            // Each fork gets its own folder so that one fork can't modify caches used by another one.
-            if (!isSafe)
-            {
-                jobCacheBaseFolder = Path.Join(jobCacheBaseFolder,
-                    GetForkCacheFolderName(cacheConfiguration.CIForkRepository));
-            }
+            cacheFolders =
+                ExecutorCacheHelpers.GetJobCacheFolders(cache.BaseFolder, isSafe, cacheConfiguration.CIForkRepository);
 
             ciImageFile = Path.Join(imageCacheFolder, cacheConfiguration.CIImageFileName);
 
@@ -213,152 +157,6 @@ public class JobExecutor : IJobExecutor, IDisposable
             semaphore.Dispose();
             outputSemaphore.Dispose();
         }
-    }
-
-    private static string QuoteShellArgument(string value)
-    {
-        return "'" + value.Replace("'", "'\"'\"'") + "'";
-    }
-
-    /// <summary>
-    ///   Creates a folder name for the caches of a fork. The readable part is limited in length, and a hash of the full
-    ///   name keeps truncated names unique.
-    /// </summary>
-    /// <param name="forkRepository">Full name of the fork, like "owner/repo"</param>
-    /// <returns>A folder name safe to use as a single path component</returns>
-    private static string GetForkCacheFolderName(string? forkRepository)
-    {
-        if (string.IsNullOrWhiteSpace(forkRepository))
-            return "unknown-fork";
-
-        // GitHub names are case-insensitive
-        var normalized = forkRepository.Trim().ToLowerInvariant();
-
-        var readable = new StringBuilder(MaxForkNameLengthInCache);
-        foreach (var character in normalized)
-        {
-            if (readable.Length >= MaxForkNameLengthInCache)
-                break;
-
-            readable.Append(char.IsAsciiLetterOrDigit(character) || character is '-' or '_' ? character : '-');
-        }
-
-        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(normalized)));
-
-        return $"{readable}-{hash[..12]}";
-    }
-
-    /// <summary>
-    ///   Deletes all Git metadata entries below the top level of a repository worktree. Submodules have a ".git" file
-    ///   pointing to their Git directory, and an unsafe job could point it at a directory with malicious hooks or
-    ///   configuration. Submodule update recreates the correct files afterwards.
-    /// </summary>
-    /// <param name="folder">The worktree root</param>
-    /// <returns>The number of deleted entries</returns>
-    private static int RemoveNestedGitEntries(string folder)
-    {
-        if (!Directory.Exists(folder))
-            return 0;
-
-        int removed = 0;
-        var root = new DirectoryInfo(folder);
-        var foldersToCheck = new Stack<DirectoryInfo>();
-        foldersToCheck.Push(root);
-
-        while (foldersToCheck.Count > 0)
-        {
-            var current = foldersToCheck.Pop();
-            var isRoot = ReferenceEquals(current, root);
-
-            foreach (var entry in current.EnumerateFileSystemInfos("*", new EnumerationOptions
-                     {
-                         AttributesToSkip = 0,
-                         IgnoreInaccessible = false,
-                         RecurseSubdirectories = false,
-                     }))
-            {
-                if (entry.Name == ".git")
-                {
-                    // The real repository metadata is only the top level one
-                    if (isRoot)
-                        continue;
-
-                    if (entry is DirectoryInfo directory && entry.LinkTarget == null)
-                    {
-                        directory.Delete(true);
-                    }
-                    else
-                    {
-                        // Files and symbolic links (deleting a link doesn't touch its target)
-                        File.Delete(entry.FullName);
-                    }
-
-                    ++removed;
-                    continue;
-                }
-
-                // Symbolic links are never followed so that this cannot be made to touch anything outside the worktree
-                if (entry is DirectoryInfo subfolder && entry.LinkTarget == null)
-                    foldersToCheck.Push(subfolder);
-            }
-        }
-
-        return removed;
-    }
-
-    private static bool IsLfsCachePath(string path)
-    {
-        return path == ".git/lfs" || path.StartsWith(".git/lfs/", StringComparison.Ordinal);
-    }
-
-    /// <summary>
-    ///   Deletes symbolic links within a folder that point into another folder. Links are not followed.
-    /// </summary>
-    /// <param name="folder">The folder to check recursively</param>
-    /// <param name="forbiddenTarget">Links pointing to this folder or inside it are deleted</param>
-    /// <returns>The number of deleted links</returns>
-    private static int RemoveLinksIntoFolder(string folder, string forbiddenTarget)
-    {
-        if (!Directory.Exists(folder))
-            return 0;
-
-        var forbidden = Path.TrimEndingDirectorySeparator(Path.GetFullPath(forbiddenTarget));
-
-        int removed = 0;
-        var foldersToCheck = new Stack<DirectoryInfo>();
-        foldersToCheck.Push(new DirectoryInfo(folder));
-
-        while (foldersToCheck.Count > 0)
-        {
-            var current = foldersToCheck.Pop();
-
-            foreach (var entry in current.EnumerateFileSystemInfos("*", new EnumerationOptions
-                     {
-                         AttributesToSkip = 0,
-                         IgnoreInaccessible = false,
-                         RecurseSubdirectories = false,
-                     }))
-            {
-                var linkTarget = entry.LinkTarget;
-                if (linkTarget == null)
-                {
-                    if (entry is DirectoryInfo subfolder)
-                        foldersToCheck.Push(subfolder);
-
-                    continue;
-                }
-
-                var resolved = Path.GetFullPath(linkTarget, current.FullName);
-                if (resolved == forbidden ||
-                    resolved.StartsWith(forbidden + Path.DirectorySeparatorChar, StringComparison.Ordinal))
-                {
-                    File.Delete(entry.FullName);
-                    ++removed;
-                }
-            }
-        }
-
-        return removed;
     }
 
     private static void AddSecretsConfiguration(List<CiSecretExecutorData> secrets, List<string> arguments)
@@ -437,27 +235,18 @@ public class JobExecutor : IJobExecutor, IDisposable
 
         try
         {
-            Directory.CreateDirectory(cacheBaseFolder);
-            Directory.CreateDirectory(sharedCacheFolder);
+            Directory.CreateDirectory(cacheFolders.CacheBaseFolder);
+            Directory.CreateDirectory(cacheFolders.SharedCacheFolder);
             Directory.CreateDirectory(imageCacheFolder);
 
             if (!isSafe)
-                Directory.CreateDirectory(unsafeGitCacheFolder);
+                Directory.CreateDirectory(cacheFolders.UnsafeGitCacheFolder);
 
-            currentBuildRootFolder = Path.Join(jobCacheBaseFolder, HandleCacheTemplates(cacheConfig.WriteTo));
+            currentBuildRootFolder = Path.Join(cacheFolders.JobCacheBaseFolder,
+                ExecutorCacheHelpers.HandleCacheTemplates(cacheConfig.WriteTo, localBranch));
 
-            var cacheCopyFromFolders = cacheConfig.LoadFrom
-                .Select(p => (Path: Path.Join(jobCacheBaseFolder, HandleCacheTemplates(p)), FromSafe: false))
-                .ToList();
-
-            // Unsafe jobs can be seeded from safe caches when there is no unsafe one yet. Copying in this direction
-            // can't let unsafe jobs modify the safe caches.
-            if (!isSafe)
-            {
-                var safeNamedFolder = Path.Join(safeCacheBaseFolder, "named");
-                cacheCopyFromFolders.AddRange(cacheConfig.LoadFrom.Select(p =>
-                    (Path: Path.Join(safeNamedFolder, HandleCacheTemplates(p)), FromSafe: true)));
-            }
+            var cacheCopyFromFolders =
+                ExecutorCacheHelpers.GetCacheCopySources(cacheConfig.LoadFrom, localBranch, cacheFolders, isSafe);
 
             if (!Directory.Exists(currentBuildRootFolder))
             {
@@ -486,7 +275,8 @@ public class JobExecutor : IJobExecutor, IDisposable
                     {
                         // Links to the safe shared caches must not stay in an unsafe cache. They would be dangling
                         // inside the container, but host Git LFS would write through ".git/lfs" into the safe cache.
-                        var removedLinks = RemoveLinksIntoFolder(currentBuildRootFolder, safeCacheBaseFolder);
+                        var removedLinks = ExecutorCacheHelpers.RemoveLinksIntoFolder(currentBuildRootFolder,
+                            cacheFolders.SafeCacheBaseFolder);
                         await output.ForwardOutputToActiveSection(
                             $"Seeded unsafe cache from a safe cache, removed {removedLinks} links to safe caches\n");
                     }
@@ -536,7 +326,7 @@ public class JobExecutor : IJobExecutor, IDisposable
 
             if (!isSafe)
             {
-                var removed = RemoveNestedGitEntries(folder);
+                var removed = ExecutorCacheHelpers.RemoveNestedGitEntries(folder);
                 if (removed > 0)
                 {
                     await output.ForwardOutputToActiveSection(
@@ -574,13 +364,13 @@ public class JobExecutor : IJobExecutor, IDisposable
                     var destination = tuple.Value;
 
                     var fullSource = Path.Join(currentBuildRootFolder, source);
-                    var fullDestination = Path.Join(sharedCacheFolder, destination);
+                    var fullDestination = Path.Join(cacheFolders.SharedCacheFolder, destination);
 
                     if (!isSafe)
                     {
                         // Other unsafe shared caches are linked inside the container, as host Git must never follow
                         // links into a folder the job can write to
-                        if (!IsLfsCachePath(source))
+                        if (!ExecutorCacheHelpers.IsLfsCachePath(source))
                         {
                             if (source.Split('/').Contains(".git"))
                             {
@@ -594,7 +384,7 @@ public class JobExecutor : IJobExecutor, IDisposable
 
                         // LFS data goes to a folder only the host writes to. Git LFS verifies the hash of downloaded
                         // objects, so jobs from all forks can safely share the downloads.
-                        fullDestination = Path.Join(unsafeGitCacheFolder, destination);
+                        fullDestination = Path.Join(cacheFolders.UnsafeGitCacheFolder, destination);
                     }
                     else if (!source.StartsWith(".git"))
                     {
@@ -604,7 +394,7 @@ public class JobExecutor : IJobExecutor, IDisposable
                     }
 
                     await output.ForwardOutputToActiveSection($"Early handling git cache {source} to {destination}\n");
-                    await HandleSharedCache(fullSource, fullDestination, destination, output);
+                    await ExecutorCacheHelpers.HandleSharedCache(fullSource, fullDestination, destination, output);
                 }
             }
 
@@ -646,7 +436,8 @@ public class JobExecutor : IJobExecutor, IDisposable
                 var fullSource = tuple.Key;
                 var fullDestination = tuple.Value;
 
-                await HandleSharedCache(fullSource, fullDestination, Path.GetFileName(fullDestination), output);
+                await ExecutorCacheHelpers.HandleSharedCache(fullSource, fullDestination,
+                    Path.GetFileName(fullDestination), output);
             }
 
             await output.ForwardOutputToActiveSection("Repository checked out\n");
@@ -703,55 +494,6 @@ public class JobExecutor : IJobExecutor, IDisposable
 
         return Directory.EnumerateFiles(expectedPath, "*", SearchOption.AllDirectories)
             .Sum(file => new FileInfo(file).Length);
-    }
-
-    private async Task HandleSharedCache(string fullSource, string fullDestination, string destination,
-        IJobOutputForwarder output)
-    {
-        // TODO: is a separate handling needed for when the fullSource is a single file and
-        // not a directory?
-
-        var existingLinkTarget = new FileInfo(fullSource).LinkTarget;
-        var isAlreadySymlink = existingLinkTarget != null;
-
-        if (isAlreadySymlink && Path.GetFullPath(existingLinkTarget!, PathParser.GetParentPath(fullSource)) !=
-            Path.GetFullPath(fullDestination))
-        {
-            await output.ForwardOutputToActiveSection(
-                $"Replacing link {Path.GetFileName(fullSource)} that points to a different cache\n");
-
-            // Deletes only the link and not what it points to
-            File.Delete(fullSource);
-            isAlreadySymlink = false;
-        }
-
-        if (Directory.Exists(fullSource) && !Directory.Exists(fullDestination) && !isAlreadySymlink)
-        {
-            await output.ForwardOutputToActiveSection($"Using existing folder to create shared cache {destination}\n");
-            Directory.Move(fullSource, fullDestination);
-        }
-
-        if (!Directory.Exists(fullDestination))
-        {
-            await output.ForwardOutputToActiveSection($"Creating new shared cache {destination}\n");
-            Directory.CreateDirectory(fullDestination);
-        }
-
-        if (isAlreadySymlink)
-            return;
-
-        if (Directory.Exists(fullSource))
-        {
-            await output.ForwardOutputToActiveSection(
-                $"Deleting existing directory {Path.GetFileName(fullSource)} to link to shared cache {destination}\n");
-            Directory.Delete(fullSource, true);
-        }
-
-        // Make sure the folder we are going to create the symbolic link in exists
-        Directory.CreateDirectory(PathParser.GetParentPath(fullSource));
-
-        await output.ForwardOutputToActiveSection($"Using shared cache {destination}\n");
-        new UnixSymbolicLinkInfo(fullSource).CreateSymbolicLinkTo(fullDestination);
     }
 
     private async Task SetupImages(IJobOutputForwarder outputForwarder, TextToSectionCutAdapter processOutput,
@@ -942,7 +684,8 @@ public class JobExecutor : IJobExecutor, IDisposable
                 "-e", $"CI_DEFAULT_BRANCH={defaultBranch}",
             };
 
-            AddMountConfiguration(runArguments);
+            runArguments.AddRange(ExecutorCacheHelpers.CreateMountArguments(isSafe,
+                currentBuildRootFolder ?? throw new Exception("build root folder not set"), cacheFolders));
 
             // We pass only the specific environment variables to the container
             AddSecretsConfiguration(secrets, runArguments);
@@ -1023,62 +766,6 @@ public class JobExecutor : IJobExecutor, IDisposable
         Failure = true;
     }
 
-    private string HandleCacheTemplates(string cachePath)
-    {
-        var name = cachePath.Replace("{Branch}", localBranch).Replace("/", "-");
-        if (name is "" or "." or "..")
-            throw new InvalidOperationException("Invalid CI cache folder name");
-
-        return name;
-    }
-
-    private void AddMountConfiguration(List<string> arguments)
-    {
-        arguments.Add("--mount");
-        arguments.Add($"type=bind,source={currentBuildRootFolder},destination={currentBuildRootFolder},relabel=shared");
-
-        if (!isSafe)
-        {
-            // Unsafe jobs can write to the Git metadata only through a disposable overlay layer. Otherwise, they could
-            // add hooks or configuration that the host Git would run in the next job. The worktree mount above stays
-            // writable so build caches persist. The overlay is a mount point, so it cannot be removed or replaced from
-            // inside the container.
-            var gitFolder = Path.Join(currentBuildRootFolder, ".git");
-            arguments.Add("--volume");
-            arguments.Add($"{gitFolder}:{gitFolder}:O");
-
-            // The shared Git LFS data that ".git/lfs" links to is also an overlay, so that Git LFS inside the
-            // container keeps working, but the job can't modify the data the host uses
-            arguments.Add("--volume");
-            arguments.Add($"{unsafeGitCacheFolder}:{unsafeGitCacheFolder}:O");
-        }
-
-        arguments.Add("--mount");
-        arguments.Add($"type=bind,source={sharedCacheFolder},destination={sharedCacheFolder},relabel=shared");
-    }
-
-    private void AddUnsafeSharedCacheCommands(List<string> commands, string folder, Dictionary<string, string> caches)
-    {
-        foreach (var (relativePath, cacheName) in caches)
-        {
-            var sourcePath = Path.GetFullPath(Path.Join(folder, relativePath));
-            if (!sourcePath.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
-                relativePath.Split('/').Contains(".git") || Path.GetFileName(cacheName) != cacheName ||
-                cacheName is "" or "." or "..")
-            {
-                continue;
-            }
-
-            var targetPath = Path.Join(sharedCacheFolder, cacheName);
-            var source = QuoteShellArgument(sourcePath);
-            var target = QuoteShellArgument(targetPath);
-            var parent = QuoteShellArgument(Path.GetDirectoryName(sourcePath)!);
-            commands.Add($"if [ -d {source} ] && [ ! -e {target} ]; then mv -- {source} {target} || exit 1; fi");
-            commands.Add($"mkdir -p -- {parent} {target} && rm -rf -- {source} && " +
-                $"ln -s -- {target} {source} || exit 1");
-        }
-    }
-
     private async Task<CiBuildConfiguration> LoadCIBuildConfiguration(string folder,
         CancellationToken cancellationToken)
     {
@@ -1115,7 +802,10 @@ public class JobExecutor : IJobExecutor, IDisposable
         };
 
         if (!isSafe && config.Cache.Shared != null)
-            AddUnsafeSharedCacheCommands(command, folder, config.Cache.Shared);
+        {
+            command.AddRange(ExecutorCacheHelpers.CreateUnsafeSharedCacheCommands(folder,
+                cacheFolders.SharedCacheFolder, config.Cache.Shared));
+        }
 
         if (config.Cache.System != null)
         {
@@ -1131,7 +821,7 @@ public class JobExecutor : IJobExecutor, IDisposable
                 command.Add($"echo 'Setting up system cache folder \"{systemCacheEntry.Key}\" to " +
                     $"point to \"{systemCacheEntry.Value}\"'");
 
-                var cacheTarget = Path.Join(sharedCacheFolder, systemCacheEntry.Value);
+                var cacheTarget = Path.Join(cacheFolders.SharedCacheFolder, systemCacheEntry.Value);
                 var linkParentFolder = Path.GetDirectoryName(systemCacheEntry.Key);
 
                 command.Add($"rm -rf '{systemCacheEntry.Key}'");
