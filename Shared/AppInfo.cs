@@ -61,7 +61,7 @@ public static class AppInfo
 
     public const int PersonsNameMaximumLength = 500;
 
-    public const int MinPasswordLength = 6;
+    public const int MinPasswordLength = 8;
     public const int MaxPasswordLength = 250;
 
     public const int MinNameLengthToLookFor = 2;
