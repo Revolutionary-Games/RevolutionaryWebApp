@@ -60,6 +60,7 @@ public class JobExecutor : IJobExecutor, IDisposable
 
     private string cacheBaseFolder = "/unknown";
     private string sharedCacheFolder = "/unknown";
+    private string unsafeGitCacheFolder = "/unknown";
     private string jobCacheBaseFolder = "/unknown";
 
     private string ciRef = "unknown";
@@ -146,6 +147,9 @@ public class JobExecutor : IJobExecutor, IDisposable
                 Path.Join(cache.BaseFolder, SafeCacheFolder) :
                 Path.Join(cache.BaseFolder, UnsafeCacheFolder);
             sharedCacheFolder = Path.Join(cacheBaseFolder, "shared");
+
+            // Only the host writes here, so it is safe for host Git to follow links into this folder
+            unsafeGitCacheFolder = Path.Join(cacheBaseFolder, "git-shared");
             jobCacheBaseFolder = Path.Join(cacheBaseFolder, "named");
 
             // Cache names come from the CI configuration in the built commit, so unsafe jobs could name any cache.
@@ -299,6 +303,11 @@ public class JobExecutor : IJobExecutor, IDisposable
         return removed;
     }
 
+    private static bool IsLfsCachePath(string path)
+    {
+        return path == ".git/lfs" || path.StartsWith(".git/lfs/", StringComparison.Ordinal);
+    }
+
     private static void AddSecretsConfiguration(List<CiSecretExecutorData> secrets, List<string> arguments)
     {
         foreach (var secret in secrets)
@@ -378,6 +387,9 @@ public class JobExecutor : IJobExecutor, IDisposable
             Directory.CreateDirectory(cacheBaseFolder);
             Directory.CreateDirectory(sharedCacheFolder);
             Directory.CreateDirectory(imageCacheFolder);
+
+            if (!isSafe)
+                Directory.CreateDirectory(unsafeGitCacheFolder);
 
             currentBuildRootFolder = Path.Join(jobCacheBaseFolder, HandleCacheTemplates(cacheConfig.WriteTo));
 
@@ -488,7 +500,27 @@ public class JobExecutor : IJobExecutor, IDisposable
                     var fullSource = Path.Join(currentBuildRootFolder, source);
                     var fullDestination = Path.Join(sharedCacheFolder, destination);
 
-                    if (!source.StartsWith(".git"))
+                    if (!isSafe)
+                    {
+                        // Other unsafe shared caches are linked inside the container, as host Git must never follow
+                        // links into a folder the job can write to
+                        if (!IsLfsCachePath(source))
+                        {
+                            if (source.Split('/').Contains(".git"))
+                            {
+                                await output.ForwardOutputToActiveSection(
+                                    $"Ignoring shared cache {source} as only Git LFS data can be shared from Git " +
+                                    "metadata in unsafe jobs\n");
+                            }
+
+                            continue;
+                        }
+
+                        // LFS data goes to a folder only the host writes to. Git LFS verifies the hash of downloaded
+                        // objects, so jobs from all forks can safely share the downloads.
+                        fullDestination = Path.Join(unsafeGitCacheFolder, destination);
+                    }
+                    else if (!source.StartsWith(".git"))
                     {
                         // Something to handle later
                         notAppliedCaches[fullSource] = fullDestination;
@@ -892,10 +924,37 @@ public class JobExecutor : IJobExecutor, IDisposable
             var gitFolder = Path.Join(currentBuildRootFolder, ".git");
             arguments.Add("--volume");
             arguments.Add($"{gitFolder}:{gitFolder}:O");
+
+            // The shared Git LFS data that ".git/lfs" links to is also an overlay, so that Git LFS inside the
+            // container keeps working, but the job can't modify the data the host uses
+            arguments.Add("--volume");
+            arguments.Add($"{unsafeGitCacheFolder}:{unsafeGitCacheFolder}:O");
         }
 
         arguments.Add("--mount");
         arguments.Add($"type=bind,source={sharedCacheFolder},destination={sharedCacheFolder},relabel=shared");
+    }
+
+    private void AddUnsafeSharedCacheCommands(List<string> commands, string folder, Dictionary<string, string> caches)
+    {
+        foreach (var (relativePath, cacheName) in caches)
+        {
+            var sourcePath = Path.GetFullPath(Path.Join(folder, relativePath));
+            if (!sourcePath.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
+                relativePath.Split('/').Contains(".git") || Path.GetFileName(cacheName) != cacheName ||
+                cacheName is "" or "." or "..")
+            {
+                continue;
+            }
+
+            var targetPath = Path.Join(sharedCacheFolder, cacheName);
+            var source = QuoteShellArgument(sourcePath);
+            var target = QuoteShellArgument(targetPath);
+            var parent = QuoteShellArgument(Path.GetDirectoryName(sourcePath)!);
+            commands.Add($"if [ -d {source} ] && [ ! -e {target} ]; then mv -- {source} {target} || exit 1; fi");
+            commands.Add($"mkdir -p -- {parent} {target} && rm -rf -- {source} && " +
+                $"ln -s -- {target} {source} || exit 1");
+        }
     }
 
     private async Task<CiBuildConfiguration> LoadCIBuildConfiguration(string folder,
@@ -932,6 +991,9 @@ public class JobExecutor : IJobExecutor, IDisposable
         {
             "echo 'Starting running build in container'",
         };
+
+        if (!isSafe && config.Cache.Shared != null)
+            AddUnsafeSharedCacheCommands(command, folder, config.Cache.Shared);
 
         if (config.Cache.System != null)
         {
