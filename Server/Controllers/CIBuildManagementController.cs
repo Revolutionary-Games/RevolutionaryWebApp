@@ -183,7 +183,6 @@ public class CIBuildManagementController : Controller
 
         // Notify about the new jobs
         await CiJob.NotifyNewJobs(notifications);
-        jobClient.Enqueue<HandleControlledServerJobsJob>(x => x.Execute(CancellationToken.None));
 
         return Ok();
     }
