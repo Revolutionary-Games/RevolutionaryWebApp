@@ -5,6 +5,7 @@ using System.Net;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
+using Server.Models;
 using Server.Services;
 using Xunit;
 
@@ -41,5 +42,21 @@ public class AnonymousCsrfTests
         Assert.False(verifier.IsValidCSRFToken(token, null));
 
         accessor.HttpContext = null;
+    }
+
+    [Fact]
+    public void SignedInPageIsNotCacheable()
+    {
+        var context = new DefaultHttpContext();
+        var accessor = new HttpContextAccessor { HttpContext = context };
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["CSRF:Secret"] = "anonymous-antiforgery-test-secret-with-enough-bytes",
+            ["CSRF:Expiry"] = "3600",
+        }).Build();
+
+        new TokenGenerator(configuration, accessor).GenerateCSRFToken(new User("user@example.com", "user"));
+
+        Assert.Equal("private, no-store", context.Response.Headers.CacheControl.ToString());
     }
 }

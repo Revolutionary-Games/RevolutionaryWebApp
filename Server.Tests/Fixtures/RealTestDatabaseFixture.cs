@@ -134,6 +134,9 @@ public abstract class RealTestDatabaseFixture : IDisposable
         {
             Id = SessionId3,
             User = user3,
+
+            // Admin access requires a two-factor verified session
+            TwoFactorVerifiedAt = DateTime.UtcNow,
         });
     }
 

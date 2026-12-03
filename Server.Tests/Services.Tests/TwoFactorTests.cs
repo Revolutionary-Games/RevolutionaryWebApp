@@ -13,6 +13,7 @@ using Server.Models;
 using Server.Models.Emails;
 using Server.Services;
 using Server.Utilities;
+using Shared.Models;
 using Shared.Models.Enums;
 using Xunit;
 
@@ -153,6 +154,68 @@ public class TwoFactorTests
         Assert.Null(test.Credential.ProtectedSecret);
         Assert.Equal("[]", test.Credential.BackupCodeHashes);
         Assert.Equal(sessionIds, await test.Database.Sessions.OrderBy(s => s.Id).Select(s => s.Id).ToArrayAsync());
+
+        // Sessions are no longer two-factor verified, which suspends admin access
+        Assert.False(await test.Database.Sessions.AnyAsync(s => s.TwoFactorVerifiedAt != null));
+    }
+
+    [Fact]
+    public async Task RecoveryRequestSuspendsAdminAccessOfExistingSessions()
+    {
+        using var test = new TwoFactorTestContext();
+        await test.Enable();
+        test.Session.CachedUserGroups = new CachedUserGroups(GroupType.User, GroupType.Admin);
+        await test.Database.SaveChangesAsync();
+
+        test.User.SetGroupsFromSessionCache(test.Session);
+        Assert.True(test.User.AccessCachedGroupsOrThrow().HasAccessLevel(GroupType.Admin));
+
+        await test.Service.RequestRecovery(test.User.Id);
+
+        Assert.Null(test.Session.TwoFactorVerifiedAt);
+        test.User.SetGroupsFromSessionCache(test.Session);
+        Assert.False(test.User.AccessCachedGroupsOrThrow().HasAccessLevel(GroupType.Admin));
+        Assert.True(test.User.AccessCachedGroupsOrThrow().HasGroup(GroupType.User));
+    }
+
+    [Fact]
+    public async Task AdminAccessReturnsOnlyAfterReEnrollingAfterRecovery()
+    {
+        using var test = new TwoFactorTestContext();
+        await test.Enable();
+        await test.Service.RequestRecovery(test.User.Id);
+
+        var job = test.CreateRecoveryJob();
+        for (int day = 0; day < 4; ++day)
+        {
+            await job.Execute(CancellationToken.None);
+            test.Clock.Advance(TimeSpan.FromHours(24));
+        }
+
+        await job.Execute(CancellationToken.None);
+        Assert.False(test.Credential.Enabled);
+
+        // New password-only login after recovery
+        var session = new Session
+        {
+            User = test.User,
+            UserId = test.User.Id,
+            LastLoggedIn = test.Service.UtcNow,
+        };
+        session.CachedUserGroups = new CachedUserGroups(GroupType.User, GroupType.Admin);
+        await test.Database.Sessions.AddAsync(session);
+        await test.Database.SaveChangesAsync();
+
+        test.User.SetGroupsFromSessionCache(session);
+        Assert.False(test.User.AccessCachedGroupsOrThrow().HasAccessLevel(GroupType.Admin));
+
+        // Set up two-factor again
+        var setup = await test.Service.CreateSetup(test.User, session);
+        var code = new Totp(Base32Encoding.ToBytes(setup.Secret)).ComputeTotp(test.Service.UtcNow);
+        Assert.NotNull(await test.Service.Enable(test.User.Id, session, code));
+
+        test.User.SetGroupsFromSessionCache(session);
+        Assert.True(test.User.AccessCachedGroupsOrThrow().HasAccessLevel(GroupType.Admin));
     }
 
     [Fact]

@@ -60,6 +60,7 @@ public sealed class LoginControllerTests : IDisposable
             Attributes = new PatreonObjectAttributes
             {
                 Email = PatronEmail,
+                IsEmailVerified = true,
                 AmountCents = 500,
             },
         },
@@ -535,6 +536,62 @@ public sealed class LoginControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task LoginController_PatreonLoginRequiresVerifiedEmail()
+    {
+        testPatreonUserDetails.Data.Attributes.IsEmailVerified = false;
+
+        var (redirect, database) =
+            await PerformPatreonLoginFlow(nameof(LoginController_PatreonLoginRequiresVerifiedEmail), null);
+        await using var disposeDatabase = database;
+
+        Assert.StartsWith("/login?error=", redirect.Url);
+        Assert.Contains("verified", redirect.Url);
+        Assert.Null(await database.Users.FirstOrDefaultAsync(u => u.Email == PatronEmail));
+    }
+
+    [Fact]
+    public async Task LoginController_PatreonLoginRequiresMatchingPatreonUserId()
+    {
+        var (redirect, database) = await PerformPatreonLoginFlow(
+            nameof(LoginController_PatreonLoginRequiresMatchingPatreonUserId), async db =>
+            {
+                var patron = await db.Patrons.FirstAsync(p => p.Email == PatronEmail);
+                patron.PatreonUserId = "some-other-patreon-user";
+                await db.SaveChangesAsync();
+            });
+        await using var disposeDatabase = database;
+
+        Assert.StartsWith("/login?error=", redirect.Url);
+        Assert.Null(await database.Users.FirstOrDefaultAsync(u => u.Email == PatronEmail));
+    }
+
+    [Fact]
+    public async Task LoginController_PatreonLoginCannotAccessDeveloperAccount()
+    {
+        var (redirect, database) = await PerformPatreonLoginFlow(
+            nameof(LoginController_PatreonLoginCannotAccessDeveloperAccount), async db =>
+            {
+                var developerGroup = new UserGroup(GroupType.Developer, "Developer");
+                await db.UserGroups.AddAsync(developerGroup);
+
+                var user = new User(PatronEmail, "developer")
+                {
+                    Local = false,
+                    SsoSource = LoginController.SsoTypePatreon,
+                };
+                user.Groups.Add(developerGroup);
+                user.ForceResolveGroupsForTesting(new CachedUserGroups(GroupType.User, GroupType.Developer));
+                await db.Users.AddAsync(user);
+                await db.SaveChangesAsync();
+            });
+        await using var disposeDatabase = database;
+
+        Assert.StartsWith("/login?error=", redirect.Url);
+        Assert.Contains("developer", redirect.Url);
+        Assert.False(await database.Sessions.AnyAsync(s => s.UserId != null));
+    }
+
+    [Fact]
     public async Task LoginController_LocalAccountCanAlsoUseSso()
     {
         string? seenSessionId = null;
@@ -866,6 +923,57 @@ public sealed class LoginControllerTests : IDisposable
         await database.UserGroups.AddAsync(new UserGroup(GroupType.PatreonSupporter, "Patreon Supporter"));
 
         await database.SaveChangesAsync();
+    }
+
+    private async Task<(RedirectResult Result, NotificationsEnabledDb Database)> PerformPatreonLoginFlow(
+        string databaseName, Func<NotificationsEnabledDb, Task>? extraSeed)
+    {
+        string? seenSessionId = null;
+        var cookiesMock = Substitute.For<IResponseCookies>();
+        cookiesMock.When(cookies =>
+                cookies.Append(AppInfo.SessionCookieName, Arg.Any<string>(), Arg.Any<CookieOptions>()))
+            .Do(x => { seenSessionId = x.ArgAt<string>(1).Split(':')[0]; });
+
+        SetupPatronMocks(cookiesMock, out var csrfMock, out var notificationsMock, out var jobClientMock,
+            out var patreonMock, out var requestCookiesMock, out var httpContextMock);
+
+        var configuration = CreateConfiguration(false, true);
+
+        var database = CreateMemoryDatabase(databaseName, notificationsMock);
+
+        await SeedPatronData(database);
+
+        if (extraSeed != null)
+            await extraSeed(database);
+
+        var controller = new LoginController(logger, database, configuration, csrfMock,
+            new RedirectVerifier(configuration), patreonMock, jobClientMock);
+
+        controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = httpContextMock,
+        };
+
+        var result = await controller.StartSsoLogin(new SsoStartFormData
+        {
+            SsoType = LoginController.SsoTypePatreon,
+            CSRF = CSRFValue,
+        });
+
+        var redirectResult = Assert.IsAssignableFrom<RedirectResult>(result);
+        IReadOnlyDictionary<string, string> data = QueryHelpers.ParseQuery(redirectResult.Url).SelectFirstStringValue();
+        Assert.NotNull(seenSessionId);
+
+        requestCookiesMock.TryGetValue(AppInfo.SessionCookieName, out Arg.Any<string>()!)
+            .Returns(x =>
+            {
+                x[1] = seenSessionId + ":-1";
+                return true;
+            });
+
+        result = await controller.SsoReturnPatreon(data["state"], PatreonReturnCode, null);
+
+        return (Assert.IsAssignableFrom<RedirectResult>(result), database);
     }
 
     private void SetupPatronMocks(IResponseCookies cookiesMock, out ITokenVerifier csrfMock,

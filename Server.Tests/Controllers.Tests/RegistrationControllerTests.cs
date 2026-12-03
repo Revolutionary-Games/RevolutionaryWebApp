@@ -326,6 +326,53 @@ public sealed class RegistrationControllerTests : IDisposable
         Assert.Equal(user.Id, session.UserId);
     }
 
+    [Fact]
+    public async Task Complete_RotatesExistingSessionId()
+    {
+        var csrfMock = Substitute.For<ITokenVerifier>();
+        csrfMock.IsValidCSRFToken("valid", null, false).Returns(true);
+
+        await using var database = CreateDb(Substitute.For<IModelUpdateNotificationSender>());
+
+        var mailQueue = Substitute.For<IMailQueue>();
+        var controller = CreateController(database, csrfMock, mailQueue, BuildTestConfiguration(),
+            Substitute.For<IBackgroundJobClient>());
+
+        Assert.IsType<OkResult>(await controller.Start(new SignupStartRequest
+            { CSRF = "valid", Email = "rotate@example.com" }));
+
+        var sent = (MailRequest)mailQueue.ReceivedCalls().First().GetArguments()[0]!;
+        var token = Regex.Match(sent.HtmlBody!, "complete-signup/([A-Za-z0-9]+)").Groups[1].Value;
+
+        // A session ID that existed (and could be known by someone else) before the signup
+        var preExisting = new Session { TwoFactorVerifiedAt = DateTime.UtcNow };
+        await database.Sessions.AddAsync(preExisting);
+        await database.SaveChangesAsync();
+        var preExistingId = preExisting.Id;
+
+        controller.HttpContext.Request.Headers["Cookie"] = $"{AppInfo.SessionCookieName}={preExistingId}:-1";
+
+        Assert.IsType<OkResult>(await controller.Complete(new SignupCompleteRequest
+        {
+            CSRF = "valid",
+            Token = token,
+            UserName = "RotateUser",
+            Password = "StrongPassword123",
+        }));
+
+        var user = await database.Users.AsNoTracking().SingleAsync(u => u.Email == "rotate@example.com");
+
+        Assert.False(await database.Sessions.AnyAsync(s => s.Id == preExistingId));
+
+        var session = await database.Sessions.AsNoTracking().SingleAsync(s => s.UserId == user.Id);
+        Assert.NotEqual(preExistingId, session.Id);
+        Assert.Null(session.TwoFactorVerifiedAt);
+
+        var setCookieHeader = controller.Response.Headers["Set-Cookie"].ToString();
+        Assert.Contains(session.Id.ToString(), setCookieHeader);
+        Assert.DoesNotContain(preExistingId.ToString(), setCookieHeader);
+    }
+
     public void Dispose()
     {
         logger.Dispose();

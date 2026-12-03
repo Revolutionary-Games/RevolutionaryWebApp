@@ -123,6 +123,9 @@ public class SimpleFewUsersDatabase : BaseSharedDatabaseFixture
             User = user3,
             UserId = user3.Id,
             CachedUserGroups = user3.ProcessGroupDataFromLoadedGroups(),
+
+            // Admin access requires a two-factor verified session
+            TwoFactorVerifiedAt = DateTime.UtcNow,
         });
 
         database.Sessions.Add(new Session

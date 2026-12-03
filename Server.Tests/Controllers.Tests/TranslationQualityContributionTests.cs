@@ -76,6 +76,7 @@ public class TranslationQualityContributionTests : IClassFixture<RealUnitTestDat
         var session = new Session
         {
             UserId = admin.Id, User = admin, CachedUserGroups = admin.ProcessGroupDataFromLoadedGroups(),
+            TwoFactorVerifiedAt = DateTime.UtcNow,
         };
         var project = new TranslationProject
         {

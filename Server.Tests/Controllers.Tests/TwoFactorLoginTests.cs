@@ -195,7 +195,7 @@ public sealed class TwoFactorLoginTests : IDisposable
         if (enabled)
             await test.Enable();
 
-        var code = new RedeemableCode { GrantedResource = "GroupAdmin" };
+        var code = new RedeemableCode { GrantedResource = RedeemableCode.GrantAdminResource };
         test.Database.RedeemableCodes.Add(code);
         await test.Database.SaveChangesAsync();
         context.User = new GenericPrincipal(test.User, []);
@@ -219,6 +219,31 @@ public sealed class TwoFactorLoginTests : IDisposable
             Assert.DoesNotContain(test.User.Groups, g => g.Id == GroupType.Admin);
             Assert.Single(test.Database.RedeemableCodes);
         }
+    }
+
+    [Fact]
+    public async Task ExpiredAdminCodeCannotBeRedeemed()
+    {
+        await test.Enable();
+
+        var code = new RedeemableCode
+        {
+            GrantedResource = RedeemableCode.GrantAdminResource,
+            CreatedAt = DateTime.UtcNow - RedeemableCode.DangerousCodeLifetime - TimeSpan.FromMinutes(1),
+        };
+        test.Database.RedeemableCodes.Add(code);
+        await test.Database.SaveChangesAsync();
+        context.User = new GenericPrincipal(test.User, []);
+        context.Items[AppInfo.CurrentUserMiddlewareKey] = test.User;
+        var redeem = new CodeRedeemController(NullLogger<CodeRedeemController>.Instance, test.Database, test.Jobs)
+        {
+            ControllerContext = new ControllerContext { HttpContext = context },
+        };
+
+        var result = await redeem.Redeem(new RedeemCodeData { Code = code.Id.ToString() });
+
+        Assert.IsType<BadRequestObjectResult>(result);
+        Assert.DoesNotContain(test.User.Groups, g => g.Id == GroupType.Admin);
     }
 
     public void Dispose()
@@ -290,7 +315,7 @@ public sealed class TwoFactorLoginTests : IDisposable
             {
                 Data = new PatreonObjectData
                 {
-                    Attributes = new PatreonObjectAttributes { Email = test.User.Email },
+                    Attributes = new PatreonObjectAttributes { Email = test.User.Email, IsEmailVerified = true },
                 },
             });
             return await controller.SsoReturnPatreon(session.SsoNonce!, "patreon-code", null);

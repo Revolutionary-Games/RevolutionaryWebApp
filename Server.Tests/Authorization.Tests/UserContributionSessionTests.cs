@@ -40,6 +40,7 @@ public class UserContributionSessionTests
                 UserId = contributingAdmin.Id,
                 User = contributingAdmin,
                 CachedUserGroups = contributingAdmin.ProcessGroupDataFromLoadedGroups(),
+                TwoFactorVerifiedAt = DateTime.UtcNow,
             },
             new Session
             {
@@ -47,6 +48,7 @@ public class UserContributionSessionTests
                 UserId = newAdmin.Id,
                 User = newAdmin,
                 CachedUserGroups = newAdmin.ProcessGroupDataFromLoadedGroups(),
+                TwoFactorVerifiedAt = DateTime.UtcNow,
             });
         database.UserContributionCounts.Add(new UserContributionCount
         {
