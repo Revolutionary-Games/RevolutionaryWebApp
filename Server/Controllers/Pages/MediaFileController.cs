@@ -27,9 +27,8 @@ using Shared.Models;
 using Shared.Models.Enums;
 using Shared.Models.Pages;
 using SharedBase.Utilities;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats.Png;
 using Utilities;
+using InvalidDataException = System.IO.InvalidDataException;
 using Path = System.IO.Path;
 
 /// <summary>
@@ -402,33 +401,15 @@ public class MediaFileController : Controller
             return BadRequest("Error copying the uploaded file in remote storage");
         }
 
-        // Test that the image can be decoded properly before reporting success to be pretty sure that post-processing
-        // of the file succeeds
-        // TODO: if we allow stuff like short videos in the future the following check needs to be extended
         try
         {
             await using var readStream = await fileStorage.GetObjectContent(processingPath);
-
-            // TODO: does this need to read the full data? Or is a basic data check enough.
-            // using var image = await Image.LoadAsync(readStream);
-
-            var info = await Image.IdentifyAsync(readStream);
-            if (info.Size.Height > AppInfo.MaxMediaImageDimension || info.Size.Width > AppInfo.MaxMediaImageDimension)
-            {
-                await fileStorage.DeleteObject(processingPath);
-                return BadRequest("Maximum image file dimensions are " +
-                    $"{AppInfo.MaxMediaImageDimension}x{AppInfo.MaxMediaImageDimension}");
-            }
-
-            if (info.FrameMetadataCollection.Count > 1)
-            {
-                // Animated image, disallow if a png
-                if (info.Metadata.DecodedImageFormat is PngFormat)
-                {
-                    await fileStorage.DeleteObject(processingPath);
-                    return BadRequest("Animated PNG images are not supported");
-                }
-            }
+            await MediaImageDecodeLimits.ValidateAsync(readStream, HttpContext.RequestAborted);
+        }
+        catch (InvalidDataException e)
+        {
+            await fileStorage.DeleteObject(processingPath);
+            return BadRequest(e.Message);
         }
         catch (Exception e)
         {
