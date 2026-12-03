@@ -21,6 +21,8 @@ using Utilities;
 
 public class NotificationsHub : Hub<INotifications>
 {
+    private static readonly TimeSpan AuthorizationRefreshInterval = TimeSpan.FromMinutes(15);
+
     private readonly ILogger<NotificationsHub> logger;
     private readonly ITokenVerifier csrfVerifier;
     private readonly ApplicationDbContext database;
@@ -127,6 +129,7 @@ public class NotificationsHub : Hub<INotifications>
             throw new Exception("Logic error! user is not null but session is null");
 
         Context.Items["User"] = connectedUser;
+        Context.Items["AuthorizationRefreshedAt"] = DateTime.UtcNow;
 
         await base.OnConnectedAsync();
 
@@ -155,6 +158,8 @@ public class NotificationsHub : Hub<INotifications>
 
     public async Task JoinGroup(string groupName)
     {
+        await RefreshAuthorizationIfNeeded();
+
         var user = Context.Items["User"] as User;
         var session = Context.Items["Session"] as Session;
 
@@ -180,16 +185,16 @@ public class NotificationsHub : Hub<INotifications>
         await Groups.RemoveFromGroupAsync(Context.ConnectionId, groupName);
     }
 
-    public Task WhoAmI()
+    public async Task WhoAmI()
     {
-        // TODO: reload from Db at some interval (especially the groups would be nice to reload)
+        await RefreshAuthorizationIfNeeded();
         var user = Context.Items["User"] as User;
 
         var accessLevel = RequireAccessLevel(GroupType.Admin, user) ?
             RecordAccessLevel.Admin :
             RecordAccessLevel.Private;
 
-        return Clients.Caller.ReceiveOwnUserInfo(user?.GetDTO(accessLevel));
+        await Clients.Caller.ReceiveOwnUserInfo(user?.GetDTO(accessLevel));
     }
 
     private static object IdentityMapper(long id)
@@ -352,6 +357,43 @@ public class NotificationsHub : Hub<INotifications>
             return false;
 
         return user.AccessCachedGroupsOrThrow().HasGroup(group);
+    }
+
+    /// <summary>
+    ///   Refreshes the user info in a connection to keep it approximately up to date
+    /// </summary>
+    private async Task RefreshAuthorizationIfNeeded()
+    {
+        if (Context.Items["Session"] is not Session session ||
+            (Context.Items.TryGetValue("AuthorizationRefreshedAt", out var previous) && previous is DateTime last &&
+                DateTime.UtcNow - last < AuthorizationRefreshInterval))
+        {
+            return;
+        }
+
+        var current = await database.Sessions.AsNoTracking().Include(s => s.User)
+            .ThenInclude(u => u!.AssociationMember).Include(s => s.User).ThenInclude(u => u!.ContributionCount)
+            .Include(s => s.User).ThenInclude(u => u!.Groups)
+            .SingleOrDefaultAsync(s => s.Id == session.Id, Context.ConnectionAborted);
+        if (current?.User != null)
+            current.CachedUserGroups = current.User.ProcessGroupDataFromLoadedGroups();
+
+        var user = await UserFromCookiesHelper.GetUserFromSession(current, database, false);
+        var previousUser = Context.Items["User"] as User;
+
+        if (current == null || user?.Id != previousUser?.Id ||
+            (user != null && previousUser != null && !previousUser.AccessCachedGroupsOrThrow().Groups.ToHashSet()
+                .SetEquals(user.AccessCachedGroupsOrThrow().Groups)))
+        {
+            // Closing the connection drops all of its existing groups. Reconnection obtains fresh authorization.
+            // TODO: IHubContext has no API to abort idle connections by session across replicas.
+            Context.Abort();
+            throw new HubException("Session or permissions changed. Reconnect to continue.");
+        }
+
+        Context.Items["Session"] = current;
+        Context.Items["User"] = user;
+        Context.Items["AuthorizationRefreshedAt"] = DateTime.UtcNow;
     }
 
     private async Task<bool> HandleSpecialGroupJoin(string groupName, User? user, Session? session)
