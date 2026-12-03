@@ -114,7 +114,11 @@ public class DownloadController : Controller
             toDownload = latestUploaded;
         }
 
-        if (toDownload == null)
+        // TODO: is this too expensive to check for each download API call?
+        if (await DevBuild.IsStorageItemBeingSecured(database, id, HttpContext.RequestAborted))
+            return Conflict(DevBuild.SecureUpdateMessage);
+
+        if (toDownload == null || toDownload.Uploading)
             return NotFound("File version not found");
 
         if (toDownload.StorageFile == null)
@@ -125,6 +129,9 @@ public class DownloadController : Controller
         }
 
         var file = toDownload.StorageFile;
+        if (file.Uploading)
+            return NotFound("File version not found");
+
         var downloadUrl = remoteDownload.CreateDownloadFor(file, AppInfo.RemoteStorageDownloadExpireTime);
 
         // Technically we could fall back to counting the remote item size, but we should always have the size for
