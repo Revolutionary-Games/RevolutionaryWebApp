@@ -327,6 +327,14 @@ public class LoginController : SSOLoginController
             return CreateSuspendedUserRedirect(user);
         }
 
+        // Upgrade old password hashes now that we know the plaintext password is correct
+        if (Passwords.NeedsRehash(user.PasswordHash))
+        {
+            user.PasswordHash = Passwords.CreateSaltedPasswordHash(login.Password);
+            await Database.SaveChangesAsync();
+            Logger.LogInformation("Upgraded password hash for user {UserId}", user.Id);
+        }
+
         if (user.TwoFactorAuthentication?.Enabled == true)
             return await BeginTwoFactorLogin(user, null, login.ReturnUrl);
 
