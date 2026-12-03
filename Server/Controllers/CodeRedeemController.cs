@@ -54,14 +54,15 @@ public class CodeRedeemController : Controller
         var validCode = await database.RedeemableCodes.WhereHashed(nameof(RedeemableCode.Id), data.Code)
             .ToAsyncEnumerable().FirstOrDefaultAsync(c => c.Id == parsedCode);
 
-        if (validCode == null)
+        // Expired codes are deleted by a daily job, but until then they must not work
+        if (validCode == null || validCode.IsExpired(DateTime.UtcNow))
             return BadRequest("Invalid code");
 
         string granted;
 
         switch (validCode.GrantedResource)
         {
-            case "GroupAdmin":
+            case RedeemableCode.GrantAdminResource:
             {
                 if (target.TwoFactorAuthentication?.Enabled != true)
                 {
@@ -82,7 +83,7 @@ public class CodeRedeemController : Controller
                 break;
             }
 
-            case "GroupDeveloper":
+            case RedeemableCode.GrantDeveloperResource:
             {
                 if (target.Groups.Any(g => g.Id == GroupType.Developer))
                     return GetAlreadyGotResult();

@@ -697,6 +697,8 @@ public class Startup
         AddJobHelper<NotifyNewMailboxMessagesJob>(configurationSection["NotifyNewMailboxMessages"]);
         AddJobHelper<MaintainGitHubIssueStatusJob>(configurationSection["MaintainGitHubIssueStatus"]);
         AddJobHelper<DeleteOldPendingSignupsJob>(configurationSection["DeleteOldPendingSignups"]);
+        AddJobHelper<DeleteExpiredDangerousRedeemableCodesJob>(
+            configurationSection["DeleteExpiredDangerousRedeemableCodes"]);
         AddJobHelper<DigestUnreadNotificationsJob>(configurationSection["DigestUnreadNotifications"]);
         AddJobHelper<CheckTranslationQualityJob>(configurationSection["CheckTranslationQuality"]);
         AddJobHelper<RecountTranslationSuggestionScoresJob>(configurationSection["RecountTranslationSuggestionScores"]);
