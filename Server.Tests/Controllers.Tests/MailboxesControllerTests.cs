@@ -117,7 +117,7 @@ public class MailboxesControllerTests
 
         using var cache = new MemoryCache(new MemoryCacheOptions());
         var connections = new MailboxConnections(new EphemeralDataProtectionProvider(),
-            new ConfigurationBuilder().Build());
+            new ConfigurationBuilder().Build(), NullLogger<MailboxConnections>.Instance);
         var outbox = new MailboxOutbox(database, connections, NullLogger<MailboxOutbox>.Instance);
         var controller = new MailboxesController(database, cache, outbox,
             Substitute.For<IMailboxFolderManager>(), NullLogger<MailboxesController>.Instance)
@@ -218,7 +218,7 @@ public class MailboxesControllerTests
     {
         await using var database = CreateDatabase();
         var connections = new MailboxConnections(new EphemeralDataProtectionProvider(),
-            new ConfigurationBuilder().Build());
+            new ConfigurationBuilder().Build(), NullLogger<MailboxConnections>.Instance);
         var controller = new MailboxSettingsController(database, connections,
             NullLogger<MailboxSettingsController>.Instance)
         {
@@ -260,7 +260,7 @@ public class MailboxesControllerTests
         GroupType group)
     {
         var connections = new MailboxConnections(new EphemeralDataProtectionProvider(),
-            new ConfigurationBuilder().Build());
+            new ConfigurationBuilder().Build(), NullLogger<MailboxConnections>.Instance);
         var outbox = new MailboxOutbox(database, connections, NullLogger<MailboxOutbox>.Instance);
         var controller = new MailboxesController(database, cache, outbox,
             Substitute.For<IMailboxFolderManager>(), NullLogger<MailboxesController>.Instance)

@@ -7,10 +7,11 @@ using MailKit.Net.Smtp;
 using MailKit.Security;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using Models;
 
-public class MailboxConnections(IDataProtectionProvider dataProtection, IConfiguration configuration)
-    : BaseEmailConfig(configuration)
+public class MailboxConnections(IDataProtectionProvider dataProtection, IConfiguration configuration,
+    ILogger<MailboxConnections> logger) : BaseEmailConfig(configuration)
 {
     private readonly IDataProtector protector =
         dataProtection.CreateProtector("RevolutionaryWebApp.Mailboxes.Password");
@@ -19,9 +20,9 @@ public class MailboxConnections(IDataProtectionProvider dataProtection, IConfigu
     public string DefaultName => SenderName;
 
     public static async Task ConnectSmtp(SmtpClient client, string host, int port, SecureSocketOptions security,
-        string username, string password, CancellationToken cancellationToken)
+        string username, string password, ILogger? logger, CancellationToken cancellationToken)
     {
-        await client.ConnectAsync(host, port, security, cancellationToken);
+        await MailHostConnector.ConnectAsync(client, host, port, security, logger, cancellationToken);
         if (!string.IsNullOrEmpty(password))
             await client.AuthenticateAsync(username, password, cancellationToken);
     }
@@ -43,8 +44,8 @@ public class MailboxConnections(IDataProtectionProvider dataProtection, IConfigu
     {
         var password = protector.Unprotect(mailbox.ProtectedPassword!);
         var port = mailbox.ImapPort!.Value;
-        await client.ConnectAsync(mailbox.ImapHost!, port,
-            port == 143 ? SecureSocketOptions.StartTls : SecureSocketOptions.SslOnConnect, cancellationToken);
+        await MailHostConnector.ConnectAsync(client, mailbox.ImapHost!, port,
+            port == 143 ? SecureSocketOptions.StartTls : SecureSocketOptions.SslOnConnect, logger, cancellationToken);
         await client.AuthenticateAsync(mailbox.Address!, password, cancellationToken);
     }
 
@@ -62,11 +63,11 @@ public class MailboxConnections(IDataProtectionProvider dataProtection, IConfigu
         {
             ThrowIfNotConfigured();
             return ConnectSmtp(client, Host, Port, SmtpSecurity(Port, RequireTls), FromAddress, EmailPassword,
-                cancellationToken);
+                logger, cancellationToken);
         }
 
         var port = mailbox.SmtpPort!.Value;
         return ConnectSmtp(client, mailbox.SmtpHost!, port, SmtpSecurity(port, true), mailbox.Address!,
-            protector.Unprotect(mailbox.ProtectedPassword!), cancellationToken);
+            protector.Unprotect(mailbox.ProtectedPassword!), logger, cancellationToken);
     }
 }

@@ -9,12 +9,14 @@ using Hangfire;
 using MailKit;
 using MailKit.Net.Imap;
 using MailKit.Search;
+using MailKit.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Models;
 using RevolutionaryWebApp.Shared.Models.Enums;
 using Services;
+using Services.Mailboxes;
 using SharedBase.Utilities;
 using StackExchange.Redis;
 using Utilities;
@@ -80,7 +82,9 @@ public class FetchMailboxesJob : IJob
 
         try
         {
-            await client.ConnectAsync(imapHost, imapPort, imapUseSsl, cancellationToken);
+            await MailHostConnector.ConnectAsync(client, imapHost, imapPort,
+                imapUseSsl ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTlsWhenAvailable,
+                logger, cancellationToken);
             await client.AuthenticateAsync(username, password, cancellationToken);
 
             // This should always be available if authentication succeeded

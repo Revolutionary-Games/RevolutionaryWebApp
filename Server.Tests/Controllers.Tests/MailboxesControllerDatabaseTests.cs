@@ -615,7 +615,7 @@ public sealed class MailboxesControllerDatabaseTests : IClassFixture<RealUnitTes
     private MailboxesController CreateController(User user)
     {
         var connections = new MailboxConnections(new EphemeralDataProtectionProvider(),
-            new ConfigurationBuilder().Build());
+            new ConfigurationBuilder().Build(), NullLogger<MailboxConnections>.Instance);
         var outbox = new MailboxOutbox(database, connections, NullLogger<MailboxOutbox>.Instance);
         var controller = new MailboxesController(database, cache, outbox, folderManager,
             NullLogger<MailboxesController>.Instance)

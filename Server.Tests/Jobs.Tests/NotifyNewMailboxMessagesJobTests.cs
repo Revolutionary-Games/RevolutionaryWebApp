@@ -180,7 +180,7 @@ public class NotifyNewMailboxMessagesJobTests
     private static MailboxesController CreateController(ApplicationDbContext database, User user)
     {
         var connections = new MailboxConnections(new EphemeralDataProtectionProvider(),
-            new ConfigurationBuilder().Build());
+            new ConfigurationBuilder().Build(), NullLogger<MailboxConnections>.Instance);
         var outbox = new MailboxOutbox(database, connections, NullLogger<MailboxOutbox>.Instance);
         var controller = new MailboxesController(database, new MemoryCache(new MemoryCacheOptions()), outbox,
             Substitute.For<IMailboxFolderManager>(), NullLogger<MailboxesController>.Instance)

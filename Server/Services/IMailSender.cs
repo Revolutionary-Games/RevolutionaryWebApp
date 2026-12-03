@@ -141,7 +141,7 @@ public class MailSender : BaseEmailConfig, IMailSender
         await using var smtp = new SmtpClient();
 
         await MailboxConnections.ConnectSmtp(smtp, Host, Port, MailboxConnections.SmtpSecurity(Port, RequireTls),
-            FromAddress, EmailPassword, cancellationToken);
+            FromAddress, EmailPassword, logger, cancellationToken);
 
         logger.LogInformation("Sending email to {Recipient} with category {Category}", request.Recipient,
             request.Category);
