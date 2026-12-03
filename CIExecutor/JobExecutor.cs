@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -26,7 +27,20 @@ using YamlDotNet.Serialization.NamingConventions;
 /// </summary>
 public class JobExecutor : IJobExecutor, IDisposable
 {
-    // TODO: also need to fix the root cause of the git LFS pull not using cached assets (this was not done)
+    private const string SafeCacheFolder = "executor/safe";
+
+    /// <summary>
+    ///   Folder for unsafe job caches. Changed from "executor/unsafe" when unsafe jobs lost write access to the
+    ///   cached Git metadata, as the old caches may contain malicious Git hooks or configuration.
+    /// </summary>
+    private const string UnsafeCacheFolder = "executor/unsafe-v2";
+
+    private const string OldUnsafeCacheFolder = "executor/unsafe";
+
+    /// <summary>
+    ///   Maximum number of characters taken from the fork name for a cache folder (a hash is added after this)
+    /// </summary>
+    private const int MaxForkNameLengthInCache = 32;
 
     private readonly ILogger logger;
 
@@ -109,33 +123,41 @@ public class JobExecutor : IJobExecutor, IDisposable
             throw new Exception("CI cache data is not augmented with all required properties, cannot setup job data");
         }
 
-        // Set up our state. These are fields so that we don't have to pass along an absolute ton of properties to each
-        // method
-        ciImageFile = cacheConfiguration.CIImageFileName;
-        ciImageName = cacheConfiguration.CIImageName;
-        localBranch = cacheConfiguration.CIBranch;
-        ciJobName = cacheConfiguration.CIJobName;
-        isSafe = cacheConfiguration.IsSafe == true;
-        ciRef = cacheConfiguration.CIRef;
-        defaultBranch = cacheConfiguration.CIDefaultBranch;
-        ciCommit = cacheConfiguration.CICommitHash;
-        ciOrigin = cacheConfiguration.CIOrigin;
-        imageDownloadUrl = cacheConfiguration.CIImageDownloadUrl;
-        ciPreviousCommit = cacheConfiguration.CIEarlierCommit;
-
-        // Calculate job stats that we'll use
-        imageCacheFolder = Path.Join(cache.BaseFolder, "images");
-        cacheBaseFolder = isSafe ?
-            Path.Join(cache.BaseFolder, "executor/safe") :
-            Path.Join(cache.BaseFolder, "executor/unsafe");
-        sharedCacheFolder = Path.Join(cacheBaseFolder, "shared");
-        jobCacheBaseFolder = Path.Join(cacheBaseFolder, "named");
-        ciImageFile = Path.Join(imageCacheFolder, cacheConfiguration.CIImageFileName);
-
         // Allow only one job at a time in case someone calls this multiple times to make sure we don't totally mess up
         await semaphore.WaitAsync(cancellationToken);
         try
         {
+            // Set up the job state after acquiring the executor lock.
+            ciImageFile = cacheConfiguration.CIImageFileName;
+            ciImageName = cacheConfiguration.CIImageName;
+            localBranch = cacheConfiguration.CIBranch;
+            ciJobName = cacheConfiguration.CIJobName;
+            isSafe = cacheConfiguration.IsSafe == true;
+            ciRef = cacheConfiguration.CIRef;
+            defaultBranch = cacheConfiguration.CIDefaultBranch;
+            ciCommit = cacheConfiguration.CICommitHash;
+            ciOrigin = cacheConfiguration.CIOrigin;
+            imageDownloadUrl = cacheConfiguration.CIImageDownloadUrl;
+            ciPreviousCommit = cacheConfiguration.CIEarlierCommit;
+
+            // Calculate job stats that we'll use
+            imageCacheFolder = Path.Join(cache.BaseFolder, "images");
+            cacheBaseFolder = isSafe ?
+                Path.Join(cache.BaseFolder, SafeCacheFolder) :
+                Path.Join(cache.BaseFolder, UnsafeCacheFolder);
+            sharedCacheFolder = Path.Join(cacheBaseFolder, "shared");
+            jobCacheBaseFolder = Path.Join(cacheBaseFolder, "named");
+
+            // Cache names come from the CI configuration in the built commit, so unsafe jobs could name any cache.
+            // Each fork gets its own folder so that one fork can't modify caches used by another one.
+            if (!isSafe)
+            {
+                jobCacheBaseFolder = Path.Join(jobCacheBaseFolder,
+                    GetForkCacheFolderName(cacheConfiguration.CIForkRepository));
+            }
+
+            ciImageFile = Path.Join(imageCacheFolder, cacheConfiguration.CIImageFileName);
+
             var outputCutter = new TextToSectionCutAdapter(jobOutput);
             var result = await RunInternal(outputCutter, jobOutput, cacheConfiguration, jobDTO, cache,
                 cancellationToken);
@@ -184,6 +206,97 @@ public class JobExecutor : IJobExecutor, IDisposable
             semaphore.Dispose();
             outputSemaphore.Dispose();
         }
+    }
+
+    private static string QuoteShellArgument(string value)
+    {
+        return "'" + value.Replace("'", "'\"'\"'") + "'";
+    }
+
+    /// <summary>
+    ///   Creates a folder name for the caches of a fork. The readable part is limited in length, and a hash of the full
+    ///   name keeps truncated names unique.
+    /// </summary>
+    /// <param name="forkRepository">Full name of the fork, like "owner/repo"</param>
+    /// <returns>A folder name safe to use as a single path component</returns>
+    private static string GetForkCacheFolderName(string? forkRepository)
+    {
+        if (string.IsNullOrWhiteSpace(forkRepository))
+            return "unknown-fork";
+
+        // GitHub names are case-insensitive
+        var normalized = forkRepository.Trim().ToLowerInvariant();
+
+        var readable = new StringBuilder(MaxForkNameLengthInCache);
+        foreach (var character in normalized)
+        {
+            if (readable.Length >= MaxForkNameLengthInCache)
+                break;
+
+            readable.Append(char.IsAsciiLetterOrDigit(character) || character is '-' or '_' ? character : '-');
+        }
+
+        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(normalized)));
+
+        return $"{readable}-{hash[..12]}";
+    }
+
+    /// <summary>
+    ///   Deletes all Git metadata entries below the top level of a repository worktree. Submodules have a ".git" file
+    ///   pointing to their Git directory, and an unsafe job could point it at a directory with malicious hooks or
+    ///   configuration. Submodule update recreates the correct files afterwards.
+    /// </summary>
+    /// <param name="folder">The worktree root</param>
+    /// <returns>The number of deleted entries</returns>
+    private static int RemoveNestedGitEntries(string folder)
+    {
+        if (!Directory.Exists(folder))
+            return 0;
+
+        int removed = 0;
+        var root = new DirectoryInfo(folder);
+        var foldersToCheck = new Stack<DirectoryInfo>();
+        foldersToCheck.Push(root);
+
+        while (foldersToCheck.Count > 0)
+        {
+            var current = foldersToCheck.Pop();
+            var isRoot = ReferenceEquals(current, root);
+
+            foreach (var entry in current.EnumerateFileSystemInfos("*", new EnumerationOptions
+                     {
+                         AttributesToSkip = 0,
+                         IgnoreInaccessible = false,
+                         RecurseSubdirectories = false,
+                     }))
+            {
+                if (entry.Name == ".git")
+                {
+                    // The real repository metadata is only the top level one
+                    if (isRoot)
+                        continue;
+
+                    if (entry is DirectoryInfo directory && entry.LinkTarget == null)
+                    {
+                        directory.Delete(true);
+                    }
+                    else
+                    {
+                        // Files and symbolic links (deleting a link doesn't touch its target)
+                        File.Delete(entry.FullName);
+                    }
+
+                    ++removed;
+                    continue;
+                }
+
+                // Symbolic links are never followed so that this cannot be made to touch anything outside the worktree
+                if (entry is DirectoryInfo subfolder && entry.LinkTarget == null)
+                    foldersToCheck.Push(subfolder);
+            }
+        }
+
+        return removed;
     }
 
     private static void AddSecretsConfiguration(List<CiSecretExecutorData> secrets, List<string> arguments)
@@ -332,6 +445,17 @@ public class JobExecutor : IJobExecutor, IDisposable
             var parent = Path.GetDirectoryName(folder);
             if (parent != null)
                 Directory.CreateDirectory(parent);
+
+            if (!isSafe)
+            {
+                var removed = RemoveNestedGitEntries(folder);
+                if (removed > 0)
+                {
+                    await output.ForwardOutputToActiveSection(
+                        $"Removed {removed} nested Git metadata entries left over in the cache " +
+                        "(for safety reasons)\n");
+                }
+            }
 
             // LFS is skipped here as this has caused a lot of extra bandwidth
             await GitRunHelpers.EnsureRepoIsCloned(ciOrigin, folder, true, cancellationToken);
@@ -747,13 +871,29 @@ public class JobExecutor : IJobExecutor, IDisposable
 
     private string HandleCacheTemplates(string cachePath)
     {
-        return cachePath.Replace("{Branch}", localBranch).Replace("/", "-");
+        var name = cachePath.Replace("{Branch}", localBranch).Replace("/", "-");
+        if (name is "" or "." or "..")
+            throw new InvalidOperationException("Invalid CI cache folder name");
+
+        return name;
     }
 
     private void AddMountConfiguration(List<string> arguments)
     {
         arguments.Add("--mount");
         arguments.Add($"type=bind,source={currentBuildRootFolder},destination={currentBuildRootFolder},relabel=shared");
+
+        if (!isSafe)
+        {
+            // Unsafe jobs can write to the Git metadata only through a disposable overlay layer. Otherwise, they could
+            // add hooks or configuration that the host Git would run in the next job. The worktree mount above stays
+            // writable so build caches persist. The overlay is a mount point, so it cannot be removed or replaced from
+            // inside the container.
+            var gitFolder = Path.Join(currentBuildRootFolder, ".git");
+            arguments.Add("--volume");
+            arguments.Add($"{gitFolder}:{gitFolder}:O");
+        }
+
         arguments.Add("--mount");
         arguments.Add($"type=bind,source={sharedCacheFolder},destination={sharedCacheFolder},relabel=shared");
     }
