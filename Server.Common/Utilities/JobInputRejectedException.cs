@@ -1,4 +1,4 @@
-namespace CIExecutor;
+namespace RevolutionaryWebApp.Server.Common.Utilities;
 
 using System;
 

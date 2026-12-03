@@ -5,12 +5,12 @@ using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Common.Models;
 using Common.Services;
+using Common.Utilities;
 using Hangfire;
 using Hubs;
 using Microsoft.AspNetCore.SignalR;
@@ -63,6 +63,7 @@ public class CheckAndStartCIBuild
         var tempPath = localTempFileLocks.GetTempFilePath($"ciRepos/{ciProjectId}");
 
         CiBuildConfiguration? configuration;
+        string? configurationError = null;
 
         using (await localTempFileLocks.LockAsync(tempPath, cancellationToken).ConfigureAwait(false))
         {
@@ -87,10 +88,17 @@ public class CheckAndStartCIBuild
                 await GitRunHelpers.Clean(tempPath, cancellationToken);
 
                 // Read the build configuration
-                var text = await File.ReadAllTextAsync(Path.Join(tempPath, AppInfo.CIConfigurationFile), Encoding.UTF8,
+                var text = await LimitedSizeFileReader.ReadLimitedSizeTextFile(
+                    Path.Join(tempPath, AppInfo.CIConfigurationFile), AppInfo.MaxCIConfigurationFileSize,
                     cancellationToken);
 
                 configuration = deserializer.Deserialize<CiBuildConfiguration>(text);
+            }
+            catch (JobInputRejectedException e)
+            {
+                configuration = null;
+                configurationError = $"Build configuration file rejected: {e.Message}";
+                logger.LogWarning("Rejected build configuration file: {Message}", e.Message);
             }
             catch (Exception e)
             {
@@ -101,7 +109,8 @@ public class CheckAndStartCIBuild
 
         if (configuration == null)
         {
-            await CreateFailedJob(build, "Failed to read repository or build configuration", cancellationToken);
+            await CreateFailedJob(build, configurationError ?? "Failed to read repository or build configuration",
+                cancellationToken);
             return;
         }
 

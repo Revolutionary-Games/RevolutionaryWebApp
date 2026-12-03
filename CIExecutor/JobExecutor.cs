@@ -782,8 +782,8 @@ public class JobExecutor : IJobExecutor, IDisposable
     private async Task<CiBuildConfiguration> LoadCIBuildConfiguration(string folder,
         CancellationToken cancellationToken)
     {
-        var text = await JobInputChecks.ReadLimitedSizeTextFile(Path.Join(folder, AppInfo.CIConfigurationFile),
-            JobInputChecks.MaxCIConfigurationFileSize, cancellationToken);
+        var text = await LimitedSizeFileReader.ReadLimitedSizeTextFile(Path.Join(folder, AppInfo.CIConfigurationFile),
+            AppInfo.MaxCIConfigurationFileSize, cancellationToken);
 
         var deserializer = new DeserializerBuilder().WithNamingConvention(CamelCaseNamingConvention.Instance)
             .Build();

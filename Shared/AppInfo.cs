@@ -70,6 +70,11 @@ public static class AppInfo
 
     public const int MaxDiscordMessageLength = 2000;
 
+    /// <summary>
+    ///   Maximum size of the CI configuration file to read. This protects against denial of service with huge YAML.
+    /// </summary>
+    public const int MaxCIConfigurationFileSize = GlobalConstants.MEBIBYTE;
+
     public const int MaxPageTitleLength = 120;
     public const int MaxPagePermalinkLength = 80;
     public const int MaxPageLength = GlobalConstants.MEBIBYTE * 2;

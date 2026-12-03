@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -17,11 +16,6 @@ using SharedBase.Utilities;
 /// </summary>
 public static class JobInputChecks
 {
-    /// <summary>
-    ///   Maximum size of the CI configuration file to read. This protects against denial of service with huge YAML.
-    /// </summary>
-    public const int MaxCIConfigurationFileSize = 1024 * 1024;
-
     /// <summary>
     ///   How deep nested submodules may be
     /// </summary>
@@ -37,60 +31,6 @@ public static class JobInputChecks
     /// </summary>
     private static readonly Regex ScpLikeUrlRegex =
         new("^(?:[A-Za-z0-9._-]+@)?(?<host>[A-Za-z0-9.-]+):(?!/)[^:]", RegexOptions.CultureInvariant);
-
-    /// <summary>
-    ///   Reads a text file if it is a regular file that isn't larger than the given size
-    /// </summary>
-    /// <param name="path">The file to read</param>
-    /// <param name="maxSize">The maximum size in bytes</param>
-    /// <param name="cancellationToken">Cancellation</param>
-    /// <returns>The text of the file</returns>
-    /// <exception cref="JobInputRejectedException">If the file is too large or not a regular file</exception>
-    /// <exception cref="IOException">If reading the file fails (or it doesn't exist)</exception>
-    public static async Task<string> ReadLimitedSizeTextFile(string path, int maxSize,
-        CancellationToken cancellationToken)
-    {
-        var info = new FileInfo(path);
-
-        // A link could point to a huge file or a device outside the repository
-        if (info.LinkTarget != null)
-            throw new JobInputRejectedException($"File {info.Name} is a symbolic link, which is not allowed");
-
-        if (!info.Exists)
-            throw new FileNotFoundException($"File {info.Name} doesn't exist", path);
-
-        if (info.Length > maxSize)
-        {
-            throw new JobInputRejectedException(
-                $"File {info.Name} is too large ({info.Length} bytes), maximum allowed size is {maxSize} bytes");
-        }
-
-        // The size is checked again while reading in case the file changes after the check above
-        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        var buffer = new byte[maxSize + 1];
-        int read = 0;
-
-        while (read < buffer.Length)
-        {
-            var readNow = await stream.ReadAsync(buffer.AsMemory(read), cancellationToken);
-            if (readNow == 0)
-                break;
-
-            read += readNow;
-        }
-
-        if (read > maxSize)
-        {
-            throw new JobInputRejectedException(
-                $"File {info.Name} is too large, maximum allowed size is {maxSize} bytes");
-        }
-
-        // Skip a byte order mark like File.ReadAllText does
-        var preamble = Encoding.UTF8.Preamble;
-        var start = buffer.AsSpan(0, read).StartsWith(preamble) ? preamble.Length : 0;
-
-        return Encoding.UTF8.GetString(buffer, start, read - start);
-    }
 
     /// <summary>
     ///   Checks that a submodule URL points to an allowed Git host. Relative URLs and local paths are not allowed.

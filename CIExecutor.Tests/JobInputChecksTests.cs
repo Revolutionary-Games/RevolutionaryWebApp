@@ -5,6 +5,7 @@ using System.IO;
 using System.Runtime.Versioning;
 using System.Threading;
 using System.Threading.Tasks;
+using RevolutionaryWebApp.Server.Common.Utilities;
 using Utilities;
 using Xunit;
 
@@ -52,7 +53,7 @@ public class JobInputChecksTests
         var file = temporary.Join("config.yml");
         await File.WriteAllTextAsync(file, "﻿jobs: {}\n");
 
-        var text = await JobInputChecks.ReadLimitedSizeTextFile(file, 100, CancellationToken.None);
+        var text = await LimitedSizeFileReader.ReadLimitedSizeTextFile(file, 100, CancellationToken.None);
 
         Assert.Equal("jobs: {}\n", text);
     }
@@ -64,7 +65,7 @@ public class JobInputChecksTests
         var file = temporary.Join("config.yml");
         await File.WriteAllTextAsync(file, new string('a', 100));
 
-        var text = await JobInputChecks.ReadLimitedSizeTextFile(file, 100, CancellationToken.None);
+        var text = await LimitedSizeFileReader.ReadLimitedSizeTextFile(file, 100, CancellationToken.None);
 
         Assert.Equal(100, text.Length);
     }
@@ -77,7 +78,7 @@ public class JobInputChecksTests
         await File.WriteAllTextAsync(file, new string('a', 101));
 
         var exception = await Assert.ThrowsAsync<JobInputRejectedException>(() =>
-            JobInputChecks.ReadLimitedSizeTextFile(file, 100, CancellationToken.None));
+            LimitedSizeFileReader.ReadLimitedSizeTextFile(file, 100, CancellationToken.None));
 
         Assert.Contains("too large", exception.Message);
     }
@@ -90,7 +91,7 @@ public class JobInputChecksTests
         File.CreateSymbolicLink(file, "/dev/zero");
 
         await Assert.ThrowsAsync<JobInputRejectedException>(() =>
-            JobInputChecks.ReadLimitedSizeTextFile(file, 100, CancellationToken.None));
+            LimitedSizeFileReader.ReadLimitedSizeTextFile(file, 100, CancellationToken.None));
     }
 
     [Fact]
@@ -99,7 +100,7 @@ public class JobInputChecksTests
         using var temporary = new TemporaryFolder();
 
         await Assert.ThrowsAsync<FileNotFoundException>(() =>
-            JobInputChecks.ReadLimitedSizeTextFile(temporary.Join("missing.yml"), 100, CancellationToken.None));
+            LimitedSizeFileReader.ReadLimitedSizeTextFile(temporary.Join("missing.yml"), 100, CancellationToken.None));
     }
 }
 
