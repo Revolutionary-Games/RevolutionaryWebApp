@@ -190,6 +190,9 @@ public class TwoFactorService
         // On disabling, we definitely don't need to destroy all sessions
         // await RevokeOtherSessions(userId, session.Id);
 
+        // But the sessions are no longer two-factor verified (which suspends admin access)
+        await ClearSessionVerification(userId);
+
         await SaveCredential(credential);
         return true;
     }
@@ -217,6 +220,12 @@ public class TwoFactorService
         credential.RecoveryRequestedAt = UtcNow;
         credential.RecoveryWarningsSent = 0;
         credential.LastRecoveryWarningAt = null;
+
+        // Suspend admin access of all existing sessions while recovery is pending. Logging in again with a
+        // two-factor code cancels the recovery and restores access; otherwise access returns only once two-factor
+        // authentication is set up again after the recovery completes.
+        await ClearSessionVerification(userId);
+
         await SaveCredential(credential);
 
         // The recurring job also picks this up if the process stops before the enqueue completes.
@@ -242,6 +251,18 @@ public class TwoFactorService
         var sessions = await database.Sessions.Where(s =>
             (s.UserId == userId || s.PendingTwoFactorUserId == userId) && s.Id != keepSession).ToListAsync();
         database.Sessions.RemoveRange(sessions);
+    }
+
+    /// <summary>
+    ///   Marks all sessions of a user as not two-factor verified. Admin access requires a verified session.
+    /// </summary>
+    public async Task ClearSessionVerification(long userId)
+    {
+        var sessions = await database.Sessions.Where(s => s.UserId == userId && s.TwoFactorVerifiedAt != null)
+            .ToListAsync();
+
+        foreach (var session in sessions)
+            session.TwoFactorVerifiedAt = null;
     }
 
     public void ClearCredential(TwoFactorAuthentication credential)

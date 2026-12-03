@@ -49,6 +49,9 @@ public class AssociationMeetingTests : IClassFixture<WebHostServerFixture<Startu
             UserId = admin.Id,
             CachedUserGroups = await admin.ComputeUserGroups(database),
             LastLoggedIn = DateTime.UtcNow,
+
+            // Admin access requires a two-factor verified session
+            TwoFactorVerifiedAt = DateTime.UtcNow,
         };
         await database.Sessions.AddAsync(adminSession);
         await database.SaveChangesAsync();

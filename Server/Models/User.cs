@@ -397,13 +397,23 @@ public class User : UpdateableModel, IIdentity, IContainsHashedLookUps, IUpdateN
         return cache;
     }
 
+    /// <summary>
+    ///   Sets the groups from a session. Admin access is only granted to sessions that have passed a two-factor
+    ///   check, so a session from a password-only login (for example after two-factor recovery removed the
+    ///   authenticator) can't use admin access until two-factor authentication is set up again.
+    /// </summary>
     public void SetGroupsFromSessionCache(Session sessionObject)
     {
-        ResolvedGroups = sessionObject.CachedUserGroups ??
+        var groups = sessionObject.CachedUserGroups ??
             throw new ArgumentException("Session doesn't have groups set");
 
-        if (!ResolvedGroups.Groups.Any())
+        if (!groups.Groups.Any())
             throw new ArgumentException("Session object's groups list is empty");
+
+        if (sessionObject.TwoFactorVerifiedAt == null && groups.Groups.Contains(GroupType.Admin))
+            groups = new CachedUserGroups(groups.Groups.Where(g => g != GroupType.Admin));
+
+        ResolvedGroups = groups;
     }
 
     public void SetGroupsFromLauncherLinkCache(CachedUserGroups groups)

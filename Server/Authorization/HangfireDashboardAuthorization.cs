@@ -37,6 +37,13 @@ public class HangfireDashboardAuthorization : IDashboardAuthorizationFilter
             return false;
         }
 
+        // Only allow browser sessions that have passed a two-factor check (not API keys or other auth methods)
+        if (http.AuthenticatedUserSession()?.TwoFactorVerifiedAt == null)
+        {
+            OnFailure(remoteAddress);
+            return false;
+        }
+
         return true;
     }
 
