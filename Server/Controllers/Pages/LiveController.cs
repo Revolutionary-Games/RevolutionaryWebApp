@@ -28,6 +28,11 @@ using Utilities;
 [Route("live")]
 public class LiveController : Controller
 {
+    /// <summary>
+    ///   Configuration key that only tests should set to get the release mode caching headers in debug mode
+    /// </summary>
+    public const string DebugUseReleaseCacheHeadersConfigKey = "Testing:LiveUseReleaseCacheHeaders";
+
     private const int NewsPerPage = 10;
 
     private readonly ApplicationDbContext database;
@@ -35,6 +40,11 @@ public class LiveController : Controller
     private readonly CustomMemoryCache cache;
     private readonly Uri? liveCDNBase;
     private readonly string serverName;
+
+    /// <summary>
+    ///   When true caching headers disallow caching. Only true in debug mode (unless overridden by tests)
+    /// </summary>
+    private readonly bool disallowCaching;
 
     public LiveController(IConfiguration configuration, ApplicationDbContext database, IPageRenderer pageRenderer,
         CustomMemoryCache cache)
@@ -48,6 +58,11 @@ public class LiveController : Controller
 
         if (string.IsNullOrEmpty(serverName))
             serverName = "server";
+
+        // No caching in debug mode, unless a test needs to verify the release mode caching headers
+#if DEBUG
+        disallowCaching = !configuration.GetValue<bool>(DebugUseReleaseCacheHeadersConfigKey);
+#endif
     }
 
     [NonAction]
@@ -150,20 +165,22 @@ public class LiveController : Controller
 
             return View("Pages/_LivePage", pageRenderer.RenderNotFoundPage(parts, timer));
         }
-
-        // No caching in debug mode
-#if DEBUG
-        HttpContext.Response.Headers.CacheControl = new CacheControlHeaderValue
+        
+        if (disallowCaching)
         {
-            NoCache = true,
-        }.ToString();
-#else
-        HttpContext.Response.Headers.CacheControl = new CacheControlHeaderValue
+            HttpContext.Response.Headers.CacheControl = new CacheControlHeaderValue
+            {
+                NoCache = true,
+            }.ToString();
+        }
+        else
         {
-            MaxAge = page.CalculatedDesiredCacheTime(),
-            Public = true,
-        }.ToString();
-#endif
+            HttpContext.Response.Headers.CacheControl = new CacheControlHeaderValue
+            {
+                MaxAge = page.CalculatedDesiredCacheTime(),
+                Public = true,
+            }.ToString();
+        }
 
         var key = "RenderedPageVeryShortCache_" + page.Id;
 
@@ -413,18 +430,21 @@ public class LiveController : Controller
         }
 
         // News feed updates on the CDN every 15 minutes
-#if DEBUG
-        HttpContext.Response.Headers.CacheControl = new CacheControlHeaderValue
+        if (disallowCaching)
         {
-            NoCache = true,
-        }.ToString();
-#else
-        HttpContext.Response.Headers.CacheControl = new CacheControlHeaderValue
+            HttpContext.Response.Headers.CacheControl = new CacheControlHeaderValue
+            {
+                NoCache = true,
+            }.ToString();
+        }
+        else
         {
-            MaxAge = TimeSpan.FromMinutes(15),
-            Public = true,
-        }.ToString();
-#endif
+            HttpContext.Response.Headers.CacheControl = new CacheControlHeaderValue
+            {
+                MaxAge = TimeSpan.FromMinutes(15),
+                Public = true,
+            }.ToString();
+        }
     }
 
     [NonAction]
