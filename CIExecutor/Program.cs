@@ -97,6 +97,16 @@ public class Program
         using var cache =
             new FilesystemAndPodmanCache(new ConsoleCategoryLogger<FilesystemAndPodmanCache>(), cacheFolder);
 
+        try
+        {
+            JobExecutor.DeleteOldUnsafeCache(cacheFolder, baseLogger);
+        }
+        catch (Exception e)
+        {
+            // The old folder is no longer used for anything, so failing to delete it only wastes disk space
+            baseLogger.LogError(e, "Failed to delete old unsafe job cache");
+        }
+
         using var communication =
             new RunnerClientWebsocket(new ConsoleCategoryLogger<RunnerClientWebsocket>(),
                 options.ServerUrl, options);

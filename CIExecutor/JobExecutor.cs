@@ -73,6 +73,25 @@ public class JobExecutor : IJobExecutor, IDisposable
 
     public bool CreateStatusSection { get; set; }
 
+    /// <summary>
+    ///   Deletes the unsafe job cache folder used by older executor versions. It can't be trusted, as unsafe jobs
+    ///   could write to its Git metadata.
+    /// </summary>
+    /// <param name="cacheBaseFolder">The base folder of the executor cache</param>
+    /// <param name="logger">Logger for reporting the deletion</param>
+    public static void DeleteOldUnsafeCache(string cacheBaseFolder, ILogger logger)
+    {
+        var oldFolder = Path.Join(cacheBaseFolder, OldUnsafeCacheFolder);
+
+        if (!Directory.Exists(oldFolder))
+            return;
+
+        logger.LogInformation("Deleting old unsafe job cache at {Folder}", oldFolder);
+
+        // Recursive delete doesn't follow symbolic links, so links left by jobs can't redirect this
+        Directory.Delete(oldFolder, true);
+    }
+
     public async Task<bool> ExecuteJobAsync(CiJobCacheConfigurationEnriched cacheConfiguration, CIJobDTO jobDTO,
         IRunnerClientDataService dataService, IJobOutputForwarder jobOutput, IExecutorCache cache,
         CancellationToken cancellationToken)
