@@ -451,6 +451,9 @@ public class JobExecutor : IJobExecutor, IDisposable
 
         try
         {
+            await PrintToolVersion("git", ["--version"], output, cancellationToken);
+            await PrintToolVersion("git", ["lfs", "version"], output, cancellationToken);
+
             await output.ForwardOutputToActiveSection($"Checking out the needed ref: {ciRef} and commit: {ciCommit}\n");
 
             var folder = currentBuildRootFolder ?? throw new Exception("build root folder not set");
@@ -578,6 +581,41 @@ public class JobExecutor : IJobExecutor, IDisposable
         catch (Exception e)
         {
             await EndSectionWithFailure($"Error cloning / checking out: {e}", output);
+        }
+    }
+
+    /// <summary>
+    ///   Prints a tool version to the build output so that outdated build servers can be noticed
+    /// </summary>
+    private async Task PrintToolVersion(string executable, List<string> arguments, IJobOutputForwarder output,
+        CancellationToken cancellationToken)
+    {
+        var startInfo = new ProcessStartInfo(executable) { CreateNoWindow = true };
+        foreach (var argument in arguments)
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
+        var name = $"{executable} {string.Join(' ', arguments)}";
+
+        try
+        {
+            var result = await ProcessRunHelpers.RunProcessAsync(startInfo, cancellationToken);
+            var version = result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim();
+
+            if (result.ExitCode != 0 || string.IsNullOrEmpty(version))
+            {
+                await output.ForwardOutputToActiveSection(
+                    $"Warning: failed to get version with \"{name}\": {result.FullOutput}\n");
+                return;
+            }
+
+            await output.ForwardOutputToActiveSection($"Using {version}\n");
+        }
+        catch (Exception e)
+        {
+            logger.LogWarning(e, "Failed to get tool version with {Name}", name);
+            await output.ForwardOutputToActiveSection($"Warning: failed to get version with \"{name}\"\n");
         }
     }
 
