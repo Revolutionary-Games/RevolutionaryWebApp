@@ -61,6 +61,7 @@ public class JobExecutor : IJobExecutor, IDisposable
     private string cacheBaseFolder = "/unknown";
     private string sharedCacheFolder = "/unknown";
     private string unsafeGitCacheFolder = "/unknown";
+    private string safeCacheBaseFolder = "/unknown";
     private string jobCacheBaseFolder = "/unknown";
 
     private string ciRef = "unknown";
@@ -147,6 +148,8 @@ public class JobExecutor : IJobExecutor, IDisposable
                 Path.Join(cache.BaseFolder, SafeCacheFolder) :
                 Path.Join(cache.BaseFolder, UnsafeCacheFolder);
             sharedCacheFolder = Path.Join(cacheBaseFolder, "shared");
+
+            safeCacheBaseFolder = Path.Join(cache.BaseFolder, SafeCacheFolder);
 
             // Only the host writes here, so it is safe for host Git to follow links into this folder
             unsafeGitCacheFolder = Path.Join(cacheBaseFolder, "git-shared");
@@ -308,6 +311,56 @@ public class JobExecutor : IJobExecutor, IDisposable
         return path == ".git/lfs" || path.StartsWith(".git/lfs/", StringComparison.Ordinal);
     }
 
+    /// <summary>
+    ///   Deletes symbolic links within a folder that point into another folder. Links are not followed.
+    /// </summary>
+    /// <param name="folder">The folder to check recursively</param>
+    /// <param name="forbiddenTarget">Links pointing to this folder or inside it are deleted</param>
+    /// <returns>The number of deleted links</returns>
+    private static int RemoveLinksIntoFolder(string folder, string forbiddenTarget)
+    {
+        if (!Directory.Exists(folder))
+            return 0;
+
+        var forbidden = Path.TrimEndingDirectorySeparator(Path.GetFullPath(forbiddenTarget));
+
+        int removed = 0;
+        var foldersToCheck = new Stack<DirectoryInfo>();
+        foldersToCheck.Push(new DirectoryInfo(folder));
+
+        while (foldersToCheck.Count > 0)
+        {
+            var current = foldersToCheck.Pop();
+
+            foreach (var entry in current.EnumerateFileSystemInfos("*", new EnumerationOptions
+                     {
+                         AttributesToSkip = 0,
+                         IgnoreInaccessible = false,
+                         RecurseSubdirectories = false,
+                     }))
+            {
+                var linkTarget = entry.LinkTarget;
+                if (linkTarget == null)
+                {
+                    if (entry is DirectoryInfo subfolder)
+                        foldersToCheck.Push(subfolder);
+
+                    continue;
+                }
+
+                var resolved = Path.GetFullPath(linkTarget, current.FullName);
+                if (resolved == forbidden ||
+                    resolved.StartsWith(forbidden + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                {
+                    File.Delete(entry.FullName);
+                    ++removed;
+                }
+            }
+        }
+
+        return removed;
+    }
+
     private static void AddSecretsConfiguration(List<CiSecretExecutorData> secrets, List<string> arguments)
     {
         foreach (var secret in secrets)
@@ -393,8 +446,18 @@ public class JobExecutor : IJobExecutor, IDisposable
 
             currentBuildRootFolder = Path.Join(jobCacheBaseFolder, HandleCacheTemplates(cacheConfig.WriteTo));
 
-            var cacheCopyFromFolders =
-                cacheConfig.LoadFrom.Select(p => Path.Join(jobCacheBaseFolder, HandleCacheTemplates(p))).ToList();
+            var cacheCopyFromFolders = cacheConfig.LoadFrom
+                .Select(p => (Path: Path.Join(jobCacheBaseFolder, HandleCacheTemplates(p)), FromSafe: false))
+                .ToList();
+
+            // Unsafe jobs can be seeded from safe caches when there is no unsafe one yet. Copying in this direction
+            // can't let unsafe jobs modify the safe caches.
+            if (!isSafe)
+            {
+                var safeNamedFolder = Path.Join(safeCacheBaseFolder, "named");
+                cacheCopyFromFolders.AddRange(cacheConfig.LoadFrom.Select(p =>
+                    (Path: Path.Join(safeNamedFolder, HandleCacheTemplates(p)), FromSafe: true)));
+            }
 
             if (!Directory.Exists(currentBuildRootFolder))
             {
@@ -403,7 +466,7 @@ public class JobExecutor : IJobExecutor, IDisposable
 
                 bool cacheCopied = false;
 
-                foreach (var cachePath in cacheCopyFromFolders)
+                foreach (var (cachePath, fromSafe) in cacheCopyFromFolders)
                 {
                     logger.LogInformation("Checking cache copy from folder: {CachePath}", cachePath);
                     if (!Directory.Exists(cachePath))
@@ -418,6 +481,16 @@ public class JobExecutor : IJobExecutor, IDisposable
                     }
 
                     await output.ForwardOutputToActiveSection($"Initializing cache with copy from: {cachePath}\n");
+
+                    if (fromSafe)
+                    {
+                        // Links to the safe shared caches must not stay in an unsafe cache. They would be dangling
+                        // inside the container, but host Git LFS would write through ".git/lfs" into the safe cache.
+                        var removedLinks = RemoveLinksIntoFolder(currentBuildRootFolder, safeCacheBaseFolder);
+                        await output.ForwardOutputToActiveSection(
+                            $"Seeded unsafe cache from a safe cache, removed {removedLinks} links to safe caches\n");
+                    }
+
                     cacheCopied = true;
                     break;
                 }
@@ -426,7 +499,7 @@ public class JobExecutor : IJobExecutor, IDisposable
                 {
                     await output.ForwardOutputToActiveSection(
                         $"No existing cache found to copy from (last checked cache: " +
-                        $"{cacheCopyFromFolders.LastOrDefault()})\n");
+                        $"{cacheCopyFromFolders.LastOrDefault().Path})\n");
                 }
             }
             else
@@ -638,8 +711,19 @@ public class JobExecutor : IJobExecutor, IDisposable
         // TODO: is a separate handling needed for when the fullSource is a single file and
         // not a directory?
 
-        var isAlreadySymlink = Directory.Exists(fullSource) &&
-            new UnixSymbolicLinkInfo(fullSource).IsSymbolicLink;
+        var existingLinkTarget = new FileInfo(fullSource).LinkTarget;
+        var isAlreadySymlink = existingLinkTarget != null;
+
+        if (isAlreadySymlink && Path.GetFullPath(existingLinkTarget!, PathParser.GetParentPath(fullSource)) !=
+            Path.GetFullPath(fullDestination))
+        {
+            await output.ForwardOutputToActiveSection(
+                $"Replacing link {Path.GetFileName(fullSource)} that points to a different cache\n");
+
+            // Deletes only the link and not what it points to
+            File.Delete(fullSource);
+            isAlreadySymlink = false;
+        }
 
         if (Directory.Exists(fullSource) && !Directory.Exists(fullDestination) && !isAlreadySymlink)
         {
