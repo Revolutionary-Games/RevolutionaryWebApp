@@ -175,6 +175,45 @@ public class MailboxesControllerTests
     }
 
     [Fact]
+    public async Task UnreadCountExcludesSpamAndSentFolders()
+    {
+        await using var database = CreateDatabase();
+        var reader = new User("reader@example.invalid", "reader");
+        var mailbox = new Mailbox("Support")
+        {
+            Address = "support@example.invalid",
+            SourceId = Guid.NewGuid(),
+            Grants = [new MailboxGrant { User = reader }],
+        };
+
+        long uid = 0;
+        foreach (var kind in new[]
+                 {
+                     MailboxFolderKind.Inbox, MailboxFolderKind.Other, MailboxFolderKind.Junk, MailboxFolderKind.Sent,
+                 })
+        {
+            var folder = new MailboxFolder
+                { Mailbox = mailbox, SourceId = mailbox.SourceId, Selectable = true, Kind = kind };
+
+            // One unread and one read message per folder
+            await database.MailboxMessages.AddAsync(new MailboxMessage
+                { Folder = folder, Uid = ++uid, Subject = $"Unread {kind}", Mime = [] });
+            await database.MailboxMessages.AddAsync(new MailboxMessage
+                { Folder = folder, Uid = ++uid, Subject = $"Read {kind}", Mime = [], IsRead = true });
+        }
+
+        await database.SaveChangesAsync();
+
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var controller = CreateController(database, cache, reader, GroupType.User);
+
+        var info = Assert.Single(await controller.List(CancellationToken.None));
+
+        // Only the inbox and the custom folder unread messages count
+        Assert.Equal(2, info.UnreadCount);
+    }
+
+    [Fact]
     public async Task AdminSettingsOmitStoredCredentials()
     {
         await using var database = CreateDatabase();
@@ -215,6 +254,22 @@ public class MailboxesControllerTests
     {
         return new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+    }
+
+    private static MailboxesController CreateController(ApplicationDbContext database, IMemoryCache cache, User user,
+        GroupType group)
+    {
+        var connections = new MailboxConnections(new EphemeralDataProtectionProvider(),
+            new ConfigurationBuilder().Build());
+        var outbox = new MailboxOutbox(database, connections, NullLogger<MailboxOutbox>.Instance);
+        var controller = new MailboxesController(database, cache, outbox,
+            Substitute.For<IMailboxFolderManager>(), NullLogger<MailboxesController>.Instance)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+        };
+        user.ForceResolveGroupsForTesting(new CachedUserGroups(group));
+        controller.HttpContext.Items[AppInfo.CurrentUserMiddlewareKey] = user;
+        return controller;
     }
 
     private static DefaultHttpContext CreateRequest(Endpoint endpoint, User reader)

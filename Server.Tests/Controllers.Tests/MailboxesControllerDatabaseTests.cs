@@ -145,6 +145,35 @@ public sealed class MailboxesControllerDatabaseTests : IClassFixture<RealUnitTes
     }
 
     [Fact]
+    public async Task ReadStateChangesByAdminWithMailboxAccessAreNotAdminActions()
+    {
+        var first = await AddMessage(inbox, false);
+        var second = await AddMessage(inbox, false);
+        var controller = CreateController(admin);
+
+        Assert.IsType<OkResult>(await controller.SetRead(mailbox.Id, first.Id,
+            new MailboxMessageChange { Value = true }, CancellationToken.None));
+        var result = await controller.BulkChange(mailbox.Id, new MailboxBulkMessageChange
+        {
+            Action = MailboxBulkAction.MarkUnread,
+            MessageIds = [first.Id, second.Id],
+        }, CancellationToken.None);
+        Assert.Equal(1, result.Value?.Changed);
+
+        result = await controller.BulkChange(mailbox.Id, new MailboxBulkMessageChange
+        {
+            Action = MailboxBulkAction.MarkRead,
+            MessageIds = [first.Id, second.Id],
+        }, CancellationToken.None);
+        Assert.Equal(2, result.Value?.Changed);
+
+        var stored = await Reload(first, second);
+        Assert.True(stored[first.Id].IsRead);
+        Assert.True(stored[second.Id].IsRead);
+        Assert.False(await database.AdminActions.AnyAsync(action => action.PerformedById == admin.Id));
+    }
+
+    [Fact]
     public async Task SpamActionsQueueMovesOnlyForMessagesInTheOtherState()
     {
         var inInbox = await AddMessage(inbox, false);

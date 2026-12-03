@@ -54,7 +54,7 @@ public class MailboxesController(ApplicationDbContext database, IMemoryCache cac
                     CanManageFolders = admin || mailbox.Grants.Any(grant => grant.UserId == userId && grant.CanSend),
                     UnreadCount = database.MailboxMessages.Count(message => message.Folder.MailboxId == mailbox.Id &&
                         message.Folder.SourceId == mailbox.SourceId && message.Folder.Kind != MailboxFolderKind.Sent &&
-                        !message.RemoteDeleted && !message.IsRead),
+                        message.Folder.Kind != MailboxFolderKind.Junk && !message.RemoteDeleted && !message.IsRead),
                 },
             }).ToListAsync(cancellationToken);
 
@@ -514,16 +514,13 @@ public class MailboxesController(ApplicationDbContext database, IMemoryCache cac
         if (message.IsRead == read)
             return Ok();
 
-        await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+        // Not an admin action as anyone with access to the mailbox can change the read status
         var updated = await messages.Where(m => m.PendingMove == null)
             .ExecuteUpdateAsync(set => set.SetProperty(m => m.IsRead, read)
                 .SetProperty(m => m.ReadSyncPending, true), cancellationToken);
         if (updated == 0)
             return Conflict("This message has changed. Try again.");
 
-        await AuditAdmin(user, $"Marked message {messageId} in mailbox {id} as {(read ? "read" : "unread")}",
-            cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
         return Ok();
     }
 
@@ -590,19 +587,10 @@ public class MailboxesController(ApplicationDbContext database, IMemoryCache cac
             {
                 var read = action == MailboxBulkAction.MarkRead;
 
-                await using var readTransaction = await database.Database.BeginTransactionAsync(cancellationToken);
+                // Not an admin action as anyone with access to the mailbox can change the read status
                 var changed = await messages.Where(message => message.IsRead != read)
                     .ExecuteUpdateAsync(set => set.SetProperty(message => message.IsRead, read)
                         .SetProperty(message => message.ReadSyncPending, true), cancellationToken);
-
-                if (changed > 0)
-                {
-                    await AuditAdmin(user,
-                        $"Marked {changed} messages in mailbox {id} as {(read ? "read" : "unread")}",
-                        cancellationToken);
-                }
-
-                await readTransaction.CommitAsync(cancellationToken);
 
                 logger.LogInformation("User {UserId} marked {Count} messages in mailbox {MailboxId} as {State}",
                     user.Id, changed, id, read ? "read" : "unread");
