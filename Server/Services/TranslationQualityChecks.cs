@@ -52,7 +52,7 @@ public static partial class TranslationQualityChecks
                 translatedRunes[0].Value is not (>= 0x10D0 and <= 0x10FF))
             {
                 problems[TranslationProblemKind.InitialCapitalization] =
-                    "Start the translation with a capital letter, as the source starts with a capital letter. " +
+                    "Start the translation with a capital letter, as the source does. " +
                     "Ignore this warning if capitalization is inappropriate in this language.";
             }
 
@@ -67,9 +67,10 @@ public static partial class TranslationQualityChecks
             {
                 problems[TranslationProblemKind.EndingPunctuation] = sourcePunctuation ?
                     "End the translation with punctuation, as the source ends with punctuation. " +
-                    "Use the punctuation appropriate for this language; it need not match the source symbol." :
+                    "Use the punctuation appropriate for this language; it does not need to match the source's " +
+                    "punctuation mark." :
                     "Remove the final punctuation, as the source does not end with punctuation. " +
-                    "Ignore this warning if the language requires it.";
+                    "Ignore this warning if this language requires final punctuation.";
             }
         }
 
@@ -77,7 +78,7 @@ public static partial class TranslationQualityChecks
         {
             problems[TranslationProblemKind.BbCodeTagSyntax] =
                 "Ensure the translation contains the same BBCode tags as the source and that any tags closed in " +
-                "the source are closed in the translation.";
+                "the source are also closed in the translation.";
         }
 
         if (checks.HasFlag(TranslationQualityCheck.ThriveBbCode) && HasThriveBbCodeProblems(source, translation))
@@ -85,7 +86,8 @@ public static partial class TranslationQualityChecks
             problems[TranslationProblemKind.ThriveBbCodeTagSyntax] =
                 "Ensure custom Thrive BBCode tags match the source: keep internal keys inside [thrive:input], " +
                 "[thrive:constant], and [thrive:icon] unchanged, keep 'type' attributes in [thrive:compound] and " +
-                "[thrive:resource] unchanged, and ensure all tags are closed properly.";
+                "[thrive:resource] and 'format' attributes in [thrive:constant] unchanged, and ensure all tags " +
+                "are closed properly.";
         }
 
         return problems;
