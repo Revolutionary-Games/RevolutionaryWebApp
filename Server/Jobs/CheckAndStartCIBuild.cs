@@ -223,9 +223,6 @@ public class CheckAndStartCIBuild
         {
             // Let all runners know about the newly created jobs
             await CiJob.NotifyNewJobs(notifications);
-
-            // This doesn't really do anything any more, but for future feature re-add is kept here
-            jobClient.Enqueue<HandleControlledServerJobsJob>(x => x.Execute(CancellationToken.None));
         }
         catch (Exception e)
         {
