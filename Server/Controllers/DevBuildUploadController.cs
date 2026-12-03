@@ -3,6 +3,7 @@ namespace RevolutionaryWebApp.Server.Controllers;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -23,14 +24,19 @@ using Services;
 using Shared;
 using Shared.Models;
 using Shared.Models.Enums;
+using SharedBase.Utilities;
 using Utilities;
+using FileAccess = DevCenterCommunication.Models.Enums.FileAccess;
 
 [APIKeyScope(APIKeyScope.Builds)]
 [ApiController]
 [Route("api/v1/devbuild")]
 public class DevBuildUploadController : Controller
 {
-    private const string DevBuildUploadProtectionPurposeString = "DevBuild.Upload.v1";
+    private const string DevBuildUploadProtectionPurposeString = "DevBuild.Upload.v2";
+    private const long MaxAnonymousCompressedBytes = 100L * GlobalConstants.MEBIBYTE;
+    private const long MaxAnonymousExpandedBytes = 1024L * GlobalConstants.MEBIBYTE;
+    private const string CompressedSizeError = "Anonymous uploads cannot exceed 100 MiB of compressed data.";
 
     /// <summary>
     ///   Platforms which we accept devbuilds for
@@ -94,7 +100,7 @@ public class DevBuildUploadController : Controller
             // Separate lookup is used here to avoid a collection scan from:
             // StorageItemVersions = e.StorageItem.StorageItemVersions.OrderByDescending(v => v.Version).Take(1)
 
-            upload = !await existing.IsUploaded(database);
+            upload = !anonymous && (existing.ConvertingToSecure || !await existing.IsUploaded(database));
         }
 
         return new DevBuildOfferResult { Upload = upload };
@@ -132,8 +138,8 @@ public class DevBuildUploadController : Controller
                     throw new NotLoadedModelNavigationException();
 
                 // TODO: this would be *really* nice to do in a combined query above
-                var version = await existing.StorageItem.GetHighestVersion(database);
-                if (version is { Uploading: false })
+                var version = await existing.StorageItem.GetHighestUploadedVersion(database);
+                if (version != null)
                     continue;
             }
 
@@ -169,8 +175,23 @@ public class DevBuildUploadController : Controller
         if (request.BuildHash.Contains('/'))
             return BadRequest("The hash contains an invalid character");
 
-        var existing = await database.DevBuilds.Include(d => d.StorageItem).Include(d => d.DehydratedObjects)
-            .FirstOrDefaultAsync(d => d.BuildHash == request.BuildHash && d.Platform == request.BuildPlatform);
+        if (anonymous && request.BuildSize > MaxAnonymousCompressedBytes)
+            return BadRequest(CompressedSizeError);
+
+        var cancellationToken = HttpContext.RequestAborted;
+        await using var transaction = database.Database.IsNpgsql() ?
+            await database.Database.BeginTransactionAsync(cancellationToken) : null;
+
+        var builds = database.Database.IsNpgsql() ?
+            database.DevBuilds.FromSqlInterpolated($"""
+                SELECT * FROM dev_builds
+                WHERE build_hash = {request.BuildHash} AND platform = {request.BuildPlatform}
+                FOR UPDATE
+                """) :
+            database.DevBuilds.Where(d => d.BuildHash == request.BuildHash && d.Platform == request.BuildPlatform);
+
+        var existing = await builds.Include(d => d.StorageItem).Include(d => d.DehydratedObjects)
+            .SingleOrDefaultAsync(cancellationToken);
 
         if (anonymous)
         {
@@ -188,12 +209,13 @@ public class DevBuildUploadController : Controller
                     existing.BuildHash);
 
                 existing.Anonymous = false;
+                existing.ConvertingToSecure = true;
 
                 // Clear verified status as the files are being replaced
                 existing.Verified = false;
                 existing.VerifiedById = null;
             }
-            else if (await existing.IsUploaded(database))
+            else if (!existing.ConvertingToSecure && await existing.IsUploaded(database))
             {
                 // This is an OK result so that the CI doesn't fail in case it ends up with a duplicate build
                 // If this is hit, this will actually fail in CI, but the offer mechanism should prevent this case
@@ -212,6 +234,7 @@ public class DevBuildUploadController : Controller
             };
         }
 
+        var newBuild = existing == null;
         if (existing == null)
         {
             var sanitizedPlatform = request.BuildPlatform.Replace("/", string.Empty);
@@ -252,25 +275,20 @@ public class DevBuildUploadController : Controller
                 Important = !anonymous && request.BuildBranch is "master" or "main",
             };
 
-            await database.DevBuilds.AddAsync(existing);
-            await database.SaveChangesAsync();
-
-            jobClient.Enqueue<CountFolderItemsJob>(x => x.Execute(folder.Id, CancellationToken.None));
+            await database.DevBuilds.AddAsync(existing, cancellationToken);
         }
 
         // Apply objects
 
-        var sha3Values = request.RequiredDehydratedObjects.ToList();
+        var sha3Values = request.RequiredDehydratedObjects.Distinct().ToArray();
+        var dehydrated = await database.DehydratedObjects
+            .Where(d => sha3Values.Contains(d.Sha3) && (anonymous ||
+                database.StorageItemVersions.Any(v => v.StorageItemId == d.StorageItemId &&
+                    !v.Uploading && !v.Deleted && v.StorageFile != null && !v.StorageFile.Uploading)))
+            .ToListAsync(cancellationToken);
 
-        // For efficiency with a separate DB server, do just a single query
-        var dehydrated = await database.DehydratedObjects.Where(d => sha3Values.Contains(d.Sha3)).ToListAsync();
-
-        // This linear scan should be efficient enough CPU-wise
-        if (sha3Values.Any(s => dehydrated.All(d => d.Sha3 != s)))
-            return BadRequest("One or more dehydrated object hashes doesn't exist");
-
-        if (sha3Values.Count != dehydrated.Count)
-            throw new Exception("Fetched sha3 list is different, this shouldn't happen");
+        if (sha3Values.Length != dehydrated.Count)
+            return BadRequest("One or more required dehydrated objects do not exist or have not finished uploading");
 
         foreach (var dehydratedObject in dehydrated)
             existing.DehydratedObjects.Add(dehydratedObject);
@@ -284,21 +302,18 @@ public class DevBuildUploadController : Controller
             DateTime.UtcNow + AppInfo.RemoteStorageUploadExpireTime,
             request.BuildSize);
 
-        await database.SaveChangesAsync();
+        await database.SaveChangesAsync(cancellationToken);
+        if (transaction != null)
+            await transaction.CommitAsync(cancellationToken);
+
+        if (newBuild)
+            jobClient.Enqueue<CountFolderItemsJob>(x => x.Execute(folder.Id, CancellationToken.None));
 
         logger.LogInformation("Upload of ({BuildHash} on {Platform}) starting from {RemoteIpAddress}",
             existing.BuildHash, existing.Platform, HttpContext.Connection.RemoteIpAddress);
 
-        if (file.Size == null)
-        {
-            // Should not happen, can be removed once Size is no longer nullable
-            throw new Exception("this shouldn't happen");
-        }
-
-        return new DevBuildUploadResult(remoteStorage.CreatePresignedUploadURL(file.UploadPath,
-                AppInfo.RemoteStorageUploadExpireTime),
-            new StorageUploadVerifyToken(dataProtector, file.UploadPath, file.StoragePath,
-                file.Size.Value, file.Id, existing.Id, null, request.BuildZipHash).ToString());
+        return new DevBuildUploadResult(CreateUploadUrl(file, anonymous),
+            CreateVerificationToken(file, anonymous, existing.Id, null, request.BuildZipHash));
     }
 
     /// <summary>
@@ -314,6 +329,9 @@ public class DevBuildUploadController : Controller
 
         if (request.Objects.Count < 1)
             return BadRequest("Must provide at least one object to upload");
+
+        if (anonymous && request.Objects.Any(obj => obj.Size > MaxAnonymousCompressedBytes))
+            return BadRequest(CompressedSizeError);
 
         if (!remoteStorage.Configured)
         {
@@ -354,7 +372,8 @@ public class DevBuildUploadController : Controller
             var dehydrated = dehydratedAll.FirstOrDefault(d => d.Sha3 == obj.Sha3);
 
             // TODO: see if this IsUploaded check could load DB data from a single call to make fewer DB queries
-            if (dehydrated != null && await dehydrated.IsUploaded(database))
+            if (dehydrated?.StorageItem != null &&
+                await dehydrated.StorageItem.GetHighestUploadedVersion(database) != null)
             {
                 continue;
             }
@@ -404,9 +423,7 @@ public class DevBuildUploadController : Controller
                 obj.Sha3, HttpContext.Connection.RemoteIpAddress);
 
             result.Upload.Add(new DehydratedUploadResult.ObjectToUpload(obj.Sha3,
-                remoteStorage.CreatePresignedUploadURL(file.UploadPath, AppInfo.RemoteStorageUploadExpireTime),
-                new StorageUploadVerifyToken(dataProtector, file.UploadPath, file.StoragePath,
-                    file.Size.Value, file.Id, null, obj.Sha3, null).ToString()));
+                CreateUploadUrl(file, anonymous), CreateVerificationToken(file, anonymous, null, obj.Sha3, null)));
         }
 
         await database.SaveChangesAsync();
@@ -423,7 +440,6 @@ public class DevBuildUploadController : Controller
     [HttpPost("finish")]
     public async Task<IActionResult> FinishUpload([Required] [FromBody] TokenForm request)
     {
-        // TODO: could include the key info in the token
         var failResult = GetAccessStatus(out var anonymous);
         if (failResult != null)
             return failResult;
@@ -437,100 +453,146 @@ public class DevBuildUploadController : Controller
             };
         }
 
-        var decodedToken = StorageUploadVerifyToken.TryToLoadFromString(dataProtector, request.Token);
+        var token = StorageUploadVerifyToken.TryToLoadFromString(dataProtector, request.Token);
+        if (token?.AnonymousDevBuildUpload != anonymous)
+            return BadRequest("Invalid finished upload token for this authentication method");
 
-        if (decodedToken == null)
-            return BadRequest("Invalid finished upload token");
+        if (anonymous && token.FileSize > MaxAnonymousCompressedBytes)
+            return BadRequest(CompressedSizeError);
+
+        var cancellationToken = HttpContext.RequestAborted;
+        await using var transaction = database.Database.IsNpgsql() ?
+            await database.Database.BeginTransactionAsync(cancellationToken) : null;
+
+        DevBuild? build = null;
+        long storageItemId;
+        if (token.ParentId is { } buildId)
+        {
+            var builds = database.Database.IsNpgsql() ?
+                database.DevBuilds.FromSqlInterpolated($"SELECT * FROM dev_builds WHERE id = {buildId} FOR UPDATE") :
+                database.DevBuilds.Where(b => b.Id == buildId);
+            build = await builds.SingleOrDefaultAsync(cancellationToken);
+
+            if (build == null || (anonymous && !build.Anonymous))
+                return BadRequest("The build is missing or does not allow anonymous uploads");
+
+            storageItemId = build.StorageItemId;
+        }
+        else
+        {
+            var item = await database.DehydratedObjects.Where(o => o.Sha3 == token.UnGzippedHash)
+                .Select(o => (long?)o.StorageItemId).SingleOrDefaultAsync(cancellationToken);
+            if (item == null)
+                return BadRequest("The dehydrated object was not found");
+
+            storageItemId = item.Value;
+            if (database.Database.IsNpgsql())
+            {
+                // Serialize publication of this content-addressed object across concurrent upload grants.
+                await database.StorageItems.FromSqlInterpolated(
+                        $"SELECT * FROM storage_items WHERE id = {storageItemId} FOR UPDATE")
+                    .SingleAsync(cancellationToken);
+            }
+        }
+
+        var versions = database.StorageItemVersions.Where(v => v.StorageItemId == storageItemId);
+        var target = await versions.Include(v => v.StorageFile)
+            .SingleOrDefaultAsync(v => v.StorageFileId == token.FileId, cancellationToken);
+        if (target?.StorageFile == null || target.Deleted || !remoteStorage.TokenMatchesFile(token, target.StorageFile))
+            return BadRequest("Invalid storage file for this upload");
+
+        if (!target.Uploading)
+            return Ok();
+
+        if (build == null && await versions.AnyAsync(v => !v.Uploading && !v.Deleted, cancellationToken))
+            return Ok();
+
+        if (build != null && await versions.AnyAsync(v => v.Version > target.Version, cancellationToken))
+        {
+            return Conflict("A newer build upload has started. Finish the most recent upload.");
+        }
 
         StorageFile file;
         try
         {
-            file = await remoteStorage.HandleFinishedUploadToken(database, decodedToken);
+            file = await remoteStorage.HandleFinishedUploadToken(database, token);
         }
-        catch (Exception e)
+        catch (Exception e) when (e is not OperationCanceledException)
         {
-            logger.LogWarning(e, "Failed to check upload token / resulting file");
-            return BadRequest("Failed to verify that uploaded file is valid");
+            logger.LogWarning(e, "Failed to verify the result of the upload");
+            return BadRequest("Failed to verify that the uploaded file is valid");
         }
 
-        DevBuild? build = null;
-
-        if (decodedToken.ParentId != null)
-        {
-            // This is used in the token here to store the devbuild ID
-            build = await database.DevBuilds.FindAsync(decodedToken.ParentId.Value);
-
-            if (build == null)
-                return BadRequest("No build found with id in token");
-
-            if (anonymous && !build.Anonymous)
-            {
-                return BadRequest("Can't upload over a non-anonymous build without a key");
-            }
-        }
-
-        // Check that item hash matches
-        string actualHash;
-        string expectedHash;
         try
         {
-            if (string.IsNullOrEmpty(decodedToken.UnGzippedHash))
-            {
-                expectedHash = decodedToken.PlainFileHash ??
-                    throw new Exception("plain file hash is needed if gzipped hash is not provided");
-                actualHash = await remoteStorage.ComputeSha3OfObject(file.StoragePath);
-            }
-            else
-            {
-                expectedHash = decodedToken.UnGzippedHash;
-                actualHash = await remoteStorage.ComputeSha3UnZippedObject(file.StoragePath);
-            }
+            // Validate the immutable copy as well as the staging object checked by HandleFinishedUploadToken.
+            if (anonymous && await remoteStorage.GetObjectSize(file.StoragePath) != token.FileSize)
+                throw new InvalidDataException("The copied upload differs from the declared size.");
+
+            var actualHash = token.UnGzippedHash == null ?
+                await remoteStorage.ComputeSha3OfObject(file.StoragePath) :
+                await remoteStorage.ComputeSha3UnZippedObject(file.StoragePath,
+                    anonymous ? MaxAnonymousExpandedBytes : null, cancellationToken);
+
+            if (actualHash != (token.UnGzippedHash ?? token.PlainFileHash))
+                throw new InvalidDataException("The uploaded file hash does not match.");
         }
         catch (Exception e)
         {
-            logger.LogWarning(e, "Hash calculation failed");
-            return BadRequest("Failed to calculate uploaded file hash");
-        }
+            logger.LogWarning(e, "Failed to validate uploaded file {StorageFileId}", file.Id);
+            await DeleteRejectedUpload(file.StoragePath);
 
-        if (actualHash != expectedHash)
-        {
-            // Delete the uploaded file to not leave it hanging around
-            await remoteStorage.DeleteObject(file.StoragePath);
-            return BadRequest("Uploaded file hash doesn't match the expected value");
+            if (cancellationToken.IsCancellationRequested)
+                cancellationToken.ThrowIfCancellationRequested();
+
+            return BadRequest(e is InvalidDataException && anonymous && token.UnGzippedHash != null ?
+                "The uploaded object is invalid or exceeds 1 GiB when decompressed." :
+                "Failed to verify that the uploaded file is valid");
         }
 
         if (build != null)
         {
-            // Update build hash if this is the latest version
-            var highestVersion = await database.StorageItemVersions
-                .Where(s => s.StorageItemId == build.StorageItemId).MaxAsync(s => s.Version);
-
-            if (file.StorageItemVersions.Max(s => s.Version) >= highestVersion)
-            {
-                if (string.IsNullOrEmpty(decodedToken.PlainFileHash))
-                {
-                    // TODO: make sure that this is now correct. This print was happening all the time
-                    // So I changed this to only be printed in the error case -hhyyrylainen
-                    logger.LogError("Can't set hash for build {Id} as it wasn't correctly in token", build.Id);
-                    build.BuildZipHash = "missing hash when uploading";
-                }
-                else
-                {
-                    build.BuildZipHash = decodedToken.PlainFileHash;
-                }
-            }
-            else
-            {
-                logger.LogInformation("Uploaded a non-highest version item, not updating hash");
-            }
+            build.BuildZipHash = token.PlainFileHash!;
+            build.ConvertingToSecure = false;
         }
 
         await remoteStorage.PerformFileUploadSuccessActions(file, database);
-        await database.SaveChangesAsync();
+        await database.SaveChangesAsync(cancellationToken);
+        if (transaction != null)
+            await transaction.CommitAsync(cancellationToken);
 
         logger.LogInformation("DevBuild item ({StoragePath}) is now uploaded", file.StoragePath);
-
         return Ok();
+    }
+
+    private string CreateUploadUrl(StorageFile file, bool anonymous)
+    {
+        return anonymous ?
+            remoteStorage.CreateSizeBoundPresignedUploadURL(file.UploadPath, AppInfo.RemoteStorageUploadExpireTime,
+                file.Size!.Value) :
+            remoteStorage.CreatePresignedUploadURL(file.UploadPath, AppInfo.RemoteStorageUploadExpireTime);
+    }
+
+    private string CreateVerificationToken(StorageFile file, bool anonymous, long? buildId, string? objectHash,
+        string? buildHash)
+    {
+        return new StorageUploadVerifyToken(dataProtector, file.UploadPath, file.StoragePath, file.Size!.Value,
+            file.Id, buildId, objectHash, buildHash)
+        {
+            AnonymousDevBuildUpload = anonymous,
+        }.ToString();
+    }
+
+    private async Task DeleteRejectedUpload(string path)
+    {
+        try
+        {
+            await remoteStorage.DeleteObject(path);
+        }
+        catch (Exception e)
+        {
+            logger.LogWarning(e, "Failed to clean up rejected dev build upload at {StoragePath}", path);
+        }
     }
 
     /// <summary>
