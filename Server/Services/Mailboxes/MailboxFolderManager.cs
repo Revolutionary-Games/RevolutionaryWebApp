@@ -98,8 +98,7 @@ public class MailboxFolderManager(MailboxConnections connections, ILogger<Mailbo
         }
         catch (Exception e) when (IsServerError(e))
         {
-            logger.LogWarning("Creating an IMAP folder in mailbox {MailboxId} failed: {ErrorType}", mailbox.Id,
-                e.GetType().Name);
+            logger.LogWarning(e, "Creating an IMAP folder in mailbox {MailboxId} failed", mailbox.Id);
             throw new MailboxFolderException("The mail server could not create the folder. Try again later.");
         }
     }
@@ -154,8 +153,7 @@ public class MailboxFolderManager(MailboxConnections connections, ILogger<Mailbo
         }
         catch (Exception e) when (IsServerError(e))
         {
-            logger.LogWarning("Deleting an IMAP folder in mailbox {MailboxId} failed: {ErrorType}", mailbox.Id,
-                e.GetType().Name);
+            logger.LogWarning(e, "Deleting an IMAP folder in mailbox {MailboxId} failed", mailbox.Id);
             throw new MailboxFolderException("The mail server could not delete the folder. Try again later.");
         }
     }
@@ -223,8 +221,7 @@ public class MailboxFolderManager(MailboxConnections connections, ILogger<Mailbo
         }
         catch (Exception e) when (IsServerError(e))
         {
-            logger.LogWarning("Renaming an IMAP folder in mailbox {MailboxId} failed: {ErrorType}", mailbox.Id,
-                e.GetType().Name);
+            logger.LogWarning(e, "Renaming an IMAP folder in mailbox {MailboxId} failed", mailbox.Id);
             throw new MailboxFolderException("The mail server could not rename the folder. Try again later.");
         }
     }

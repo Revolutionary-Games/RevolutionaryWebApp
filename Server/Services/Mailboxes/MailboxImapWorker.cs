@@ -58,7 +58,7 @@ public class MailboxImapWorker(IServiceScopeFactory scopes, IConfiguration confi
             }
             catch (Exception e)
             {
-                logger.LogError("Mailbox synchronization round failed: {ErrorType}", e.GetType().Name);
+                logger.LogError(e, "Mailbox synchronization round failed");
                 delay = TimeSpan.FromMinutes(1);
             }
 

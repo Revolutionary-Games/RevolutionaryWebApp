@@ -105,14 +105,13 @@ public class MailboxSynchronizer(IServiceScopeFactory scopes, MailboxConnections
                 firstFailure ??= DateTime.UtcNow;
                 if (DateTime.UtcNow - firstFailure >= ConnectionRetryWindow)
                 {
-                    logger.LogError(
-                        "Mailbox {MailboxId} could not synchronize for three minutes. Releasing the IMAP lock. " +
-                        "Last error: {ErrorType}", mailbox.Id, e.GetType().Name);
+                    logger.LogError(e,
+                        "Mailbox {MailboxId} could not synchronize for three minutes. Releasing the IMAP lock",
+                        mailbox.Id);
                     return false;
                 }
 
-                logger.LogDebug("IMAP synchronization attempt failed for mailbox {MailboxId}: {ErrorType}",
-                    mailbox.Id, e.GetType().Name);
+                logger.LogDebug(e, "IMAP synchronization attempt failed for mailbox {MailboxId}", mailbox.Id);
                 await Task.Delay(TimeSpan.FromSeconds(15), cancellationToken);
             }
         }
@@ -494,8 +493,7 @@ public class MailboxSynchronizer(IServiceScopeFactory scopes, MailboxConnections
             catch (Exception e) when (e is CommandException or InvalidOperationException or NotSupportedException
                                           or FolderNotFoundException)
             {
-                logger.LogWarning("IMAP move failed for message {MessageId}: {ErrorType}", change.Id,
-                    e.GetType().Name);
+                logger.LogWarning(e, "IMAP move failed for message {MessageId}", change.Id);
                 await message.ExecuteUpdateAsync(set => set
                         .SetProperty(row => row.PendingMove, (MailboxFolderKind?)null)
                         .SetProperty(row => row.PendingMoveFolderId, (long?)null)

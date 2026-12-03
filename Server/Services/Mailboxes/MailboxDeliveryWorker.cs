@@ -34,7 +34,7 @@ public class MailboxDeliveryWorker(IServiceScopeFactory scopes, ILogger<MailboxD
             }
             catch (Exception e)
             {
-                logger.LogError("Mailbox delivery worker failed: {ErrorType}", e.GetType().Name);
+                logger.LogError(e, "Mailbox delivery worker failed");
             }
 
             await Task.Delay(TimeSpan.FromSeconds(10), stoppingToken);

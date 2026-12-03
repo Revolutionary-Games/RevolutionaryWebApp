@@ -48,6 +48,14 @@ public class MailboxConnections(IDataProtectionProvider dataProtection, IConfigu
         await client.AuthenticateAsync(mailbox.Address!, password, cancellationToken);
     }
 
+    public string DescribeDeliveryServer(Mailbox? mailbox)
+    {
+        if (mailbox == null)
+            return Configured ? $"{Host}:{Port}" : "not configured";
+
+        return $"{mailbox.SmtpHost}:{mailbox.SmtpPort}";
+    }
+
     public Task ConnectDelivery(SmtpClient client, Mailbox? mailbox, CancellationToken cancellationToken)
     {
         if (mailbox == null)

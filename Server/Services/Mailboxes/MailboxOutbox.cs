@@ -2,10 +2,12 @@ namespace RevolutionaryWebApp.Server.Services.Mailboxes;
 
 using System;
 using System.Linq;
+using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 using MailKit;
 using MailKit.Net.Smtp;
+using MailKit.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Models;
@@ -18,6 +20,8 @@ public class MailboxOutbox(ApplicationDbContext database, MailboxConnections con
     private const string UnconfirmedDelivery = "The SMTP server may have accepted the message. Verify before retrying.";
     private const int AdminDailyEmails = 100;
     private const int UserDailyEmails = 10;
+
+    private static readonly TimeSpan DeliveryTimeout = TimeSpan.FromMinutes(2);
 
     public async Task<bool> Queue(MailboxDelivery delivery, long userId, bool admin, string? auditAction,
         CancellationToken cancellationToken)
@@ -184,6 +188,24 @@ public class MailboxOutbox(ApplicationDbContext database, MailboxConnections con
         await transaction.CommitAsync(cancellationToken);
     }
 
+    private static string DescribeFailure(Exception exception, string stage, bool timedOut)
+    {
+        var problem = exception switch
+        {
+            _ when timedOut => $"timed out after {DeliveryTimeout.TotalMinutes:0} minutes",
+            AuthenticationException => "the SMTP server rejected the login credentials",
+            SmtpCommandException command => $"the SMTP server responded with {(int)command.StatusCode} " +
+                $"({command.ErrorCode})",
+            SmtpProtocolException => "the SMTP server sent an invalid response",
+            SslHandshakeException => "the TLS handshake failed",
+            SocketException socket => $"a network error occurred ({socket.SocketErrorCode})",
+            TimeoutException => "the network operation timed out",
+            _ => $"an unexpected error occurred ({exception.GetType().Name})",
+        };
+
+        return $"SMTP delivery failed while {stage}: {problem}. See the server log for details.";
+    }
+
     private Task<bool> CanSendFrom(MailboxDelivery delivery, CancellationToken cancellationToken)
     {
         if (delivery.MailboxId == null)
@@ -207,15 +229,19 @@ public class MailboxOutbox(ApplicationDbContext database, MailboxConnections con
     private async Task Deliver(MailboxDelivery delivery, long userId, bool admin, CancellationToken cancellationToken)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromMinutes(2));
+        timeout.CancelAfter(DeliveryTimeout);
+        await using var client = new SmtpClient();
         var submitted = false;
+        var stage = "loading the message";
 
         try
         {
             using var message = await MailboxMime.Load(delivery.Mime, timeout.Token);
-            await using var client = new SmtpClient();
+
+            stage = "connecting to the SMTP server";
             await connections.ConnectDelivery(client, delivery.Mailbox, timeout.Token);
 
+            stage = "checking sending access";
             if (!await CanDeliver(delivery, timeout.Token))
             {
                 await Finish(delivery, MailboxDeliveryStatus.Failed, "Mailbox sending access changed.", false,
@@ -223,10 +249,12 @@ public class MailboxOutbox(ApplicationDbContext database, MailboxConnections con
                 return;
             }
 
+            stage = "recording the submission start";
             if (!await BeginSubmission(delivery, userId, admin, timeout.Token))
                 return;
 
             submitted = true;
+            stage = "sending the message";
 
             await client.SendAsync(message, timeout.Token);
         }
@@ -238,12 +266,22 @@ public class MailboxOutbox(ApplicationDbContext database, MailboxConnections con
                 SmtpErrorCode.MessageNotAccepted,
             };
 
+            // ConnectDelivery both connects and authenticates, so refine the stage from the client state
+            if (stage == "connecting to the SMTP server" && client.IsConnected)
+                stage = "authenticating with the SMTP server";
+
+            var timedOut = e is OperationCanceledException && timeout.IsCancellationRequested;
             var unknown = submitted && !rejected;
             var outage = !rejected || (int)((SmtpCommandException)e).StatusCode < 500;
-            logger.LogWarning("Mailbox delivery {DeliveryId} failed: {ErrorType}", delivery.Id, e.GetType().Name);
+
+            logger.LogWarning(e,
+                "Mailbox delivery {DeliveryId} (mailbox {MailboxId}, server {Server}) failed while {Stage}" +
+                " (timed out: {TimedOut}, submitted: {Submitted})",
+                delivery.Id, delivery.MailboxId?.ToString() ?? "default", connections.DescribeDeliveryServer(
+                    delivery.Mailbox), stage, timedOut, submitted);
+
             await Finish(delivery, unknown ? MailboxDeliveryStatus.DeliveryUnknown : MailboxDeliveryStatus.Failed,
-                unknown ? UnconfirmedDelivery : "SMTP delivery failed. Check the mailbox settings and server logs.",
-                outage, cancellationToken);
+                unknown ? UnconfirmedDelivery : DescribeFailure(e, stage, timedOut), outage, cancellationToken);
 
             return;
         }
