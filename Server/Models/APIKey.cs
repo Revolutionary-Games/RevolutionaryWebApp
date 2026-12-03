@@ -31,6 +31,8 @@ public class APIKey : IContainsHashedLookUps, IUpdateNotifications
     public long UserId { get; set; }
     public User User { get; set; } = null!;
 
+    // TODO (#1449): return the secret at issuance and retain only a cryptographic verifier in the database.
+    // https://github.com/Revolutionary-Games/RevolutionaryWebApp/issues/1449
     [JsonIgnore]
     [MaxLength(36)]
     public string Secret { get; set; } = string.Empty;

@@ -20,6 +20,8 @@ using Utilities;
 [Index(nameof(HashedId), IsUnique = true)]
 public class Session : IContainsHashedLookUps, IUpdateNotifications
 {
+    // TODO (#1449): issue a separate random cookie bearer value and store only its cryptographic verifier.
+    // https://github.com/Revolutionary-Games/RevolutionaryWebApp/issues/1449
     [Key]
     [HashedLookUp]
     public Guid Id { get; set; } = Guid.NewGuid();
