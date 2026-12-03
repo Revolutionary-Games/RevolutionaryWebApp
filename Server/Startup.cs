@@ -66,6 +66,7 @@ public class Startup
     public void ConfigureServices(IServiceCollection services)
     {
         services.AddOptions();
+        services.AddHttpContextAccessor();
 
         ConnectionMultiplexer? redis = null;
         if (!string.IsNullOrEmpty(SharedStateRedisConnectionString))

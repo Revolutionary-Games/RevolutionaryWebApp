@@ -6,6 +6,8 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Linq;
 using System.Security.Claims;
 using System.Text;
+using Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
@@ -50,9 +52,11 @@ public class TokenGenerator : JwtBase, ITokenGenerator
 {
     private readonly int csrfExpiry;
     private readonly SigningCredentials signingCredentials;
+    private readonly IHttpContextAccessor httpContext;
 
-    public TokenGenerator(IConfiguration configuration) : base(configuration)
+    public TokenGenerator(IConfiguration configuration, IHttpContextAccessor httpContext) : base(configuration)
     {
+        this.httpContext = httpContext;
         csrfExpiry = configuration.GetValue<int>("CSRF:Expiry");
 
         signingCredentials = new SigningCredentials(new SymmetricSecurityKey(CSRFSecret),
@@ -66,6 +70,19 @@ public class TokenGenerator : JwtBase, ITokenGenerator
             new("LoggedIn", user != null ? "true" : "false"),
             new("UserId", UserIdFromPotentiallyNull(user)),
         };
+
+        if (user == null)
+        {
+            // Anonymous tokens are bound to the client address (no cookies are issued to anonymous visitors)
+            var binding = AnonymousCsrfBinding.GetBinding(httpContext.HttpContext, CSRFSecret);
+            if (binding != null)
+            {
+                claims.Add(new Claim(AnonymousCsrfBinding.BindingClaim, binding));
+
+                // Address-bound tokens are rendered into the page, so it must not be stored in shared caches
+                httpContext.HttpContext!.Response.Headers.CacheControl = "private, no-store";
+            }
+        }
 
         var token = new JwtSecurityToken(Issuer, string.Empty, claims, null, GetCSRFTokenExpiry(),
             signingCredentials);
@@ -85,10 +102,13 @@ public class TokenVerifier : JwtBase, ITokenVerifier
     private readonly ILogger<TokenVerifier> logger;
 
     private readonly TokenValidationParameters validationParameters;
+    private readonly IHttpContextAccessor httpContext;
 
-    public TokenVerifier(IConfiguration configuration, ILogger<TokenVerifier> logger) : base(configuration)
+    public TokenVerifier(IConfiguration configuration, ILogger<TokenVerifier> logger, IHttpContextAccessor httpContext)
+        : base(configuration)
     {
         this.logger = logger;
+        this.httpContext = httpContext;
 
         validationParameters = CreateValidationParameters(CSRFSecret, Issuer);
     }
@@ -130,10 +150,17 @@ public class TokenVerifier : JwtBase, ITokenVerifier
             if (validatedToken == null)
                 return false;
 
+            var claimUserId = principal.Claims.First(c => c.Type == "UserId").Value;
+            if (claimUserId == "null")
+            {
+                var binding = AnonymousCsrfBinding.GetBinding(httpContext.HttpContext, CSRFSecret);
+                if (binding == null || principal.FindFirst(AnonymousCsrfBinding.BindingClaim)?.Value != binding)
+                    return false;
+            }
+
             if (verifyUser)
             {
                 // In some rare cases (like signup), we don't really care who is making the request
-                var claimUserId = principal.Claims.First(c => c.Type == "UserId").Value;
                 var requiredId = UserIdFromPotentiallyNull(requiredUser);
                 if (claimUserId != requiredId)
                 {
