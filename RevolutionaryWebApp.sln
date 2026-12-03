@@ -36,6 +36,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ScriptsBase", "Revolutionar
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DevCenterCommunication", "RevolutionaryGamesCommon\DevCenterCommunication\DevCenterCommunication.csproj", "{D782C2EF-CD26-4B8C-9AA5-3805BC940128}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CIExecutor.Tests", "CIExecutor.Tests\CIExecutor.Tests.csproj", "{674D7C4B-9AC9-4EC3-B106-F3A9AC387803}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -250,6 +252,18 @@ Global
 		{D782C2EF-CD26-4B8C-9AA5-3805BC940128}.Release|x64.Build.0 = Release|Any CPU
 		{D782C2EF-CD26-4B8C-9AA5-3805BC940128}.Release|x86.ActiveCfg = Release|Any CPU
 		{D782C2EF-CD26-4B8C-9AA5-3805BC940128}.Release|x86.Build.0 = Release|Any CPU
+		{674D7C4B-9AC9-4EC3-B106-F3A9AC387803}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{674D7C4B-9AC9-4EC3-B106-F3A9AC387803}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{674D7C4B-9AC9-4EC3-B106-F3A9AC387803}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{674D7C4B-9AC9-4EC3-B106-F3A9AC387803}.Debug|x64.Build.0 = Debug|Any CPU
+		{674D7C4B-9AC9-4EC3-B106-F3A9AC387803}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{674D7C4B-9AC9-4EC3-B106-F3A9AC387803}.Debug|x86.Build.0 = Debug|Any CPU
+		{674D7C4B-9AC9-4EC3-B106-F3A9AC387803}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{674D7C4B-9AC9-4EC3-B106-F3A9AC387803}.Release|Any CPU.Build.0 = Release|Any CPU
+		{674D7C4B-9AC9-4EC3-B106-F3A9AC387803}.Release|x64.ActiveCfg = Release|Any CPU
+		{674D7C4B-9AC9-4EC3-B106-F3A9AC387803}.Release|x64.Build.0 = Release|Any CPU
+		{674D7C4B-9AC9-4EC3-B106-F3A9AC387803}.Release|x86.ActiveCfg = Release|Any CPU
+		{674D7C4B-9AC9-4EC3-B106-F3A9AC387803}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
