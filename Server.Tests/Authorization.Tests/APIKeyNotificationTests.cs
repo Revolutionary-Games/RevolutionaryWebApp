@@ -33,7 +33,7 @@ public class APIKeyNotificationTests
         });
         var groups = Substitute.For<IGroupManager>();
         using var hub = new NotificationsHub(NullLogger<NotificationsHub>.Instance,
-            Substitute.For<ITokenVerifier>(), database);
+            Substitute.For<ITokenVerifier>(), database, Substitute.For<IHubConnectionLimiter>());
         hub.Context = context;
         hub.Groups = groups;
 
@@ -117,7 +117,7 @@ public class APIKeyNotificationTests
         });
         var groups = Substitute.For<IGroupManager>();
         var hub = new NotificationsHub(NullLogger<NotificationsHub>.Instance,
-            Substitute.For<ITokenVerifier>(), database)
+            Substitute.For<ITokenVerifier>(), database, Substitute.For<IHubConnectionLimiter>())
         {
             Context = context,
             Groups = groups,
