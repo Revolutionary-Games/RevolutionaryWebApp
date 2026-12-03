@@ -50,6 +50,7 @@ public class ImageProxyControllerTests
         Assert.Equal(StatusCodes.Status404NotFound, Assert.IsType<ObjectResult>(result).StatusCode);
         Assert.Equal(["maxresdefault", "hqdefault", "mqdefault", "default"], handler.Requested);
         Assert.Equal(["FAIL"], StoredValues(database));
+
         // Browser caching of a missing thumbnail matches the server-side failure cache time (10 minutes)
         Assert.Equal("public, max-age=600", controller.Response.Headers.CacheControl.ToString());
     }
