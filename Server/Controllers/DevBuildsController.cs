@@ -298,22 +298,22 @@ public class DevBuildsController : Controller
         if (string.IsNullOrWhiteSpace(build.Description))
             return BadRequest("BOTD build must have a description");
 
+        var siblings = await GetSiblingBuilds(build);
+        if (siblings.Any(sibling => sibling.Anonymous && !sibling.Verified))
+            return BadRequest("Verify all sibling builds before making this build the Build of the Day.");
+
+        if (build.ConvertingToSecure || siblings.Any(sibling => sibling.ConvertingToSecure))
+            return Conflict(DevBuild.SecureUpdateMessage);
+
         var user = HttpContext.AuthenticatedUser()!;
         logger.LogInformation("Build {Id} will be set as the BOTD by {Email}", build.Id, user.Email);
 
         // Unmark all BOTD of the day builds
         await RemoveAllBOTDStatuses();
 
-        foreach (var sibling in await GetSiblingBuilds(build))
+        foreach (var sibling in siblings)
         {
             logger.LogInformation("Marking sibling devbuild {Id} as BOTD as well", sibling.Id);
-
-            if (sibling.Verified != build.Verified)
-            {
-                logger.LogInformation("Setting sibling build verified status the same before BOTD status set");
-                sibling.Verified = build.Verified;
-                sibling.VerifiedById = build.VerifiedById;
-            }
 
             sibling.BuildOfTheDay = true;
             sibling.Important = true;
