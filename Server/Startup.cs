@@ -351,10 +351,6 @@ public class Startup
         services.AddScoped<IMediaStorage, MediaStorage>();
         services.AddScoped<IDevForumAPI, DevForumAPI>();
         services.AddScoped<ICommunityForumAPI, CommunityForumAPI>();
-        services.AddScoped<RemoteServerHandler>();
-        services.AddScoped<IEC2Controller, EC2Controller>();
-        services.AddScoped<IControlledServerSSHAccess, ControlledServerSSHAccess>();
-        services.AddScoped<IExternalServerSSHAccess, ExternalServerSSHAccess>();
         services.AddScoped<IGithubCommitStatusReporter, GithubCommitStatusReporter>();
         services.AddScoped<ITranslationGithubTokenProvider, TranslationGithubTokenProvider>();
         services.AddScoped<DiscordNotifications>();
@@ -655,16 +651,17 @@ public class Startup
     private void SetupDefaultJobs(IConfigurationSection configurationSection)
     {
         RecurringJob.RemoveIfExists("CreateBackupJob.Execute");
+        RecurringJob.RemoveIfExists("RunMarkedServerMaintenanceJob.Execute");
+        RecurringJob.RemoveIfExists("ScheduleServerMaintenanceJob.Execute");
+        RecurringJob.RemoveIfExists("TerminateLongStoppedServersJob.Execute");
+        RecurringJob.RemoveIfExists("DetectLeftOnServersJob.Execute");
+        RecurringJob.RemoveIfExists("DetectStuckServersJob.Execute");
 
         AddJobHelper<TwoFactorRecoveryJob>("*/5 * * * *");
         AddJobHelper<SessionCleanupJob>(configurationSection["SessionCleanupJob"]);
         AddJobHelper<RefreshPatronsJob>(configurationSection["RefreshPatrons"]);
         AddJobHelper<RefreshLFSProjectFileTreesJob>(configurationSection["RefreshLFSFileTrees"]);
         AddJobHelper<RefreshLFSObjectStatisticsJob>(configurationSection["RefreshLFSObjectStatistics"]);
-        AddJobHelper<DetectStuckServersJob>(configurationSection["DetectStuckServers"]);
-        AddJobHelper<DetectLeftOnServersJob>(configurationSection["DetectLeftOnServers"]);
-        AddJobHelper<TerminateLongStoppedServersJob>(configurationSection["TerminateLongStoppedServers"]);
-        AddJobHelper<ScheduleServerMaintenanceJob>(configurationSection["ScheduleServerMaintenance"]);
         AddJobHelper<TimeoutInProgressClAsJob>(configurationSection["TimeoutInProgressCLAs"]);
         AddJobHelper<CancelStuckMultipartUploadsJob>(configurationSection["CancelStuckMultipartUploads"]);
         AddJobHelper<RemoveOldCompletedMultipartUploadsJob>(configurationSection["RemoveOldCompletedMultipartUploads"]);
@@ -672,7 +669,6 @@ public class Startup
             configurationSection["DeleteAbandonedInProgressCLASignatures"]);
         AddJobHelper<DeleteStackwalkToolResultsJob>(configurationSection["DeleteStackwalkToolResults"]);
         AddJobHelper<DeleteOldDisabledSymbolsJob>(configurationSection["DeleteOldDisabledSymbols"]);
-        AddJobHelper<RunMarkedServerMaintenanceJob>(configurationSection["RunMarkedServerMaintenance"]);
         AddJobHelper<RefreshFeedsJob>(configurationSection["RefreshFeeds"]);
         AddJobHelper<CleanOldDevBuildsJob>(configurationSection["CleanOldDevBuilds"]);
         AddJobHelper<DeleteFailedItemVersionUploadsJob>(configurationSection["DeleteFailedItemVersionUploads"]);
