@@ -21,6 +21,7 @@ using SixLabors.ImageSharp.Formats.Gif;
 using SixLabors.ImageSharp.Formats.Jpeg;
 using SixLabors.ImageSharp.Formats.Png;
 using SixLabors.ImageSharp.Formats.Webp;
+using SixLabors.ImageSharp.Memory;
 using SixLabors.ImageSharp.Processing;
 using SixLabors.ImageSharp.Processing.Processors.Quantization;
 using SixLabors.ImageSharp.Processing.Processors.Transforms;
@@ -140,7 +141,7 @@ public class ProcessUploadedImageJob
         {
             await using var readStream = await uploadFileStorage.GetObjectContent(processPath);
 
-            using var image = await Image.LoadAsync(readStream, cancellationToken);
+            using var image = await MediaImageDecodeLimits.DecodeAsync(readStream, cancellationToken);
 
             if (imageType == ".webp")
             {
@@ -235,6 +236,11 @@ public class ProcessUploadedImageJob
             mediaFile.OriginalWidth = image.Width;
             mediaFile.OriginalHeight = image.Height;
             logger.LogInformation("Successfully generated other resolutions for {Name}", mediaFile.Name);
+        }
+        catch (Exception e) when (e is InvalidDataException or InvalidMemoryOperationException)
+        {
+            logger.LogWarning(e, "Media image exceeded its decoding limits or was invalid");
+            success = false;
         }
         catch (NotSupportedException e)
         {
