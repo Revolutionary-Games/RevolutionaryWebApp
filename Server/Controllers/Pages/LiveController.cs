@@ -165,7 +165,7 @@ public class LiveController : Controller
 
             return View("Pages/_LivePage", pageRenderer.RenderNotFoundPage(parts, timer));
         }
-        
+
         if (disallowCaching)
         {
             HttpContext.Response.Headers.CacheControl = new CacheControlHeaderValue
