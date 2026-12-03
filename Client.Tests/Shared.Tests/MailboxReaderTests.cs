@@ -115,6 +115,7 @@ public class MailboxReaderTests : BunitContext
     public async Task OpensMessageWithSameIdAsFolderAndUpdatesReadHighlight()
     {
         ComponentFactories.AddStub<MediaQuery>();
+        JSInterop.SetupVoid("scrollToElement", "mailbox-message-view", true, "start").SetVoidResult();
         var http = Services.AddMockHttpClient();
         const string endpoint = "/api/v1/Mailboxes/7";
         http.When(endpoint).RespondJson(new MailboxInfo { Id = 7, Name = "Support", Active = true });
@@ -159,5 +160,7 @@ public class MailboxReaderTests : BunitContext
             Assert.Contains("New mail", reader.Find("tbody tr.table-active").TextContent);
             Assert.Empty(reader.FindAll("tbody tr.table-info"));
         });
+
+        JSInterop.VerifyInvoke("scrollToElement");
     }
 }
