@@ -115,7 +115,6 @@ public sealed class SubmoduleUrlCheckTests : IDisposable
 
     private readonly string repo;
     private readonly string library;
-    private readonly string nested;
 
     public SubmoduleUrlCheckTests()
     {
@@ -126,7 +125,7 @@ public sealed class SubmoduleUrlCheckTests : IDisposable
         Environment.SetEnvironmentVariable("GIT_CONFIG_KEY_1", $"url.{temporary.Path}/.insteadOf");
         Environment.SetEnvironmentVariable("GIT_CONFIG_VALUE_1", "https://github.com/test/");
 
-        nested = CreateRepo("nested");
+        CreateRepo("nested");
         library = CreateRepo("library");
         repo = CreateRepo("main");
     }
