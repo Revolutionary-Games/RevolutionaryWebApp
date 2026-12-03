@@ -71,7 +71,13 @@ public class TokenGenerator : JwtBase, ITokenGenerator
             new("UserId", UserIdFromPotentiallyNull(user)),
         };
 
-        if (user == null)
+        if (user != null)
+        {
+            // User tokens are rendered into pages together with private profile data, so those pages must never be
+            // stored in any cache
+            httpContext.HttpContext?.Response.Headers.CacheControl = "private, no-store";
+        }
+        else
         {
             // Anonymous tokens are bound to the client address (no cookies are issued to anonymous visitors)
             var binding = AnonymousCsrfBinding.GetBinding(httpContext.HttpContext, CSRFSecret);
