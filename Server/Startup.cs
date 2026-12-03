@@ -90,6 +90,8 @@ public class Startup
         }
 
         services.AddSingleton<IDownloadQuota, DownloadQuota>();
+        services.AddSingleton<IHubConnectionLimiter, HubConnectionLimiter>();
+        services.AddHostedService<HubConnectionLeaseRefresher>();
 
         // This has to be always created when not needed to make EF tool work
         services.AddDbContextPool<ProtectionKeyContext>(opts =>

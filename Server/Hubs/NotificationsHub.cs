@@ -26,6 +26,7 @@ public class NotificationsHub : Hub<INotifications>
     private readonly ILogger<NotificationsHub> logger;
     private readonly ITokenVerifier csrfVerifier;
     private readonly ApplicationDbContext database;
+    private readonly IHubConnectionLimiter connectionLimiter;
 
     private readonly IReadOnlyCollection<Func<long, object>> launcherUpdateChannelMappers =
         new List<Func<long, object>>
@@ -40,11 +41,12 @@ public class NotificationsHub : Hub<INotifications>
         };
 
     public NotificationsHub(ILogger<NotificationsHub> logger, ITokenVerifier csrfVerifier,
-        ApplicationDbContext database)
+        ApplicationDbContext database, IHubConnectionLimiter connectionLimiter)
     {
         this.logger = logger;
         this.csrfVerifier = csrfVerifier;
         this.database = database;
+        this.connectionLimiter = connectionLimiter;
     }
 
     public override async Task OnConnectedAsync()
@@ -128,32 +130,31 @@ public class NotificationsHub : Hub<INotifications>
         if (connectedUser != null && session == null)
             throw new Exception("Logic error! user is not null but session is null");
 
-        Context.Items["User"] = connectedUser;
-        Context.Items["AuthorizationRefreshedAt"] = DateTime.UtcNow;
-
-        await base.OnConnectedAsync();
-
-        if (connectedUser == null)
+        // Logged-in users are limited per user (they can legitimately have many tabs open, possibly behind a shared
+        // IP), anonymous connections are limited per IP
+        if (!await connectionLimiter.TryAcquire(Context.ConnectionId, connectedUser, http?.Connection.RemoteIpAddress))
         {
-            await Clients.Caller.ReceiveOwnUserInfo(null);
+            logger.LogWarning("Rejecting notifications connection from {Address} (user: {UserId}) due to connection " +
+                "limit", http?.Connection.RemoteIpAddress, connectedUser?.Id);
+            throw new HubException(IHubConnectionLimiter.LimitReachedMessage);
         }
-        else
+
+        try
         {
-            if (session == null)
-                throw new Exception("logic error, session is null when connected user is not null");
-
-            // All sessions listen to notifications about them
-            await Groups.AddToGroupAsync(Context.ConnectionId,
-                NotificationGroups.SessionImportantMessage + session.Id);
-
-            await Clients.Caller.ReceiveOwnUserInfo(connectedUser.GetDTO(
-                connectedUser.AccessCachedGroupsOrThrow().HasGroup(GroupType.Admin) ?
-                    RecordAccessLevel.Admin :
-                    RecordAccessLevel.Private));
-
-            // Could send some user-specific notices here
-            // await Clients.Caller.ReceiveSiteNotice(SiteNoticeType.Primary, "hey you connected");
+            await FinishConnecting(connectedUser, session);
         }
+        catch
+        {
+            // OnDisconnectedAsync is not called when OnConnectedAsync fails, so the slot needs to be released here
+            await connectionLimiter.Release(Context.ConnectionId);
+            throw;
+        }
+    }
+
+    public override async Task OnDisconnectedAsync(Exception? exception)
+    {
+        await connectionLimiter.Release(Context.ConnectionId);
+        await base.OnDisconnectedAsync(exception);
     }
 
     public async Task JoinGroup(string groupName)
@@ -357,6 +358,39 @@ public class NotificationsHub : Hub<INotifications>
             return false;
 
         return user.AccessCachedGroupsOrThrow().HasGroup(group);
+    }
+
+    /// <summary>
+    ///   The rest of connection setup after the connection limit has been checked
+    /// </summary>
+    private async Task FinishConnecting(User? connectedUser, Session? session)
+    {
+        Context.Items["User"] = connectedUser;
+        Context.Items["AuthorizationRefreshedAt"] = DateTime.UtcNow;
+
+        await base.OnConnectedAsync();
+
+        if (connectedUser == null)
+        {
+            await Clients.Caller.ReceiveOwnUserInfo(null);
+        }
+        else
+        {
+            if (session == null)
+                throw new Exception("logic error, session is null when connected user is not null");
+
+            // All sessions listen to notifications about them
+            await Groups.AddToGroupAsync(Context.ConnectionId,
+                NotificationGroups.SessionImportantMessage + session.Id);
+
+            await Clients.Caller.ReceiveOwnUserInfo(connectedUser.GetDTO(
+                connectedUser.AccessCachedGroupsOrThrow().HasGroup(GroupType.Admin) ?
+                    RecordAccessLevel.Admin :
+                    RecordAccessLevel.Private));
+
+            // Could send some user-specific notices here
+            // await Clients.Caller.ReceiveSiteNotice(SiteNoticeType.Primary, "hey you connected");
+        }
     }
 
     /// <summary>
