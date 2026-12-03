@@ -18,12 +18,14 @@ public class TokenOrCookieAuthenticationMiddleware : BaseAuthenticationHelper
 {
     private readonly ILogger<TokenOrCookieAuthenticationMiddleware> logger;
     private readonly ApplicationDbContext database;
+    private readonly CustomMemoryCache cache;
 
     public TokenOrCookieAuthenticationMiddleware(ILogger<TokenOrCookieAuthenticationMiddleware> logger,
         ApplicationDbContext database, CustomMemoryCache memoryCache) : base(memoryCache)
     {
         this.logger = logger;
         this.database = database;
+        cache = memoryCache;
     }
 
     protected override async Task<bool> PerformAuthentication(HttpContext context)
@@ -76,17 +78,33 @@ public class TokenOrCookieAuthenticationMiddleware : BaseAuthenticationHelper
 
     private async Task<AuthMethodResult> CheckAPIKey(HttpContext context, string tokenValue)
     {
+        if (tokenValue.Length > AppInfo.MaxTokenLength)
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return AuthMethodResult.Error;
+        }
+
         var parts = tokenValue.Split(':');
         APIKey? key = null;
         if (parts.Length == 3 && parts[1].Length == 14 && parts[2].Length == 36)
         {
-            key = await database.APIKeys.WhereHashed(nameof(APIKey.Id), parts[1])
-                .Include(k => k.User).ThenInclude(u => u.AssociationMember).AsAsyncEnumerable()
-                .FirstOrDefaultAsync(k => SecurityHelpers.SlowEquals(k.Id, parts[1]), context.RequestAborted);
+            // Remember invalid keys for a little bit to avoid a lot of DB lookups if someone keeps retrying a bad key
+            var cacheKey = CustomMemoryCache.InvalidCredentialKey("api-key", tokenValue);
+            if (!cache.Cache.TryGetValue(cacheKey, out _))
+            {
+                key = await database.APIKeys.WhereHashed(nameof(APIKey.Id), parts[1])
+                    .Include(k => k.User).ThenInclude(u => u.AssociationMember).AsAsyncEnumerable()
+                    .FirstOrDefaultAsync(k => SecurityHelpers.SlowEquals(k.Id, parts[1]), context.RequestAborted);
+
+                if (key == null || !SecurityHelpers.SlowEquals(key.Secret, parts[2]))
+                {
+                    cache.RememberInvalidCredential(cacheKey);
+                    key = null;
+                }
+            }
         }
 
-        if (key == null || !SecurityHelpers.SlowEquals(key.Secret, parts[2]) ||
-            key.User.Suspended || key.ExpiresAt <= DateTime.UtcNow ||
+        if (key == null || key.User.Suspended || key.ExpiresAt <= DateTime.UtcNow ||
             !key.AllowsIP(context.Connection.RemoteIpAddress))
         {
             context.Response.StatusCode = StatusCodes.Status403Forbidden;

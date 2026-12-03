@@ -6,16 +6,19 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Primitives;
 using Models;
+using Services;
 using Shared;
 using Utilities;
 
 public class AccessCodeAuthenticationMiddleware : IMiddleware
 {
     private readonly ApplicationDbContext database;
+    private readonly CustomMemoryCache cache;
 
-    public AccessCodeAuthenticationMiddleware(ApplicationDbContext database)
+    public AccessCodeAuthenticationMiddleware(ApplicationDbContext database, CustomMemoryCache cache)
     {
         this.database = database;
+        this.cache = cache;
     }
 
     public async Task InvokeAsync(HttpContext context, RequestDelegate next)
@@ -29,9 +32,21 @@ public class AccessCodeAuthenticationMiddleware : IMiddleware
                 return;
             }
 
-            var usedCode =
-                await database.AccessKeys.WhereHashed(nameof(AccessKey.KeyCode), headerValues[0]!)
-                    .ToAsyncEnumerable().FirstOrDefaultAsync(k => k.KeyCode == headerValues[0], context.RequestAborted);
+            var code = headerValues[0]!;
+
+            // Caching is used here to remember bad keys for a little bit to reduce DB queries
+            var cacheKey = code.Length <= AppInfo.MaxTokenLength ?
+                CustomMemoryCache.InvalidCredentialKey("access-code", code) :
+                null;
+
+            AccessKey? usedCode = null;
+            if (cacheKey != null && !cache.Cache.TryGetValue(cacheKey, out _))
+            {
+                usedCode = await database.AccessKeys.WhereHashed(nameof(AccessKey.KeyCode), code)
+                    .ToAsyncEnumerable().FirstOrDefaultAsync(k => k.KeyCode == code, context.RequestAborted);
+                if (usedCode == null)
+                    cache.RememberInvalidCredential(cacheKey);
+            }
 
             if (usedCode == null)
             {
