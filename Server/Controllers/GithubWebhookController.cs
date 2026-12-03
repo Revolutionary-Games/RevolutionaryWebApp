@@ -25,11 +25,14 @@ using Services;
 using Shared;
 using Shared.Models;
 using SharedBase.Utilities;
+using StackExchange.Redis;
 
 [ApiController]
 [Route("api/v1/webhook/github")]
 public class GithubWebhookController : Controller
 {
+    private static readonly TimeSpan DeliveryRetention = TimeSpan.FromHours(48);
+
     private readonly ILogger<GithubWebhookController> logger;
 
     /// <summary>
@@ -38,10 +41,12 @@ public class GithubWebhookController : Controller
     private readonly NotificationsEnabledDb database;
 
     private readonly IBackgroundJobClient jobClient;
+    private readonly IConnectionMultiplexer? redis;
 
     public GithubWebhookController(ILogger<GithubWebhookController> logger, NotificationsEnabledDb database,
-        IBackgroundJobClient jobClient)
+        IBackgroundJobClient jobClient, IConnectionMultiplexer? redis = null)
     {
+        this.redis = redis;
         this.logger = logger;
         this.database = database;
         this.jobClient = jobClient;
@@ -60,6 +65,40 @@ public class GithubWebhookController : Controller
 
         var payload = await CheckSignature(hook);
 
+        var deliveries = redis?.GetDatabase();
+        if (deliveries == null)
+            return await DispatchDelivery(hook, payload);
+
+        // De-duplicate received webhooks
+        var deliveryId = Guid.TryParse(Request.Headers["X-GitHub-Delivery"], out var id) ?
+            id.ToString("N") : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(payload)));
+        var deliveryKey = new RedisKey($"GithubWebhook:Delivery:{deliveryId}");
+        var claim = Guid.NewGuid().ToString("N");
+        if (!await deliveries.StringSetAsync(deliveryKey, claim, DeliveryRetention, When.NotExists))
+            return Ok();
+
+        try
+        {
+            return await DispatchDelivery(hook, payload);
+        }
+        catch
+        {
+            // Release our own claim on failure so a subsequent delivery can retry.
+            try
+            {
+                await deliveries.LockReleaseAsync(deliveryKey, claim);
+            }
+            catch (Exception e)
+            {
+                logger.LogWarning(e, "Could not release the GitHub delivery claim {DeliveryId}", deliveryId);
+            }
+
+            throw;
+        }
+    }
+
+    private async Task<IActionResult> DispatchDelivery(GithubWebhook hook, string payload)
+    {
         GithubWebhookContent data;
         try
         {
