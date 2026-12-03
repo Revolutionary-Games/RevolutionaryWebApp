@@ -5,6 +5,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Threading.Tasks;
 using AngleSharp.Io;
 using Authorization;
+using Ganss.Xss;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.OutputCaching;
@@ -22,6 +23,13 @@ using Utilities;
 [Route("api/v1/[controller]")]
 public class FeedController : Controller
 {
+    private const string PlainTextType = "text/plain; charset=utf-8";
+
+    private const string FeedContentPolicy =
+        "sandbox; default-src 'none'; img-src https: http: data:; style-src 'unsafe-inline'; base-uri 'none'";
+
+    private static readonly HtmlSanitizer FeedSanitizer = CreateSanitizer();
+
     private readonly IConfiguration configuration;
     private readonly ApplicationDbContext database;
     private readonly CustomMemoryCache cache;
@@ -50,14 +58,18 @@ public class FeedController : Controller
     }
 
     [HttpGet("{name}")]
-    public async Task<ActionResult<string>> GetFeed([Required] string name)
+    public async Task<ActionResult<string>> GetFeed([Required] string name, bool textOnly = false)
     {
         if (name.Length > 200)
             return BadRequest("Too long name in request");
 
+        if (textOnly)
+            HttpContext.Response.Headers["X-Content-Type-Options"] = "nosniff";
+
+        HttpContext.Response.Headers.ContentSecurityPolicy = FeedContentPolicy;
         var headers = HttpContext.Response.GetTypedHeaders();
 
-        var cacheKey = $"feed/{name}";
+        var cacheKey = $"feed/v2/{textOnly}/{name}";
 
         // As we have dynamic expire times, we can't use the normal response caching here
         if (cache.Cache.TryGetValue(cacheKey, out object? rawCacheEntry) && rawCacheEntry is CacheEntry cacheEntry)
@@ -71,11 +83,9 @@ public class FeedController : Controller
             if (!cacheEntry.Success || cacheEntry.Content == null)
                 return NotFound("No such feed");
 
-            headers.ContentType = cacheEntry.ContentType;
-
             headers.Date = cacheEntry.ContentTime;
 
-            return cacheEntry.Content;
+            return Content(cacheEntry.Content, cacheEntry.ContentType?.ToString() ?? PlainTextType);
         }
 
         TimeSpan? cacheTime = null;
@@ -127,6 +137,15 @@ public class FeedController : Controller
             }
         }
 
+        if (textOnly)
+        {
+            headers.ContentType = MediaTypeHeaderValue.Parse(PlainTextType);
+        }
+        else if (content != null && headers.ContentType?.MediaType == MimeTypeNames.Html)
+        {
+            content = FeedSanitizer.SanitizeDocument(content);
+        }
+
         // Default cache when we don't find anything
         cacheTime ??= TimeSpan.FromSeconds(60);
 
@@ -148,7 +167,14 @@ public class FeedController : Controller
             return NotFound("No such feed");
         }
 
-        return content;
+        return Content(content, headers.ContentType?.ToString() ?? PlainTextType);
+    }
+
+    private static HtmlSanitizer CreateSanitizer()
+    {
+        var sanitizer = new HtmlSanitizer();
+        sanitizer.AllowedTags.UnionWith(["html", "head", "body", "title", "style"]);
+        return sanitizer;
     }
 
     private class CacheEntry

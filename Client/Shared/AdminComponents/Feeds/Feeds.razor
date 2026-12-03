@@ -46,7 +46,10 @@ else
                         <ItemExpander Expanded="@status.Expanded" />
                         <span class="ms-1">@item.Id</span>
                     </th>
-                    <td><a href="@($"/api/v1/feed/{item.Name}")" target="_blank">@item.Name</a></td>
+                    <td>
+                        <a href="@($"/api/v1/feed/{Uri.EscapeDataString(item.Name)}?textOnly=true")"
+                           target="_blank" rel="noopener">@item.Name</a>
+                    </td>
                     <td>@item.Url</td>
                     <td>
                         @if (item.ContentUpdatedAt != null)
@@ -58,7 +61,8 @@ else
                     <td>
                         @if (item.HasHtmlFeedItemEntryTemplate)
                         {
-                            <a href="@($"/api/v1/feed/{item.Name}{item.HtmlFeedVersionSuffix}")" target="_blank">Yes</a>
+                            <a href="@($"/api/v1/feed/{Uri.EscapeDataString(item.Name + item.HtmlFeedVersionSuffix)}?textOnly=true")"
+                               target="_blank" rel="noopener">Yes</a>
                         }
                     </td>
                     <td>@item.CacheTime</td>

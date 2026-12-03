@@ -48,7 +48,10 @@ else
                         <ItemExpander Expanded="@status.Expanded" />
                         <span class="ms-1">@item.Id</span>
                     </th>
-                    <td><a href="@($"/api/v1/feed/{item.Name}")" target="_blank">@item.Name</a></td>
+                    <td>
+                        <a href="@($"/api/v1/feed/{Uri.EscapeDataString(item.Name)}?textOnly=true")"
+                           target="_blank" rel="noopener">@item.Name</a>
+                    </td>
                     <td>
                         @if (item.ContentUpdatedAt != null)
                         {
