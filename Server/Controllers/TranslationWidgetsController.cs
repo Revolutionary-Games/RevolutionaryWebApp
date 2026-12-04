@@ -21,6 +21,7 @@ using SixLabors.ImageSharp.Drawing;
 using SixLabors.ImageSharp.Drawing.Processing;
 using SixLabors.ImageSharp.PixelFormats;
 using SixLabors.ImageSharp.Processing;
+using Utilities;
 using Color = SixLabors.ImageSharp.Color;
 
 /// <summary>
@@ -36,11 +37,6 @@ public class TranslationWidgetsController : Controller
 
     private const int BarWidth = 260;
     private const int RowHeight = 28;
-
-    private const string ProgressFontResourceName =
-        "RevolutionaryWebApp.Server.TranslationWidgets.Lato-Black.ttf";
-
-    private static readonly Lazy<FontFamily> ProgressFont = new(LoadProgressFont);
 
     private readonly ApplicationDbContext database;
 
@@ -72,6 +68,45 @@ public class TranslationWidgetsController : Controller
 
         Response.Headers.CacheControl = $"public, max-age={CacheSeconds}";
         return File(GeneratePngImage(progress.Value.Project.Name, progress.Value.Languages), "image/png");
+    }
+
+    /// <summary>
+    ///   16:10 overview card of the overall translation progress (suitable for social media previews)
+    /// </summary>
+    [HttpGet("{slug}/open-graph.{format:regex(^(png|webp)$)}")]
+    [OutputCache(Duration = CacheSeconds, VaryByQueryKeys = [nameof(slug)])]
+    public async Task<IActionResult> OverviewImage(string slug, string format, CancellationToken cancellationToken)
+    {
+        var progress = await LoadProgressDataAsync(slug, cancellationToken);
+        if (progress == null)
+            return NotFound();
+
+        var (project, languages) = progress.Value;
+        var strings = languages.Length > 0 ?
+            languages[0].Total :
+            await CountActiveStringsAsync(project.Id, cancellationToken);
+
+        var webp = format == "webp";
+        Response.Headers.CacheControl = $"public, max-age={CacheSeconds}";
+        return File(TranslationProgressImages.GenerateOverview(project.Name, strings, languages.Length,
+            TranslationProgressImages.CalculateOverallPercentage(languages), webp), GetImageType(webp));
+    }
+
+    /// <summary>
+    ///   Small README badge of the overall translation progress, the same size as the old shields.io badge
+    /// </summary>
+    [HttpGet("{slug}/badge.{format:regex(^(png|webp)$)}")]
+    [OutputCache(Duration = CacheSeconds, VaryByQueryKeys = [nameof(slug)])]
+    public async Task<IActionResult> Badge(string slug, string format, CancellationToken cancellationToken)
+    {
+        var progress = await LoadProgressDataAsync(slug, cancellationToken);
+        if (progress == null)
+            return NotFound();
+
+        var webp = format == "webp";
+        Response.Headers.CacheControl = $"public, max-age={CacheSeconds}";
+        return File(TranslationProgressImages.GenerateBadge(
+            TranslationProgressImages.CalculateOverallPercentage(progress.Value.Languages), webp), GetImageType(webp));
     }
 
     [NonAction]
@@ -125,7 +160,7 @@ public class TranslationWidgetsController : Controller
     [NonAction]
     private static byte[] GeneratePngImage(string projectName, TranslationLanguageDTO[] languages)
     {
-        var fontFamily = ProgressFont.Value;
+        var fontFamily = TranslationProgressImages.Font;
         var labelFont = fontFamily.CreateFont(14, FontStyle.Regular);
         var titleFont = fontFamily.CreateFont(22, FontStyle.Bold);
         var subtitleFont = fontFamily.CreateFont(14, FontStyle.Regular);
@@ -192,13 +227,16 @@ public class TranslationWidgetsController : Controller
     }
 
     [NonAction]
-    private static FontFamily LoadProgressFont()
+    private static string GetImageType(bool webp)
     {
-        using var fontStream = typeof(TranslationWidgetsController).Assembly
-                .GetManifestResourceStream(ProgressFontResourceName) ??
-            throw new InvalidOperationException("Embedded translation widget font resource is missing");
-        var fontCollection = new FontCollection();
-        return fontCollection.Add(fontStream);
+        return webp ? "image/webp" : "image/png";
+    }
+
+    [NonAction]
+    private Task<int> CountActiveStringsAsync(long projectId, CancellationToken cancellationToken)
+    {
+        return database.TranslationUnits.CountAsync(unit => unit.ProjectId == projectId && unit.Active,
+            cancellationToken);
     }
 
     [NonAction]
@@ -210,8 +248,7 @@ public class TranslationWidgetsController : Controller
         if (project == null)
             return null;
 
-        var total = await database.TranslationUnits.CountAsync(unit => unit.ProjectId == project.Id && unit.Active,
-            cancellationToken);
+        var total = await CountActiveStringsAsync(project.Id, cancellationToken);
 
         var languages = await database.TranslationProjectLanguages.AsNoTracking()
             .Where(language => language.ProjectId == project.Id && language.Enabled)

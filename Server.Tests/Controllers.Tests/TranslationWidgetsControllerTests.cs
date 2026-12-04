@@ -13,8 +13,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Server.Controllers;
 using Server.Models;
 using Server.Models.Translations;
+using Server.Utilities;
 using Shared.Models;
 using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Formats.Png;
+using SixLabors.ImageSharp.Formats.Webp;
 using SixLabors.ImageSharp.PixelFormats;
 using Xunit;
 
@@ -170,5 +173,164 @@ public class TranslationWidgetsControllerTests
             using var response = await client.GetAsync($"/widgets/{slug}/horizontal-auto.png");
             Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         }
+    }
+
+    [Fact]
+    public async Task OverviewAndBadgeImagesShowOverallProgress()
+    {
+        await using var app = await CreateApp(async database =>
+        {
+            database.TranslationProjects.Add(new TranslationProject { Id = 1, Slug = "thrive", Name = "Thrive" });
+            foreach (var code in new[] { "en", "fi", "de" })
+            {
+                database.TranslationProjectLanguages.Add(new TranslationProjectLanguage
+                {
+                    ProjectId = 1, LanguageCode = code, DisplayName = code, Enabled = code != "de",
+                });
+            }
+
+            for (int i = 0; i < 4; ++i)
+            {
+                var key = $"key{i}";
+                database.TranslationUnits.Add(new TranslationUnit { ProjectId = 1, Key = key, Active = true });
+                database.TranslationValues.Add(new TranslationValue
+                {
+                    ProjectId = 1, Key = key, LanguageCode = "en", State = TranslationState.Verified,
+                });
+                database.TranslationValues.Add(new TranslationValue
+                {
+                    ProjectId = 1, Key = key, LanguageCode = "fi",
+                    State = i == 0 ? TranslationState.Translated : TranslationState.NeedsTranslation,
+                });
+            }
+
+            database.TranslationProjects.Add(new TranslationProject { Id = 2, Slug = "no-languages", Name = "New" });
+            database.TranslationProjects.Add(new TranslationProject { Id = 3, Slug = "disabled", Enabled = false });
+            await database.SaveChangesAsync();
+        });
+        using var client = app.GetTestClient();
+
+        // 5 of 8 strings across the enabled languages (en and fi) are translated
+        var expectedBadgeColour = TranslationProgressImages.GetBadgeColour(62.5);
+
+        foreach (var (format, mediaType) in new[] { ("png", "image/png"), ("webp", "image/webp") })
+        {
+            using var overviewResponse = await client.GetAsync($"/widgets/thrive/open-graph.{format}");
+            overviewResponse.EnsureSuccessStatusCode();
+            Assert.Equal(mediaType, overviewResponse.Content.Headers.ContentType!.MediaType);
+            Assert.True(overviewResponse.Headers.CacheControl!.Public);
+            Assert.Equal(TimeSpan.FromMinutes(30), overviewResponse.Headers.CacheControl.MaxAge);
+            var overviewData = await overviewResponse.Content.ReadAsByteArrayAsync();
+            using var overview = Image.Load<Rgba32>(overviewData);
+            Assert.Equal(TranslationProgressImages.OverviewWidth, overview.Width);
+            Assert.Equal(TranslationProgressImages.OverviewHeight, overview.Height);
+            Assert.Equal(900, overview.Width);
+            Assert.InRange((double)overview.Width / overview.Height, 16.0 / 9.0 - 0.01, 16.0 / 9.0 + 0.01);
+            AssertFormat(overviewData, format);
+
+            using var badgeResponse = await client.GetAsync($"/widgets/thrive/badge.{format}");
+            badgeResponse.EnsureSuccessStatusCode();
+            Assert.Equal(mediaType, badgeResponse.Content.Headers.ContentType!.MediaType);
+            Assert.True(badgeResponse.Headers.CacheControl!.Public);
+            var badgeData = await badgeResponse.Content.ReadAsByteArrayAsync();
+            using var badge = Image.Load<Rgba32>(badgeData);
+            Assert.Equal(TranslationProgressImages.BadgeWidth, badge.Width);
+            Assert.Equal(TranslationProgressImages.BadgeHeight, badge.Height);
+            AssertFormat(badgeData, format);
+
+            // Rounded corners are (mostly) transparent
+            Assert.InRange(badge[0, 0].A, 0, 64);
+            Assert.Equal(255, badge[TranslationProgressImages.BadgeWidth / 2, 0].A);
+
+            // Value part uses the progress colour (shaded slightly by the gradient overlay)
+            var valuePixel = badge[TranslationProgressImages.BadgeLabelWidth + 1, 3];
+            Assert.InRange(valuePixel.R, expectedBadgeColour.R - 20, expectedBadgeColour.R + 20);
+            Assert.InRange(valuePixel.G, expectedBadgeColour.G - 20, expectedBadgeColour.G + 20);
+            Assert.InRange(valuePixel.B, expectedBadgeColour.B - 20, expectedBadgeColour.B + 20);
+
+            // Label background is grey
+            var labelPixel = badge[TranslationProgressImages.BadgeLabelWidth - 2, 3];
+            Assert.InRange(labelPixel.R, 75, 100);
+            Assert.Equal(labelPixel.R, labelPixel.G);
+        }
+
+        using var emptyBadgeResponse = await client.GetAsync("/widgets/no-languages/badge.png");
+        emptyBadgeResponse.EnsureSuccessStatusCode();
+        using var emptyBadge = Image.Load<Rgba32>(await emptyBadgeResponse.Content.ReadAsByteArrayAsync());
+        Assert.Equal(TranslationProgressImages.BadgeWidth, emptyBadge.Width);
+
+        using var emptyOverviewResponse = await client.GetAsync("/widgets/no-languages/open-graph.png");
+        emptyOverviewResponse.EnsureSuccessStatusCode();
+
+        foreach (var url in new[]
+                 {
+                     "/widgets/missing/badge.png", "/widgets/disabled/badge.png", "/widgets/disabled/open-graph.webp",
+                     "/widgets/thrive/badge.gif", "/widgets/thrive/open-graph.jpg",
+                 })
+        {
+            using var response = await client.GetAsync(url);
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        }
+    }
+
+    [Theory]
+    [InlineData(0, "0%")]
+    [InlineData(38.9, "38%")]
+    [InlineData(99.99, "99%")]
+    [InlineData(100, "100%")]
+    [InlineData(150, "100%")]
+    public void PercentageIsRoundedDown(double percentage, string expected)
+    {
+        Assert.Equal(expected, TranslationProgressImages.FormatPercentage(percentage));
+    }
+
+    [Fact]
+    public void OverallPercentageIsWeightedByStrings()
+    {
+        Assert.Equal(0, TranslationProgressImages.CalculateOverallPercentage([]));
+        Assert.Equal(0, TranslationProgressImages.CalculateOverallPercentage(
+        [
+            new TranslationLanguageDTO { Total = 0, Translated = 0 },
+        ]));
+        Assert.Equal(25, TranslationProgressImages.CalculateOverallPercentage(
+        [
+            new TranslationLanguageDTO { Total = 10, Translated = 5 },
+            new TranslationLanguageDTO { Total = 10, Translated = 0 },
+        ]));
+    }
+
+    private static void AssertFormat(byte[] data, string format)
+    {
+        var detected = Image.DetectFormat(data);
+        if (format == "webp")
+        {
+            Assert.Same(WebpFormat.Instance, detected);
+        }
+        else
+        {
+            Assert.Same(PngFormat.Instance, detected);
+        }
+    }
+
+    private static async Task<WebApplication> CreateApp(Func<ApplicationDbContext, Task> seed)
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddControllers().AddApplicationPart(typeof(TranslationWidgetsController).Assembly);
+        builder.Services.AddOutputCache();
+        var databaseName = Guid.NewGuid().ToString();
+        builder.Services.AddDbContext<ApplicationDbContext>(options => options.UseInMemoryDatabase(databaseName));
+        var app = builder.Build();
+        app.UseRouting();
+        app.UseOutputCache();
+        app.MapControllers();
+
+        using (var scope = app.Services.CreateScope())
+        {
+            await seed(scope.ServiceProvider.GetRequiredService<ApplicationDbContext>());
+        }
+
+        await app.StartAsync();
+        return app;
     }
 }
