@@ -660,7 +660,7 @@ public class JobExecutor : IJobExecutor, IDisposable
             }
             catch (JobInputRejectedException e)
             {
-                logger.LogWarning("Rejected build configuration file: {Message}", e.Message);
+                logger.LogWarning(e, "Rejected build configuration file:");
                 await EndSectionWithFailure($"ERROR: build configuration file rejected: {e.Message}", output);
                 return;
             }

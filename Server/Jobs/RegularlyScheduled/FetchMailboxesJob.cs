@@ -52,13 +52,13 @@ public class FetchMailboxesJob : IJob
 
         if (mailbox == null)
         {
-            logger.LogWarning("No mailbox configuration found (Id=1). Skipping fetch.");
+            logger.LogWarning("No mailbox configuration found (Id=1). Skipping fetch");
             return;
         }
 
         if (mailbox.Disabled)
         {
-            logger.LogInformation("Mailbox '{Name}' is disabled, skipping fetch.", mailbox.Name);
+            logger.LogInformation("Mailbox '{Name}' is disabled, skipping fetch", mailbox.Name);
             return;
         }
 

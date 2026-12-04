@@ -98,7 +98,7 @@ public class CheckAndStartCIBuild
             {
                 configuration = null;
                 configurationError = $"Build configuration file rejected: {e.Message}";
-                logger.LogWarning("Rejected build configuration file: {Message}", e.Message);
+                logger.LogWarning(e, "Rejected build configuration file:");
             }
             catch (Exception e)
             {
