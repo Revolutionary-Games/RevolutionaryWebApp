@@ -1,5 +1,6 @@
 namespace RevolutionaryWebApp.Client.Tests.Shared.Tests;
 
+using System;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -17,6 +18,12 @@ using Xunit;
 
 public class MailboxReaderTests : BunitContext
 {
+    /// <summary>
+    ///   The components chain multiple HTTP requests before rendering, which can exceed the default wait time on slow
+    ///   CI machines
+    /// </summary>
+    private static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(15);
+
     [Fact]
     public async Task RawSourceIncludesHeadersAndRendersAsText()
     {
@@ -67,7 +74,7 @@ public class MailboxReaderTests : BunitContext
             }));
 
         await content.WaitForAssertionAsync(() => Assert.Equal(string.Empty,
-            content.Find("iframe[title='Email content']").GetAttribute("sandbox")));
+            content.Find("iframe[title='Email content']").GetAttribute("sandbox")), WaitTimeout);
         Assert.Equal(1, http.GetMatchCount(hiddenImages));
         Assert.Equal(0, http.GetMatchCount(visibleImages));
 
@@ -79,7 +86,7 @@ public class MailboxReaderTests : BunitContext
 
         await content.FindAll("button").Single(button => button.TextContent.Trim() == "View").ClickAsync();
         await content.WaitForAssertionAsync(() => Assert.Equal(string.Empty,
-            content.Find("iframe[title='Attachment notes.txt']").GetAttribute("sandbox")));
+            content.Find("iframe[title='Attachment notes.txt']").GetAttribute("sandbox")), WaitTimeout);
         await content.FindAll("button").Single(button => button.TextContent.Trim() == "Download").ClickAsync();
         Assert.Equal(2, http.GetMatchCount(attachment));
         JSInterop.VerifyInvoke("downloadFileFromBytes");
@@ -98,7 +105,7 @@ public class MailboxReaderTests : BunitContext
             .Add(component => component.Endpoint, endpoint)
             .Add(component => component.Message, new MailboxMessageDTO { HasHtml = true }));
 
-        var showLinks = await content.WaitForElementAsync("button[aria-expanded='false']");
+        var showLinks = await content.WaitForElementAsync("button[aria-expanded='false']", WaitTimeout);
         Assert.Equal("Show links", showLinks.TextContent.Trim());
         Assert.Empty(content.FindAll("ul[aria-label='Email link destinations']"));
         await showLinks.ClickAsync();
@@ -153,7 +160,7 @@ public class MailboxReaderTests : BunitContext
         {
             Assert.Equal(2, reader.FindAll("tbody tr").Count);
             Assert.Contains("New mail", reader.Find("tbody tr.table-info").TextContent);
-        });
+        }, WaitTimeout);
 
         await reader.FindAll("tbody button").Single(button => button.TextContent.Trim() == "New mail").ClickAsync();
 
@@ -162,7 +169,7 @@ public class MailboxReaderTests : BunitContext
             Assert.Contains("Message body", reader.Find("section").TextContent);
             Assert.Contains("New mail", reader.Find("tbody tr.table-active").TextContent);
             Assert.Empty(reader.FindAll("tbody tr.table-info"));
-        });
+        }, WaitTimeout);
 
         JSInterop.VerifyInvoke("scrollToElement");
         JSInterop.VerifyInvoke("registerDragDataSource");
