@@ -1,0 +1,4 @@
+Thrive game icons, copyright Revolutionary Games Studio and contributors.
+Source: https://github.com/Revolutionary-Games/Thrive/tree/master/assets/textures/gui/bevel
+Licensed under Creative Commons Attribution-ShareAlike 3.0 Unported.
+https://creativecommons.org/licenses/by-sa/3.0/

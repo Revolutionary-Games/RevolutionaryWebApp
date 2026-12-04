@@ -34,14 +34,14 @@ internal static class WikiMarkup
 
     private static readonly Dictionary<string, (string Label, string File)> Icons = new(StringComparer.Ordinal)
     {
-        ["ConditionFulfilled"] = ("Yes", "RequirementFulfilled.png"),
-        ["ConditionInsufficient"] = ("No", "RequirementInsufficient.png"),
-        ["StorageIcon"] = ("Storage", "StorageIcon.png"),
-        ["OsmoIcon"] = ("Osmoregulation", "osmoregulationIcon.png"),
-        ["MovementIcon"] = ("Movement", "SpeedIcon.png"),
-        ["MP"] = ("Mutation points", "MP.png"),
+        ["ConditionFulfilled"] = ("Yes", "RequirementFulfilled.webp"),
+        ["ConditionInsufficient"] = ("No", "RequirementInsufficient.webp"),
+        ["StorageIcon"] = ("Storage", "StorageIcon.webp"),
+        ["OsmoIcon"] = ("Osmoregulation", "osmoregulationIcon.webp"),
+        ["MovementIcon"] = ("Movement", "SpeedIcon.webp"),
+        ["MP"] = ("Mutation points", "MP.webp"),
         ["Pressure"] = ("Pressure", "Pressure.svg"),
-        ["HealthIcon"] = ("Health", "HealthIcon.png"),
+        ["HealthIcon"] = ("Health", "HealthIcon.webp"),
     };
 
     public static string? ResolveLink(string destination, WikiMarkdownOptions options)
