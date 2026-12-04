@@ -94,7 +94,7 @@ public class FetchMailboxesJob : IJob
             // Delete very old messages (older than one year) at most once per day per mailbox
             var now = DateTime.UtcNow;
             var shouldClean = !mailbox.LastCleanUtc.HasValue ||
-                (now - mailbox.LastCleanUtc.Value) >= TimeSpan.FromDays(1);
+                now - mailbox.LastCleanUtc.Value >= TimeSpan.FromDays(1);
             if (shouldClean)
             {
                 var cutoff = now.AddYears(-1);
