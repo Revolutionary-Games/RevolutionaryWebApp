@@ -90,7 +90,8 @@ else
             @if (draft != null && mailbox.CanSend)
             {
                 <MailboxComposer @key="draft" Draft="@draft" Endpoint="@Endpoint"
-                                 OnCancel="@CloseDraft" OnQueued="@MailQueued"/>
+                                 ReplyQuoteEndpoint="@replyQuoteEndpoint" OnCancel="@CloseDraft"
+                                 OnQueued="@MailQueued"/>
             }
 
             @if (selectedFolder is { } folder)
@@ -192,6 +193,7 @@ else
     private MailboxMessageDTO? selectedMessage;
     private MailboxMessageList? messageList;
     private MailboxComposeForm? draft;
+    private string? replyQuoteEndpoint;
     private string? loadError;
     private string? actionMessage;
     private SiteNoticeType actionType;
@@ -579,13 +581,16 @@ else
 
     private void Compose()
     {
+        replyQuoteEndpoint = null;
         draft = new MailboxComposeForm();
     }
 
     private void Reply()
     {
-        if (selectedMessage?.ReplyAddress == null)
+        if (selectedFolder == null || selectedMessage?.ReplyAddress == null)
             return;
+
+        replyQuoteEndpoint = $"{MessageEndpoint(selectedFolder.Id, selectedMessage.Id)}/replyQuote";
 
         var subject = selectedMessage.Subject;
         draft = new MailboxComposeForm

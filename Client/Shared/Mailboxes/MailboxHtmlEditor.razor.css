@@ -1,0 +1,9 @@
+.mail-editor-frame {
+    display: block;
+    height: 22rem;
+    min-height: 8rem;
+    max-height: 80vh;
+    overflow: auto;
+    resize: vertical;
+    background-color: #fff;
+}

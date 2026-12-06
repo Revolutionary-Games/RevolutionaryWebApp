@@ -84,6 +84,28 @@ public class MailboxHtmlPreviewDTO
     public List<string> Links { get; set; } = [];
 }
 
+/// <summary>
+///   Pre-made quote of an email that is being replied to, so the reply can include the original like normal email
+///   clients do
+/// </summary>
+public class MailboxReplyQuoteDTO
+{
+    /// <summary>
+    ///   Attribution line followed by the original message as "&gt; " prefixed lines
+    /// </summary>
+    public string Text { get; set; } = string.Empty;
+
+    /// <summary>
+    ///   Attribution line followed by the sanitized original message inside a blockquote
+    /// </summary>
+    public string Html { get; set; } = string.Empty;
+
+    /// <summary>
+    ///   True when the original message had an HTML body, in which case the reply should default to HTML as well
+    /// </summary>
+    public bool OriginalHasHtml { get; set; }
+}
+
 public class MailboxAttachmentDTO
 {
     public int Index { get; set; }

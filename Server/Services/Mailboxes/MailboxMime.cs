@@ -28,7 +28,13 @@ public static class MailboxMime
     public static async Task<byte[]> Compose(string from, string senderName, MailboxComposeForm request,
         IFormFileCollection? files, MimeMessage? original, CancellationToken cancellationToken)
     {
-        var body = new BodyBuilder { TextBody = request.Text, HtmlBody = request.Html };
+        var text = request.Text;
+
+        // HTML emails should always have a plain text alternative for clients that don't show HTML
+        if (string.IsNullOrWhiteSpace(text) && !string.IsNullOrWhiteSpace(request.Html))
+            text = MailboxHtml.ToPlainText(request.Html);
+
+        var body = new BodyBuilder { TextBody = text, HtmlBody = request.Html };
         if (files != null)
         {
             foreach (var file in files)

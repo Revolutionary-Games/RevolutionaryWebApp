@@ -1,0 +1,244 @@
+@using RevolutionaryWebApp.Shared.Forms
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<div class="mail-html-editor">
+    <div class="d-flex flex-wrap gap-1 mb-1" role="toolbar" aria-label="Formatting">
+        @if (!rawMode)
+        {
+            <div class="btn-group btn-group-sm" role="group" aria-label="Text style">
+                <Button ButtonStyle="outline-secondary" Small="@true" title="Bold (Ctrl+B)" aria-label="Bold"
+                        Enabled="@ready" OnPressed="@(() => Command("bold"))">
+                    <span class="fa-solid fa-bold" aria-hidden="true"></span>
+                </Button>
+                <Button ButtonStyle="outline-secondary" Small="@true" title="Italic (Ctrl+I)" aria-label="Italic"
+                        Enabled="@ready" OnPressed="@(() => Command("italic"))">
+                    <span class="fa-solid fa-italic" aria-hidden="true"></span>
+                </Button>
+                <Button ButtonStyle="outline-secondary" Small="@true" title="Underline (Ctrl+U)"
+                        aria-label="Underline" Enabled="@ready" OnPressed="@(() => Command("underline"))">
+                    <span class="fa-solid fa-underline" aria-hidden="true"></span>
+                </Button>
+                <Button ButtonStyle="outline-secondary" Small="@true" title="Strikethrough" aria-label="Strikethrough"
+                        Enabled="@ready" OnPressed="@(() => Command("strikeThrough"))">
+                    <span class="fa-solid fa-strikethrough" aria-hidden="true"></span>
+                </Button>
+            </div>
+            <div class="btn-group btn-group-sm" role="group" aria-label="Blocks">
+                <Button ButtonStyle="outline-secondary" Small="@true" title="Normal text" aria-label="Normal text"
+                        Enabled="@ready" OnPressed="@(() => FormatBlock("p"))">
+                    <span class="fa-solid fa-paragraph" aria-hidden="true"></span>
+                </Button>
+                <Button ButtonStyle="outline-secondary" Small="@true" title="Heading" aria-label="Heading"
+                        Enabled="@ready" OnPressed="@(() => FormatBlock("h3"))">
+                    <span class="fa-solid fa-heading" aria-hidden="true"></span>
+                </Button>
+                <Button ButtonStyle="outline-secondary" Small="@true" title="Quote" aria-label="Quote"
+                        Enabled="@ready" OnPressed="@(() => FormatBlock("blockquote"))">
+                    <span class="fa-solid fa-quote-left" aria-hidden="true"></span>
+                </Button>
+                <Button ButtonStyle="outline-secondary" Small="@true" title="Bulleted list" aria-label="Bulleted list"
+                        Enabled="@ready" OnPressed="@(() => Command("insertUnorderedList"))">
+                    <span class="fa-solid fa-list-ul" aria-hidden="true"></span>
+                </Button>
+                <Button ButtonStyle="outline-secondary" Small="@true" title="Numbered list" aria-label="Numbered list"
+                        Enabled="@ready" OnPressed="@(() => Command("insertOrderedList"))">
+                    <span class="fa-solid fa-list-ol" aria-hidden="true"></span>
+                </Button>
+            </div>
+            <div class="btn-group btn-group-sm" role="group" aria-label="Links and formatting">
+                <Button ButtonStyle="outline-secondary" Small="@true" title="Add link" aria-label="Add link"
+                        Enabled="@ready" OnPressed="@CreateLink">
+                    <span class="fa-solid fa-link" aria-hidden="true"></span>
+                </Button>
+                <Button ButtonStyle="outline-secondary" Small="@true" title="Remove link" aria-label="Remove link"
+                        Enabled="@ready" OnPressed="@(() => Command("unlink"))">
+                    <span class="fa-solid fa-link-slash" aria-hidden="true"></span>
+                </Button>
+                <Button ButtonStyle="outline-secondary" Small="@true" title="Clear formatting"
+                        aria-label="Clear formatting" Enabled="@ready" OnPressed="@(() => Command("removeFormat"))">
+                    <span class="fa-solid fa-text-slash" aria-hidden="true"></span>
+                </Button>
+            </div>
+        }
+        <Button ButtonStyle="outline-secondary" Small="@true" class="ms-auto" Enabled="@ready"
+                aria-pressed="@(rawMode ? "true" : "false")" OnPressed="@ToggleRawMode">
+            @(rawMode ? "Show formatted editor" : "Edit HTML source")
+        </Button>
+    </div>
+
+    @* The frame is only hidden in raw mode, recreating it would lose the undo history *@
+    <iframe @ref="frame" id="@Id" title="Email body editor" sandbox="allow-same-origin"
+            class="w-100 border rounded mail-editor-frame @(rawMode ? "d-none" : null)"></iframe>
+
+    @if (rawMode)
+    {
+        <textarea id="@($"{Id}-source")" class="form-control font-monospace" rows="14" aria-label="HTML source"
+                  maxlength="@MailboxComposeForm.MaxBodyLength" @bind="Value" @bind:event="oninput"
+                  @bind:after="RawChanged"></textarea>
+    }
+</div>
+
+@code {
+    private ElementReference frame;
+    private IJSObjectReference? module;
+    private IJSObjectReference? editor;
+    private DotNetObjectReference<MailboxHtmlEditor>? reference;
+    private bool rawMode;
+    private bool ready;
+    private bool disposed;
+    private bool edited;
+
+    [Parameter, EditorRequired]
+    public string Id { get; set; } = string.Empty;
+
+    [Parameter]
+    public string? Value { get; set; }
+
+    [Parameter]
+    public EventCallback<string?> ValueChanged { get; set; }
+
+    /// <summary>
+    ///   Places the cursor at the start once loaded, used for replies so that writing starts above the quote
+    /// </summary>
+    [Parameter]
+    public bool FocusStart { get; set; }
+
+    /// <summary>
+    ///   Called once when the user first changes the content
+    /// </summary>
+    [Parameter]
+    public EventCallback OnEdited { get; set; }
+
+    [JSInvokable]
+    public async Task EditorEdited()
+    {
+        if (disposed || edited)
+            return;
+
+        edited = true;
+        await OnEdited.InvokeAsync();
+    }
+
+    [JSInvokable]
+    public async Task EditorChanged(string html)
+    {
+        if (disposed || rawMode)
+            return;
+
+        Value = html;
+        await ValueChanged.InvokeAsync(html);
+    }
+
+    /// <summary>
+    ///   Gets the latest content from the editor, as changes are sent from it with a slight delay
+    /// </summary>
+    public async Task<string?> GetHtml()
+    {
+        if (editor != null && !rawMode)
+        {
+            Value = await editor.InvokeAsync<string>("getHtml");
+            await ValueChanged.InvokeAsync(Value);
+        }
+
+        return Value;
+    }
+
+    /// <summary>
+    ///   Converts the current content to plain text with quotes marked with "&gt;"
+    /// </summary>
+    public async Task<string> GetPlainText()
+    {
+        if (editor == null)
+            return Value ?? string.Empty;
+
+        if (rawMode)
+            await editor.InvokeVoidAsync("setHtml", Value);
+
+        return await editor.InvokeAsync<string>("getText");
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        disposed = true;
+
+        try
+        {
+            if (editor != null)
+            {
+                await editor.InvokeVoidAsync("dispose");
+                await editor.DisposeAsync();
+            }
+
+            if (module != null)
+                await module.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+
+        reference?.Dispose();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        await base.OnAfterRenderAsync(firstRender);
+
+        if (!firstRender)
+            return;
+
+        module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/mailboxHtmlEditor.js");
+        reference = DotNetObjectReference.Create(this);
+        editor = await module.InvokeAsync<IJSObjectReference>("create", frame, reference, Value);
+
+        if (disposed)
+            return;
+
+        if (FocusStart)
+            await editor.InvokeVoidAsync("focusStart");
+
+        ready = true;
+        StateHasChanged();
+    }
+
+    private async Task Command(string name)
+    {
+        if (editor != null)
+            await editor.InvokeVoidAsync("command", name);
+    }
+
+    private async Task FormatBlock(string tag)
+    {
+        if (editor != null)
+            await editor.InvokeVoidAsync("formatBlock", tag);
+    }
+
+    private async Task CreateLink()
+    {
+        if (editor != null)
+            await editor.InvokeVoidAsync("createLink");
+    }
+
+    private async Task ToggleRawMode()
+    {
+        if (editor == null)
+            return;
+
+        if (rawMode)
+        {
+            await editor.InvokeVoidAsync("setHtml", Value);
+            rawMode = false;
+        }
+        else
+        {
+            await GetHtml();
+            rawMode = true;
+        }
+    }
+
+    private async Task RawChanged()
+    {
+        await ValueChanged.InvokeAsync(Value);
+        await EditorEdited();
+    }
+}

@@ -3,8 +3,13 @@
 @using RevolutionaryWebApp.Client.Utilities
 @using RevolutionaryWebApp.Shared
 @using RevolutionaryWebApp.Shared.Forms
+@using RevolutionaryWebApp.Shared.Models
+@using RevolutionaryWebApp.Shared.Utilities
 @inject HttpClient Http
+@inject IJSRuntime JS
 @implements IAsyncDisposable
+
+<NavigationLock ConfirmExternalNavigation="@HasChanges" OnBeforeInternalNavigation="@ConfirmNavigation" />
 
 <section class="card card-body mb-3">
     <h5>@(Draft.ReplyToMessageId.HasValue ? "Reply" : "New email")</h5>
@@ -17,32 +22,49 @@
         <fieldset disabled="@sending">
             <div class="mb-2">
                 <label for="mail-compose-recipient" class="form-label">To</label>
-                <InputText id="mail-compose-recipient" type="email" class="form-control"
+                <InputText @ref="recipientInput" id="mail-compose-recipient" type="email" class="form-control"
                            maxlength="254" @bind-Value="Draft.Recipient" />
             </div>
             <div class="mb-2">
                 <label for="mail-compose-subject" class="form-label">Subject</label>
                 <InputText id="mail-compose-subject" class="form-control" maxlength="500" @bind-Value="Draft.Subject" />
             </div>
-            <div class="mb-2">
-                <label for="mail-compose-text" class="form-label">Plain text</label>
-                <InputTextArea id="mail-compose-text" class="form-control" rows="6"
-                               maxlength="@MailboxComposeForm.MaxBodyLength" @bind-Value="Draft.Text" />
-            </div>
-            @if (editHtml)
-            {
-                <div class="mb-2">
-                    <label for="mail-compose-html" class="form-label">HTML</label>
-                    <InputTextArea id="mail-compose-html" class="form-control font-monospace" rows="6"
-                                   maxlength="@MailboxComposeForm.MaxBodyLength" @bind-Value="Draft.Html" />
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                <span id="mail-compose-body-label" class="form-label mb-0">Message</span>
+                <div class="btn-group btn-group-sm" role="group" aria-label="Email format">
+                    <Button ButtonStyle="@(useHtml ? "outline-secondary" : "secondary")" Small="@true"
+                            aria-pressed="@(useHtml ? "false" : "true")" Enabled="@(!loadingQuote && !switching)"
+                            OnPressed="@(() => SwitchFormat(false))">Plain text</Button>
+                    <Button ButtonStyle="@(useHtml ? "secondary" : "outline-secondary")" Small="@true"
+                            aria-pressed="@(useHtml ? "true" : "false")" Enabled="@(!loadingQuote && !switching)"
+                            OnPressed="@(() => SwitchFormat(true))">Formatted (HTML)</Button>
                 </div>
-            }
-            else
-            {
-                <Button ButtonStyle="outline-secondary" Small="@true" class="mb-2" OnPressed="@ShowHtmlEditor">
-                    Add an HTML version
-                </Button>
-            }
+                @if (useHtml)
+                {
+                    <span class="form-text mt-0">A plain text version is created automatically when sending.</span>
+                }
+            </div>
+            <div class="mb-2">
+                @if (loadingQuote)
+                {
+                    <div class="spinner-border spinner-border-sm text-primary" role="status">
+                        <span class="visually-hidden">Loading the message being replied to</span>
+                    </div>
+                }
+                else if (useHtml)
+                {
+                    <MailboxHtmlEditor @ref="htmlEditor" Id="mail-compose-html" @bind-Value="Draft.Html"
+                                       FocusStart="@Draft.ReplyToMessageId.HasValue"
+                                       OnEdited="@(() => currentFormatEdited = true)" />
+                }
+                else
+                {
+                    <InputTextArea @ref="textArea" id="mail-compose-text" class="form-control" rows="12"
+                                   aria-labelledby="mail-compose-body-label"
+                                   maxlength="@MailboxComposeForm.MaxBodyLength" @bind-Value="Draft.Text"
+                                   @oninput="@(() => currentFormatEdited = true)" />
+                }
+            </div>
 
             <div class="mb-2">
                 <label for="mail-compose-files" class="form-label">Attachments</label>
@@ -63,7 +85,7 @@
                 }
             </div>
             <Button type="submit" Enabled="@(!sending)" Spinner="@sending">Send</Button>
-            <Button ButtonStyle="secondary" Enabled="@(!sending)" OnPressed="@OnCancel">Cancel</Button>
+            <Button ButtonStyle="secondary" Enabled="@(!sending)" OnPressed="@Cancel">Cancel</Button>
         </fieldset>
     </EditForm>
 </section>
@@ -71,9 +93,28 @@
 @code {
     private readonly CancellationTokenSource stop = new();
     private readonly List<IBrowserFile> files = new();
+    private MailboxHtmlEditor? htmlEditor;
+    private InputText? recipientInput;
+    private InputTextArea? textArea;
     private string? error;
     private bool sending;
-    private bool editHtml;
+    private bool useHtml;
+    private bool loadingQuote;
+    private bool switching;
+    private bool focusText;
+    private bool focusOnOpen = true;
+
+    // Versions of the body before the user has written anything, these can be swapped between losslessly
+    private string originalText = string.Empty;
+    private string originalHtml = string.Empty;
+
+    private string originalRecipient = string.Empty;
+    private string originalSubject = string.Empty;
+
+    // Tracks whether the body has been edited in the format that is currently shown, and whether it was edited in
+    // a format that it was then converted from
+    private bool currentFormatEdited;
+    private bool convertedEdits;
 
     [Parameter, EditorRequired]
     public MailboxComposeForm Draft { get; set; } = null!;
@@ -81,11 +122,27 @@
     [Parameter, EditorRequired]
     public string Endpoint { get; set; } = string.Empty;
 
+    /// <summary>
+    ///   When replying, the endpoint to get the quote of the original message from
+    /// </summary>
+    [Parameter]
+    public string? ReplyQuoteEndpoint { get; set; }
+
     [Parameter]
     public EventCallback OnCancel { get; set; }
 
     [Parameter]
     public EventCallback OnQueued { get; set; }
+
+    [CascadingParameter]
+    public IModalService Modal { get; set; } = null!;
+
+    private string SubjectName => string.IsNullOrWhiteSpace(Draft.Subject) ? "(No subject)" : Draft.Subject;
+
+    private bool BodyEdited => currentFormatEdited || convertedEdits;
+
+    private bool HasChanges => BodyEdited || files.Count > 0 || Draft.Recipient != originalRecipient ||
+        Draft.Subject != originalSubject;
 
     public async ValueTask DisposeAsync()
     {
@@ -93,9 +150,177 @@
         stop.Dispose();
     }
 
-    private void ShowHtmlEditor()
+    protected override async Task OnInitializedAsync()
     {
-        editHtml = true;
+        await base.OnInitializedAsync();
+
+        originalRecipient = Draft.Recipient;
+        originalSubject = Draft.Subject;
+        originalText = Draft.Text ?? string.Empty;
+        originalHtml = Draft.Html ?? string.Empty;
+
+        if (ReplyQuoteEndpoint == null)
+            return;
+
+        loadingQuote = true;
+        error = null;
+
+        try
+        {
+            using var response = await MailboxHttp.FetchContent(Http, ReplyQuoteEndpoint, stop.Token);
+            await MailboxHttp.EnsureSuccess(response);
+            var quote = await response.Content.ReadFromJsonAsync<MailboxReplyQuoteDTO>(stop.Token);
+
+            if (quote != null)
+            {
+                // Space for the reply is left above the quote, like normal email clients do
+                Draft.Text = "\n\n" + quote.Text;
+                Draft.Html = "<div><br></div><div><br></div>" + quote.Html;
+                originalText = Draft.Text;
+                originalHtml = Draft.Html;
+                useHtml = quote.OriginalHasHtml;
+            }
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+        }
+        catch (Exception e)
+        {
+            error = $"Could not quote the original message: {e.Message}";
+        }
+        finally
+        {
+            loadingQuote = false;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        await base.OnAfterRenderAsync(firstRender);
+
+        if (loadingQuote)
+            return;
+
+        try
+        {
+            if (focusOnOpen)
+            {
+                focusOnOpen = false;
+
+                // The composer is above the message list, which may be scrolled so that the composer is not
+                // visible, focusing the first field to fill in scrolls it into view
+                if (!Draft.ReplyToMessageId.HasValue)
+                {
+                    if (recipientInput?.Element is { } recipient)
+                        await recipient.FocusAsync(false);
+                }
+                else if (!useHtml)
+                {
+                    focusText = true;
+                }
+
+                // HTML replies are focused by the editor itself once it has loaded
+            }
+
+            if (focusText && textArea?.Element != null)
+            {
+                focusText = false;
+                await JS.InvokeVoidAsync("setCaretAndFocus", stop.Token, textArea.Element, 0, true);
+            }
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+        }
+        catch (JSException e)
+        {
+            Console.WriteLine($"Failed to focus the email composer: {e.Message}");
+        }
+    }
+
+    private async Task SwitchFormat(bool html)
+    {
+        if (html == useHtml || switching)
+            return;
+
+        switching = true;
+        error = null;
+
+        try
+        {
+            var edited = BodyEdited;
+            if (!edited)
+            {
+                // Nothing has been written yet so the other format's original version can be used as is
+                Draft.Text = originalText;
+                Draft.Html = originalHtml;
+                focusText = !html && Draft.ReplyToMessageId.HasValue;
+            }
+            else if (html)
+            {
+                Draft.Html = MailboxTextFormat.TextToHtml(Draft.Text ?? string.Empty);
+            }
+            else
+            {
+                if (!await Confirm("Convert to plain text", "convert to plain text the email", SubjectName,
+                        "Convert", "Formatting such as bold text and headings will be removed. Quotes, lists, and " +
+                        "link addresses are kept as text."))
+                {
+                    return;
+                }
+
+                if (htmlEditor != null)
+                    Draft.Text = await htmlEditor.GetPlainText();
+            }
+
+            convertedEdits = edited;
+            currentFormatEdited = false;
+            useHtml = html;
+        }
+        catch (Exception e)
+        {
+            error = $"Could not convert the message: {e.Message}";
+        }
+        finally
+        {
+            switching = false;
+        }
+    }
+
+    private async Task Cancel()
+    {
+        if (HasChanges && !await ConfirmDiscard())
+            return;
+
+        await OnCancel.InvokeAsync();
+    }
+
+    private async Task ConfirmNavigation(LocationChangingContext context)
+    {
+        if (sending || !HasChanges)
+            return;
+
+        if (!await ConfirmDiscard())
+            context.PreventNavigation();
+    }
+
+    private Task<bool> ConfirmDiscard()
+    {
+        return Confirm("Discard email", "discard the email", SubjectName, "Discard",
+            "The email has not been sent and your changes to it will be lost.");
+    }
+
+    private async Task<bool> Confirm(string title, string verb, string name, string acceptButton, string info)
+    {
+        var parameters = new ModalParameters
+        {
+            { nameof(ConfirmAction.Name), name },
+            { nameof(ConfirmAction.ActionVerb), verb },
+            { nameof(ConfirmAction.AcceptButton), acceptButton },
+            { nameof(ConfirmAction.ExtraInfo), info },
+        };
+
+        var result = await Modal.Show<ConfirmAction>(title, parameters).Result;
+        return !result.Cancelled;
     }
 
     private void SelectAttachments(InputFileChangeEventArgs args)
@@ -124,24 +349,37 @@
             return;
 
         error = null;
-        if (string.IsNullOrWhiteSpace(Draft.Text) && string.IsNullOrWhiteSpace(Draft.Html))
-        {
-            error = "Enter an email body.";
-            return;
-        }
-
         sending = true;
 
         try
         {
+            // Only the selected format is sent, the server creates the plain text version of HTML emails
+            string? content;
+            if (useHtml)
+            {
+                content = htmlEditor != null ? await htmlEditor.GetHtml() : Draft.Html;
+            }
+            else
+            {
+                content = Draft.Text;
+            }
+
+            if (string.IsNullOrWhiteSpace(content))
+            {
+                error = "Enter an email body.";
+                return;
+            }
+
+            if (content.Length > MailboxComposeForm.MaxBodyLength)
+            {
+                error = "The email body is too long.";
+                return;
+            }
+
             using var body = new MultipartFormDataContent();
             body.Add(new StringContent(Draft.Recipient), nameof(Draft.Recipient));
             body.Add(new StringContent(Draft.Subject), nameof(Draft.Subject));
-            if (!string.IsNullOrWhiteSpace(Draft.Text))
-                body.Add(new StringContent(Draft.Text), nameof(Draft.Text));
-
-            if (!string.IsNullOrWhiteSpace(Draft.Html))
-                body.Add(new StringContent(Draft.Html), nameof(Draft.Html));
+            body.Add(new StringContent(content), useHtml ? nameof(Draft.Html) : nameof(Draft.Text));
 
             if (Draft.ReplyToMessageId.HasValue)
             {

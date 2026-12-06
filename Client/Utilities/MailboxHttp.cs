@@ -3,10 +3,23 @@ namespace RevolutionaryWebApp.Client.Utilities;
 using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
+using RevolutionaryWebApp.Shared;
 
 public static class MailboxHttp
 {
+    /// <summary>
+    ///   Fetches mailbox content from an endpoint that requires the mailbox content header
+    /// </summary>
+    public static async Task<HttpResponseMessage> FetchContent(HttpClient http, string url,
+        CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.Add(AppInfo.MailboxContentRequestHeader, AppInfo.MailboxContentRequestValue);
+        return await http.SendAsync(request, cancellationToken);
+    }
+
     public static async Task EnsureSuccess(HttpResponseMessage response)
     {
         if (response.IsSuccessStatusCode)

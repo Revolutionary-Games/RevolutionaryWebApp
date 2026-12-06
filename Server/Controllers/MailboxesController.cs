@@ -443,6 +443,27 @@ public class MailboxesController(ApplicationDbContext database, IMemoryCache cac
         return File(stored.Mime, "text/plain; charset=utf-8");
     }
 
+    [HttpGet("{id:long}/folders/{folderId:long}/messages/{messageId:long}/replyQuote")]
+    [RequireMailboxContentHeader]
+    public async Task<ActionResult<MailboxReplyQuoteDTO>> GetReplyQuote(long id, long folderId, long messageId,
+        CancellationToken cancellationToken)
+    {
+        var stored = await GetMessageContent(id, folderId, messageId, cancellationToken);
+        if (stored?.Mime == null)
+            return NotFound();
+
+        try
+        {
+            using var message = await MailboxMime.Load(stored.Mime, cancellationToken);
+
+            return MailboxHtml.CreateReplyQuote(message);
+        }
+        catch (FormatException)
+        {
+            return BadRequest("The email is not in a readable MIME format.");
+        }
+    }
+
     [HttpGet("{id:long}/folders/{folderId:long}/messages/{messageId:long}/html")]
     [RequireMailboxContentHeader]
     public async Task<ActionResult<MailboxHtmlPreviewDTO>> ShowHtml(long id, long folderId, long messageId, bool images,

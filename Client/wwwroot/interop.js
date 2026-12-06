@@ -65,9 +65,10 @@ function getSelection(element) {
     return [element.selectionStart, element.selectionEnd];
 }
 
-function setCaretAndFocus(element, caret){
+// When scroll is true the element is scrolled into view if it is not already visible
+function setCaretAndFocus(element, caret, scroll){
     element.setSelectionRange(caret, caret);
-    element.focus({preventScroll: true});
+    element.focus({preventScroll: !scroll});
 }
 
 // Render latex math in element children
