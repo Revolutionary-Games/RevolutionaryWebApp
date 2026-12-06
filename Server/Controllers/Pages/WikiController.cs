@@ -513,7 +513,8 @@ public class WikiController(ApplicationDbContext database, IPageRenderer pageRen
             return;
         }
 
-        Response.Headers.CacheControl = new CacheControlHeaderValue
+        // Fully qualified as the using would be unused in debug builds (and so removed by code cleanup)
+        Response.Headers.CacheControl = new Microsoft.Net.Http.Headers.CacheControlHeaderValue
         {
             Public = true,
             MaxAge = TimeSpan.Zero,
