@@ -43,75 +43,79 @@
         <span>Thrive Wiki</span>
     </a>
     <a class="wiki-edit-link" href="@Model.EditorBase">Edit wiki</a>
-    @* Shown by wiki.js on narrow screens, without JavaScript the sidebar always stays visible *@
+    @* Only shown on narrow screens, where the sidebar is collapsed by default (same as on the main site) *@
     <button type="button" class="wiki-menu-toggle" aria-controls="wiki-sidebar" aria-expanded="false"
-            aria-label="Wiki menu" hidden>
-        <span class="fas fa-bars" aria-hidden="true"></span>
+            aria-label="Wiki menu">
+        <span class="wiki-menu-line" aria-hidden="true"></span>
+        <span class="wiki-menu-line" aria-hidden="true"></span>
+        <span class="wiki-menu-line" aria-hidden="true"></span>
     </button>
 </header>
 <div class="wiki-shell">
     <aside class="wiki-sidebar" id="wiki-sidebar">
-        <form class="wiki-search" action="@(Model.ReadingBase + "search")" method="get"
-              data-suggestions="@(Model.ReadingBase + "search/suggestions")" role="search">
-            <label for="wiki-search-input">Search @(Model.Private ? "developer" : "the") wiki</label>
-            <div class="wiki-search-controls">
-                <input type="search" name="q" id="wiki-search-input" autocomplete="off" maxlength="120"
-                       aria-controls="wiki-suggestions" value="@Model.SearchTerm"/>
-                <button type="submit">Search</button>
-            </div>
-            <ul id="wiki-suggestions" class="wiki-suggestions" aria-label="Search suggestions" hidden></ul>
-        </form>
-        <nav aria-label="Wiki navigation">
-            <ul>
-                @if (Model.Private)
-                {
-                    <li><a href="@(Model.ReadingBase + "tree")">Developer page tree</a></li>
-                    <li><a href="@Model.PublicBase">Public wiki</a></li>
-                }
-                else
-                {
-                    <li><a href="@Model.PublicBase">Main Page</a></li>
-                    <li><a href="@(Model.PublicBase + "tree")">Page Tree</a></li>
-                }
-                @if (Model.Sidebar != null)
-                {
-                    foreach (var link in Model.Sidebar)
+        <div class="wiki-sidebar-content">
+            <form class="wiki-search" action="@(Model.ReadingBase + "search")" method="get"
+                  data-suggestions="@(Model.ReadingBase + "search/suggestions")" role="search">
+                <label for="wiki-search-input">Search @(Model.Private ? "developer" : "the") wiki</label>
+                <div class="wiki-search-controls">
+                    <input type="search" name="q" id="wiki-search-input" autocomplete="off" maxlength="120"
+                           aria-controls="wiki-suggestions" value="@Model.SearchTerm"/>
+                    <button type="submit">Search</button>
+                </div>
+                <ul id="wiki-suggestions" class="wiki-suggestions" aria-label="Search suggestions" hidden></ul>
+            </form>
+            <nav aria-label="Wiki navigation">
+                <ul>
+                    @if (Model.Private)
                     {
-                        if (link.DisplayMode == LayoutPartDisplayMode.Separator)
+                        <li><a href="@(Model.ReadingBase + "tree")">Developer page tree</a></li>
+                        <li><a href="@Model.PublicBase">Public wiki</a></li>
+                    }
+                    else
+                    {
+                        <li><a href="@Model.PublicBase">Main Page</a></li>
+                        <li><a href="@(Model.PublicBase + "tree")">Page Tree</a></li>
+                    }
+                    @if (Model.Sidebar != null)
+                    {
+                        foreach (var link in Model.Sidebar)
                         {
-                            <li><hr/></li>
-                        }
-                        else if (link.DisplayMode == LayoutPartDisplayMode.Spacer)
-                        {
-                            <li class="wiki-nav-spacer" aria-hidden="true"></li>
-                        }
-                        else
-                        {
-                            <li>
-                                @if (link.LinkTarget != null)
-                                {
-                                    <a href="@link.LinkTarget" aria-current="@(link.Active ? "page" : null)">
-                                        @if (link.Image != null)
-                                        {
-                                            <img src="@link.Image" alt="@link.AltText"/>
-                                        }
-                                        else
-                                        {
-                                            @link.AltText
-                                        }
-                                    </a>
-                                }
-                                else
-                                {
-                                    <strong>@link.AltText</strong>
-                                }
-                            </li>
+                            if (link.DisplayMode == LayoutPartDisplayMode.Separator)
+                            {
+                                <li><hr/></li>
+                            }
+                            else if (link.DisplayMode == LayoutPartDisplayMode.Spacer)
+                            {
+                                <li class="wiki-nav-spacer" aria-hidden="true"></li>
+                            }
+                            else
+                            {
+                                <li>
+                                    @if (link.LinkTarget != null)
+                                    {
+                                        <a href="@link.LinkTarget" aria-current="@(link.Active ? "page" : null)">
+                                            @if (link.Image != null)
+                                            {
+                                                <img src="@link.Image" alt="@link.AltText"/>
+                                            }
+                                            else
+                                            {
+                                                @link.AltText
+                                            }
+                                        </a>
+                                    }
+                                    else
+                                    {
+                                        <strong>@link.AltText</strong>
+                                    }
+                                </li>
+                            }
                         }
                     }
-                }
-            </ul>
-        </nav>
-        <a class="wiki-edit-link wiki-sidebar-edit" href="@Model.EditorBase">Edit wiki</a>
+                </ul>
+            </nav>
+            <a class="wiki-edit-link wiki-sidebar-edit" href="@Model.EditorBase">Edit wiki</a>
+        </div>
     </aside>
     <main class="wiki-main" id="wiki-main">
         @if (Model.Category is { } category)

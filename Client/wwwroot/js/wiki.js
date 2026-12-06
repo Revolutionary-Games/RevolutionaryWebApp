@@ -16,9 +16,8 @@
             menuToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
         }
 
-        // Collapsing the sidebar is only enabled once the toggle button works
-        document.body.classList.add('wiki-menu-ready');
-        menuToggle.hidden = false;
+        // Animations are only enabled after the page is set up so that the initial state isn't animated
+        requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add('wiki-menu-animate')));
 
         menuToggle.addEventListener('click', () => {
             const open = !document.body.classList.contains('wiki-menu-open');
