@@ -8,6 +8,36 @@
             window.renderMath?.(article);
     }
 
+    const menuToggle = document.querySelector('.wiki-menu-toggle');
+    const sidebar = document.getElementById('wiki-sidebar');
+    if (menuToggle && sidebar) {
+        function setMenuOpen(open) {
+            document.body.classList.toggle('wiki-menu-open', open);
+            menuToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        }
+
+        // Collapsing the sidebar is only enabled once the toggle button works
+        document.body.classList.add('wiki-menu-ready');
+        menuToggle.hidden = false;
+
+        menuToggle.addEventListener('click', () => {
+            const open = !document.body.classList.contains('wiki-menu-open');
+            setMenuOpen(open);
+            if (open) {
+                window.scrollTo({ top: 0 });
+                sidebar.querySelector('input, a')?.focus();
+            }
+        });
+
+        sidebar.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && document.body.classList.contains('wiki-menu-open') &&
+                getComputedStyle(menuToggle).display !== 'none') {
+                setMenuOpen(false);
+                menuToggle.focus();
+            }
+        });
+    }
+
     const form = document.querySelector('.wiki-search');
     if (!form)
         return;

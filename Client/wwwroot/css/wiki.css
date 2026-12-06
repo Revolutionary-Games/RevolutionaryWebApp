@@ -224,12 +224,40 @@
 .wiki-search-results p, .wiki-revisions p { margin: .25rem 0 0; }
 .wiki-revisions time, .wiki-revisions span { margin-inline-start: .65rem; }
 
+/* Mobile menu, only used on narrow screens */
+.wiki-site .wiki-menu-toggle {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 2.6rem;
+    height: 2.6rem;
+    padding: 0;
+    font-size: 1.3rem;
+    color: #fff;
+    background: var(--wiki-button);
+    border: 1px solid var(--wiki-border);
+    border-radius: .3rem;
+    cursor: pointer;
+}
+
+.wiki-site .wiki-menu-toggle:hover { background: var(--wiki-button-hover); }
+.wiki-site .wiki-menu-toggle:active, .wiki-menu-open .wiki-menu-toggle { background: var(--wiki-button-pressed); }
+.wiki-site .wiki-sidebar-edit { display: none; }
+
 @media (max-width: 50rem) {
     .wiki-shell { grid-template-columns: minmax(0, 1fr); }
     .wiki-page-end { grid-column: 1; }
-    .wiki-sidebar nav ul { display: flex; flex-wrap: wrap; gap: .25rem .6rem; }
-    .wiki-search { max-width: 25rem; margin-bottom: .45rem; }
-    .wiki-nav-spacer, .wiki-sidebar nav hr { display: none; }
+    .wiki-search { margin-bottom: .45rem; }
+
+    /* Fallback without JavaScript: the sidebar stays visible above the content as a compact list */
+    .wiki-site:not(.wiki-menu-ready) .wiki-sidebar nav ul { display: flex; flex-wrap: wrap; gap: .25rem .6rem; }
+    .wiki-site:not(.wiki-menu-ready) .wiki-search { max-width: 25rem; }
+    .wiki-site:not(.wiki-menu-ready) :is(.wiki-nav-spacer, .wiki-sidebar nav hr) { display: none; }
+
+    .wiki-menu-ready .wiki-menu-toggle:not([hidden]) { display: inline-flex; }
+    .wiki-menu-ready .wiki-header > .wiki-edit-link { display: none; }
+    .wiki-menu-ready:not(.wiki-menu-open) .wiki-sidebar { display: none; }
+    .wiki-site.wiki-menu-ready .wiki-sidebar-edit { display: inline-block; margin-top: .9rem; }
 }
 
 @media (max-width: 36rem) {

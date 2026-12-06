@@ -43,9 +43,14 @@
         <span>Thrive Wiki</span>
     </a>
     <a class="wiki-edit-link" href="@Model.EditorBase">Edit wiki</a>
+    @* Shown by wiki.js on narrow screens, without JavaScript the sidebar always stays visible *@
+    <button type="button" class="wiki-menu-toggle" aria-controls="wiki-sidebar" aria-expanded="false"
+            aria-label="Wiki menu" hidden>
+        <span class="fas fa-bars" aria-hidden="true"></span>
+    </button>
 </header>
 <div class="wiki-shell">
-    <aside class="wiki-sidebar">
+    <aside class="wiki-sidebar" id="wiki-sidebar">
         <form class="wiki-search" action="@(Model.ReadingBase + "search")" method="get"
               data-suggestions="@(Model.ReadingBase + "search/suggestions")" role="search">
             <label for="wiki-search-input">Search @(Model.Private ? "developer" : "the") wiki</label>
@@ -106,6 +111,7 @@
                 }
             </ul>
         </nav>
+        <a class="wiki-edit-link wiki-sidebar-edit" href="@Model.EditorBase">Edit wiki</a>
     </aside>
     <main class="wiki-main" id="wiki-main">
         @if (Model.Category is { } category)
