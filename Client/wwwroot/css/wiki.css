@@ -23,7 +23,6 @@
     --wiki-button-pressed: #00adbf;
     --wiki-input: #000607;
     --wiki-input-border: #15b29f;
-    --wiki-heading-font: "Jura", "Lato", system-ui, sans-serif;
     background: radial-gradient(ellipse at 50% 35%, #0d1a1f 0%, var(--wiki-background) 70%) fixed var(--wiki-background);
     color: var(--wiki-text);
     margin: 0;
@@ -38,7 +37,7 @@
 .wiki-site :focus-visible { outline: 2px solid var(--wiki-accent); outline-offset: 3px; }
 .wiki-site h1, .wiki-site h2, .wiki-site h3, .wiki-site h4 {
     color: #fff;
-    font-family: var(--wiki-heading-font);
+    font-family: "Jura", "Lato", system-ui, sans-serif;
     line-height: 1.24;
     letter-spacing: .04em;
 }
@@ -67,7 +66,7 @@
     align-items: center;
     text-decoration: none;
     color: var(--wiki-text);
-    font-family: var(--wiki-heading-font);
+    font-family: "Jura", "Lato", system-ui, sans-serif;
     font-weight: 600;
     font-size: 1.3rem;
     letter-spacing: .04em;
@@ -77,7 +76,7 @@
 
 /* Thrive style buttons */
 .wiki-site .wiki-edit-link, .wiki-search button {
-    font-family: var(--wiki-heading-font);
+    font-family: "Jura", "Lato", system-ui, sans-serif;
     letter-spacing: .03em;
     color: #fff;
     background: var(--wiki-button);
