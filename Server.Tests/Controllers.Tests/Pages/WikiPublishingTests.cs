@@ -83,6 +83,23 @@ public class WikiPublishingTests
     }
 
     [Fact]
+    public async Task InfoBoxTemplatesRenderAsTables()
+    {
+        foreach (var box in WikiInfoBox.Types)
+        {
+            // Empty rows are hidden when rendering, so fill in a value for each field
+            var markdown = box.MarkdownTemplate().Replace(" | |", " | value |");
+            Assert.StartsWith($":::{box.ContainerClass}\n| Field | Value |", markdown.ReplaceLineEndings("\n"));
+
+            var rendered = await renderer.RenderPage(MakeArticle("Example", markdown), content.PublicBase, [], true,
+                null, Stopwatch.StartNew(), true);
+            using var html = new HtmlParser().ParseDocument(rendered.RenderedHtml);
+            Assert.Equal(box.Fields, html.QuerySelectorAll($"aside.{box.ContainerClass} th[scope=row]")
+                .Select(h => h.TextContent));
+        }
+    }
+
+    [Fact]
     public async Task PublicHistoryKeepsDeveloperRevisionsPrivateAfterPublication()
     {
         await using var database = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>()

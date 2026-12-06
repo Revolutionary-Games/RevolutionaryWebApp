@@ -21,7 +21,7 @@ public sealed record WikiInfoBox(string ContainerClass, string Heading, IReadOnl
     public string MarkdownTemplate()
     {
         var result = new StringBuilder();
-        result.Append(":::").AppendLine(ContainerClass).AppendLine();
+        result.Append(":::").AppendLine(ContainerClass);
         result.AppendLine("| Field | Value |").AppendLine("| --- | --- |");
         foreach (var field in Fields)
             result.Append("| ").Append(field).AppendLine(" | |");
