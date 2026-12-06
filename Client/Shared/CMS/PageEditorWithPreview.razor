@@ -35,7 +35,10 @@
         </Button>
         @if (Wiki)
         {
-            <Button Small="@true" OnPressed="@InsertFloatingImage" ButtonStyle="secondary">Float image</Button>
+            @* Razor trims the whitespace before the first element in this block, so the margin is needed *@
+            <Button Small="@true" OnPressed="@InsertFloatingImage" ButtonStyle="secondary" class="ms-1">
+                Float image
+            </Button>
             <Button Small="@true" OnPressed="@(() => InsertBlock(WikiInfoBox.Organelle.MarkdownTemplate()))"
                     ButtonStyle="secondary">Organelle box</Button>
             <Button Small="@true" OnPressed="@(() => InsertBlock(WikiInfoBox.Stage.MarkdownTemplate()))"

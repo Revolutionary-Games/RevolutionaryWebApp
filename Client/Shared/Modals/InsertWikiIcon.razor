@@ -3,14 +3,14 @@
     <form @onsubmit="@Accept" @onsubmit:preventDefault="true">
         <div class="modal-body">
             <label class="form-label" for="wiki-icon-kind">Icon type</label>
-            <select id="wiki-icon-kind" class="form-select mb-3" @bind="compound">
-                <option value="true">Compound</option>
-                <option value="false">Game icon</option>
+            <select id="wiki-icon-kind" class="form-select mb-3" @bind="iconKind">
+                <option value="@IconKind.Compound">Compound</option>
+                <option value="@IconKind.GameIcon">Game icon</option>
             </select>
             <label class="form-label" for="wiki-icon-name">Internal name</label>
             <input id="wiki-icon-name" class="form-control" @bind="name" @bind:event="oninput" maxlength="48"
-                   placeholder="@(compound ? "glucose" : "MP")"/>
-            @if (compound)
+                   placeholder="@(Compound ? "glucose" : "MP")"/>
+            @if (Compound)
             {
                 <label class="form-label mt-3" for="wiki-icon-label">Custom compound label (optional)</label>
                 <input id="wiki-icon-label" class="form-control" @bind="label" maxlength="120"/>
@@ -25,13 +25,21 @@
 </BootstrapModal>
 
 @code {
-    private bool compound = true;
+    private IconKind iconKind = IconKind.Compound;
     private string name = string.Empty;
     private string? label;
     private string? error;
 
+    private enum IconKind
+    {
+        Compound,
+        GameIcon,
+    }
+
     [CascadingParameter]
     public BlazoredModalInstance ModalInstance { get; set; } = null!;
+
+    private bool Compound => iconKind == IconKind.Compound;
 
     private Task Accept()
     {
@@ -42,7 +50,7 @@
             return Task.CompletedTask;
         }
 
-        var markup = compound ? $"[thrive:compound type=\"{name}\"]{label}[/thrive:compound]" :
+        var markup = Compound ? $"[thrive:compound type=\"{name}\"]{label}[/thrive:compound]" :
             $"[thrive:icon]{name}[/thrive:icon]";
         return ModalInstance.CloseAsync(ModalResult.Ok(markup));
     }
