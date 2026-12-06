@@ -1,10 +1,12 @@
 namespace RevolutionaryWebApp.Server.Tests.Services.Tests;
 
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using AngleSharp.Html.Parser;
 using MimeKit;
 using Server.Services.Mailboxes;
+using Shared.Forms;
 using Xunit;
 
 public class MailboxHtmlTests
@@ -94,5 +96,97 @@ public class MailboxHtmlTests
         var document = new HtmlParser().ParseDocument(html);
         Assert.Null(document.QuerySelector("img"));
         Assert.Equal(part.Text, document.QuerySelector("pre")?.TextContent);
+    }
+
+    [Fact]
+    public void PlainTextReplyQuoteQuotesEachLine()
+    {
+        using var message = new MimeMessage();
+        message.From.Add(new MailboxAddress("Sender Person", "sender@example.invalid"));
+        message.Date = new DateTimeOffset(2026, 12, 1, 14, 5, 0, TimeSpan.FromHours(2));
+        message.Body = new TextPart("plain") { Text = "Hello there,\r\n\r\n> earlier reply\r\nBye <b>\r\n" };
+
+        var quote = MailboxHtml.CreateReplyQuote(message);
+
+        Assert.False(quote.OriginalHasHtml);
+        Assert.Equal("On Tue, 1 Dec 2026 at 12:05Z, \"Sender Person\" <sender@example.invalid> wrote:\n" +
+            "> Hello there,\n>\n>> earlier reply\n> Bye <b>", quote.Text);
+
+        var document = new HtmlParser().ParseDocument(quote.Html);
+        Assert.Contains("Sender Person", document.Body!.FirstElementChild!.TextContent);
+        var blockquote = Assert.Single(document.QuerySelectorAll("body > blockquote"));
+        Assert.Equal("cite", blockquote.GetAttribute("type"));
+        Assert.Equal("earlier reply", blockquote.QuerySelector("blockquote")?.TextContent);
+        Assert.Null(document.QuerySelector("b"));
+        Assert.Contains("Bye <b>", blockquote.TextContent);
+    }
+
+    [Fact]
+    public void HtmlReplyQuoteIsSanitized()
+    {
+        using var message = new MimeMessage();
+        message.From.Add(new MailboxAddress(string.Empty, "sender@example.invalid"));
+        message.Date = DateTimeOffset.MinValue;
+        message.Body = new TextPart("html")
+        {
+            Text = """
+                   <html><head><style>p { color: red; }</style><script>alert(1)</script></head><body>
+                   <p onclick="alert(2)" style="color: blue">Hello <b>world</b></p>
+                   <img alt="Logo" src="https://example.invalid/logo.png">
+                   <a href="https://example.invalid/page">A link</a>
+                   <a href="javascript:alert(3)">Bad link</a>
+                   </body></html>
+                   """,
+        };
+
+        var quote = MailboxHtml.CreateReplyQuote(message);
+
+        Assert.True(quote.OriginalHasHtml);
+        var document = new HtmlParser().ParseDocument(quote.Html);
+        var blockquote = Assert.Single(document.QuerySelectorAll("body > blockquote"));
+        Assert.Null(document.QuerySelector("script, style, img, [onclick], [src], blockquote [style]"));
+        Assert.Equal("world", blockquote.QuerySelector("p b")?.TextContent);
+        Assert.Contains("Logo", blockquote.TextContent);
+        var link = Assert.Single(blockquote.QuerySelectorAll("a[href]"));
+        Assert.Equal("https://example.invalid/page", link.GetAttribute("href"));
+
+        // The text version is created from the HTML when there's no plain text body
+        Assert.StartsWith("sender@example.invalid wrote:\n> Hello world\n", quote.Text);
+        Assert.Contains("> Logo A link <https://example.invalid/page> Bad link", quote.Text);
+    }
+
+    [Fact]
+    public void HtmlIsConvertedToReadablePlainText()
+    {
+        var text = MailboxHtml.ToPlainText("""
+                                           <h3>Title</h3><p>First   line<br>second line</p>
+                                           <ul><li>One</li><li>Two</li></ul><ol><li>Three</li><li>Four</li></ol>
+                                           <blockquote><div>Quoted</div><blockquote>Nested</blockquote></blockquote>
+                                           <pre>  indented
+                                             code</pre>
+                                           <a href="https://example.invalid/">https://example.invalid/</a>
+                                           <script>ignored()</script>
+                                           """);
+
+        Assert.Equal("Title\n\nFirst line\nsecond line\n\n- One\n- Two\n1. Three\n2. Four\n" +
+            "> Quoted\n>> Nested\n  indented\n  code\nhttps://example.invalid/", text);
+    }
+
+    [Fact]
+    public async Task HtmlOnlyEmailGetsPlainTextAlternative()
+    {
+        var request = new MailboxComposeForm
+        {
+            Recipient = "receiver@example.invalid",
+            Subject = "Test",
+            Html = "<div>Reply <b>text</b></div><blockquote>Quoted</blockquote>",
+        };
+
+        var mime = await MailboxMime.Compose("sender@example.invalid", "Sender", request, null, null,
+            CancellationToken.None);
+        using var message = await MailboxMime.Load(mime, CancellationToken.None);
+
+        Assert.Equal(request.Html, message.HtmlBody);
+        Assert.Equal("Reply text\n> Quoted", message.TextBody?.ReplaceLineEndings("\n").TrimEnd() ?? string.Empty);
     }
 }
