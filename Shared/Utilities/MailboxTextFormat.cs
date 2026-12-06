@@ -1,6 +1,5 @@
 namespace RevolutionaryWebApp.Shared.Utilities;
 
-using System.Collections.Generic;
 using System.Net;
 using System.Text;
 
@@ -16,42 +15,50 @@ public static class MailboxTextFormat
     public const string QuoteStyle = "margin:0 0 0 0.8ex;border-left:2px solid #ccc;padding-left:1ex";
 
     /// <summary>
+    ///   Maximum nesting of quotes that is kept when converting between plain text and HTML. Deeper quotes are
+    ///   flattened so that hostile input can't cause excessive processing or overflow the stack.
+    /// </summary>
+    public const int MaxQuoteDepth = 32;
+
+    /// <summary>
     ///   Converts plain text to HTML with each line as its own block. Lines quoted with "&gt;" are converted to
-    ///   (nested) blockquotes.
+    ///   (nested) blockquotes. Nesting deeper than <see cref="MaxQuoteDepth"/> is kept as "&gt;" characters in the
+    ///   text.
     /// </summary>
     public static string TextToHtml(string text)
     {
         var builder = new StringBuilder();
-        AppendLines(builder, text.ReplaceLineEndings("\n").Split('\n'));
-        return builder.ToString();
-    }
+        var openQuotes = 0;
 
-    private static void AppendLines(StringBuilder builder, IReadOnlyList<string> lines)
-    {
-        var index = 0;
-        while (index < lines.Count)
+        // This is done in a single pass without recursion so that a line with a huge number of quote markers
+        // (for example in a malicious email that is replied to) can't overflow the stack
+        foreach (var line in text.ReplaceLineEndings("\n").Split('\n'))
         {
-            var line = lines[index];
-            if (!line.StartsWith('>'))
+            var depth = 0;
+            var start = 0;
+            while (depth < MaxQuoteDepth && start < line.Length && line[start] == '>')
             {
-                builder.Append("<div>");
-                builder.Append(line.Length > 0 ? WebUtility.HtmlEncode(line) : "<br>");
-                builder.Append("</div>");
-                ++index;
-                continue;
+                ++start;
+                ++depth;
+
+                if (start < line.Length && line[start] == ' ')
+                    ++start;
             }
 
-            var quoted = new List<string>();
-            while (index < lines.Count && lines[index].StartsWith('>'))
-            {
-                var content = lines[index][1..];
-                quoted.Add(content.StartsWith(' ') ? content[1..] : content);
-                ++index;
-            }
+            for (; openQuotes > depth; --openQuotes)
+                builder.Append("</blockquote>");
 
-            builder.Append("<blockquote type=\"cite\" style=\"").Append(QuoteStyle).Append("\">");
-            AppendLines(builder, quoted);
-            builder.Append("</blockquote>");
+            for (; openQuotes < depth; ++openQuotes)
+                builder.Append("<blockquote type=\"cite\" style=\"").Append(QuoteStyle).Append("\">");
+
+            builder.Append("<div>");
+            builder.Append(start < line.Length ? WebUtility.HtmlEncode(line[start..]) : "<br>");
+            builder.Append("</div>");
         }
+
+        for (; openQuotes > 0; --openQuotes)
+            builder.Append("</blockquote>");
+
+        return builder.ToString();
     }
 }

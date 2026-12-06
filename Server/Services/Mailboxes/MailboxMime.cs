@@ -32,7 +32,7 @@ public static class MailboxMime
 
         // HTML emails should always have a plain text alternative for clients that don't show HTML
         if (string.IsNullOrWhiteSpace(text) && !string.IsNullOrWhiteSpace(request.Html))
-            text = MailboxHtml.ToPlainText(request.Html);
+            text = MailboxHtml.ToPlainText(request.Html, cancellationToken);
 
         var body = new BodyBuilder { TextBody = text, HtmlBody = request.Html };
         if (files != null)

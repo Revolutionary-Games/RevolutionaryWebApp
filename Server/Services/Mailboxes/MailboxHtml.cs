@@ -30,12 +30,32 @@ public static partial class MailboxHtml
 
     private const int MaxPreviewImageBytes = 2 * 1024 * 1024;
 
+    /// <summary>
+    ///   Elements nested deeper than this are converted to plain text without keeping their structure. This keeps
+    ///   the conversion time linear and the recursion shallow for maliciously deeply nested HTML.
+    /// </summary>
+    private const int MaxTextConversionDepth = 64;
+
+    /// <summary>
+    ///   Limit for element nesting in received HTML. Parsing HTML takes quadratic time in the nesting depth, so
+    ///   deeper tags are removed before parsing. Browsers limit nesting in a similar way.
+    /// </summary>
+    private const int MaxHtmlNesting = 256;
+
+    /// <summary>
+    ///   Sanitizing takes time quadratic in the number of nodes, so HTML with more tags than this is quoted from the
+    ///   plain text version instead. Normal emails have far fewer tags.
+    /// </summary>
+    private const int MaxQuotedHtmlTags = 20000;
+
     // Private use characters for converting HTML to plain text. Preserved spaces keep preformatted blocks from
     // being collapsed. Block and paragraph breaks are converted to line breaks only once all the text is known so
     // that adjacent blocks don't create extra empty lines.
     private const char PreservedSpace = '\uE000';
     private const char BlockBreak = '\uE001';
     private const char ParagraphBreak = '\uE002';
+    private const string BlockBreakText = "\uE001";
+    private const string ParagraphBreakText = "\uE002";
 
     private static readonly HtmlSanitizer Sanitizer = CreateSanitizer();
 
@@ -51,6 +71,32 @@ public static partial class MailboxHtml
         "h1", "h2", "h3", "h4", "h5", "h6", "p",
     };
 
+    /// <summary>
+    ///   Elements that can't contain other elements: void elements and elements whose content is raw text. These
+    ///   don't affect the nesting depth, and their tags are not removed even when too deep, as that would make
+    ///   for example the content of a script visible as text.
+    /// </summary>
+    private static readonly HashSet<string> NonNestingElements = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "area", "base", "br", "col", "embed", "hr", "iframe", "img", "input", "keygen", "link", "meta", "noembed",
+        "noframes", "param", "plaintext", "script", "source", "style", "textarea", "title", "track", "wbr", "xmp",
+    };
+
+    /// <summary>
+    ///   Open elements that a start tag closes implicitly, for example a new list item closes the previous one
+    /// </summary>
+    private static readonly Dictionary<string, string[]> ImplicitlyClosed = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["li"] = ["li"],
+        ["dd"] = ["dd", "dt"],
+        ["dt"] = ["dd", "dt"],
+        ["p"] = ["p"],
+        ["option"] = ["option"],
+        ["td"] = ["td", "th"],
+        ["th"] = ["td", "th"],
+        ["tr"] = ["td", "th", "tr"],
+    };
+
     private static readonly HashSet<string> SkippedElements = new(StringComparer.OrdinalIgnoreCase)
     {
         "head", "noscript", "script", "style", "template", "title",
@@ -59,7 +105,7 @@ public static partial class MailboxHtml
     public static async Task<MailboxHtmlPreviewDTO> Render(MimeMessage message, bool loadImages,
         CancellationToken cancellationToken)
     {
-        var html = MailboxMime.LimitPreview(message.HtmlBody) ?? string.Empty;
+        var html = LimitNesting(MailboxMime.LimitPreview(message.HtmlBody) ?? string.Empty);
 
         var document = await new HtmlParser().ParseDocumentAsync(Sanitizer.Sanitize(html), cancellationToken);
 
@@ -136,9 +182,16 @@ public static partial class MailboxHtml
     /// <summary>
     ///   Creates the attribution line and quoted content for replying to a message
     /// </summary>
-    public static MailboxReplyQuoteDTO CreateReplyQuote(MimeMessage original)
+    public static MailboxReplyQuoteDTO CreateReplyQuote(MimeMessage original, CancellationToken cancellationToken)
     {
-        var from = original.From.Count > 0 ? original.From.ToString() : "the sender";
+        // The sender controls their name, so line breaks and other control characters are removed to not let it
+        // add lines to the reply that look like they were not part of the quote
+        var senders = original.From.Mailboxes
+            .Select(sender => new MailboxAddress(CleanHeaderText(sender.Name ?? string.Empty), sender.Address))
+            .ToList();
+        var from = senders.Count > 0 ? CleanHeaderText(new InternetAddressList(senders).ToString()) : string.Empty;
+        if (from.Length < 1)
+            from = "the sender";
 
         // The time is shown in UTC so that it doesn't depend on the sender's or the server's time zone
         var attribution = $"{from} wrote:";
@@ -151,10 +204,12 @@ public static partial class MailboxHtml
 
         var originalHtml = MailboxMime.LimitPreview(original.HtmlBody);
         var hasHtml = !string.IsNullOrWhiteSpace(originalHtml);
+        if (hasHtml)
+            originalHtml = LimitNesting(originalHtml!);
 
         var originalText = MailboxMime.LimitPreview(original.TextBody);
         if (string.IsNullOrWhiteSpace(originalText) && hasHtml)
-            originalText = ToPlainText(originalHtml!);
+            originalText = ToPlainText(originalHtml!, cancellationToken);
 
         originalText ??= string.Empty;
         var shortened = false;
@@ -169,8 +224,9 @@ public static partial class MailboxHtml
             quotedText += "\n> [...]";
 
         string? quotedHtml = null;
-        if (hasHtml)
+        if (hasHtml && TagRegex().Count(originalHtml!) <= MaxQuotedHtmlTags)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             quotedHtml = SanitizeForQuote(originalHtml!);
             if (quotedHtml.Length > MaxQuoteLength)
                 quotedHtml = null;
@@ -191,12 +247,12 @@ public static partial class MailboxHtml
     /// <summary>
     ///   Converts HTML to readable plain text, used for quoting and for the plain text alternative of HTML emails
     /// </summary>
-    public static string ToPlainText(string html)
+    public static string ToPlainText(string html, CancellationToken cancellationToken)
     {
-        var document = new HtmlParser().ParseDocument(html);
+        var document = new HtmlParser().ParseDocument(LimitNesting(html));
         var root = (INode?)document.Body ?? document;
 
-        return Normalize(NodeToText(root)).Replace(PreservedSpace, ' ');
+        return Normalize(NodeToText(root, 0, 0, cancellationToken)).Replace(PreservedSpace, ' ');
     }
 
     public static string? PreviewAttachment(MimeEntity part, byte[] bytes)
@@ -269,6 +325,57 @@ public static partial class MailboxHtml
         return document.Body?.InnerHtml ?? string.Empty;
     }
 
+    /// <summary>
+    ///   Removes tags that would nest elements deeper than <see cref="MaxHtmlNesting"/>, without parsing the HTML.
+    ///   The open elements are estimated from the start and end tags, and the text content is kept.
+    /// </summary>
+    private static string LimitNesting(string html)
+    {
+        var open = new List<string>();
+        var removed = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        return TagRegex().Replace(html, match =>
+        {
+            var name = match.Groups[2].Value;
+            if (NonNestingElements.Contains(name))
+                return match.Value;
+
+            if (match.Groups[1].Length > 0)
+            {
+                // End tags of removed start tags are removed as well (these are the innermost elements, so they
+                // end first)
+                if (removed.TryGetValue(name, out var count) && count > 0)
+                {
+                    removed[name] = count - 1;
+                    return " ";
+                }
+
+                var index = open.FindLastIndex(element => string.Equals(element, name,
+                    StringComparison.OrdinalIgnoreCase));
+                if (index >= 0)
+                    open.RemoveRange(index, open.Count - index);
+
+                return match.Value;
+            }
+
+            if (ImplicitlyClosed.TryGetValue(name, out var closed))
+            {
+                while (open.Count > 0 && closed.Contains(open[^1], StringComparer.OrdinalIgnoreCase))
+                    open.RemoveAt(open.Count - 1);
+            }
+
+            if (open.Count < MaxHtmlNesting)
+            {
+                open.Add(name);
+                return match.Value;
+            }
+
+            // A space is left instead of the tag so that text around it can't join to form new markup
+            removed[name] = removed.GetValueOrDefault(name) + 1;
+            return " ";
+        });
+    }
+
     private static string QuoteLines(string text)
     {
         var lines = text.ReplaceLineEndings("\n").Split('\n');
@@ -278,8 +385,18 @@ public static partial class MailboxHtml
             line.StartsWith('>') ? ">" + line : "> " + line));
     }
 
-    private static string NodeToText(INode node)
+    /// <param name="node">The node to convert</param>
+    /// <param name="depth">How deep the node is, deep content is flattened</param>
+    /// <param name="listNumber">
+    ///   Number of the list item when the node is an item in a numbered list, 0 otherwise. This is calculated when
+    ///   going through the list as looking up the position for each item would take quadratic time.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the conversion</param>
+    private static string NodeToText(INode node, int depth, int listNumber, CancellationToken cancellationToken)
     {
+        if (depth >= MaxTextConversionDepth)
+            return FlattenToText(node, cancellationToken);
+
         switch (node)
         {
             case IText text:
@@ -303,7 +420,12 @@ public static partial class MailboxHtml
                             element.TextContent.ReplaceLineEndings("\n").Replace(' ', PreservedSpace) + BlockBreak;
                 }
 
-                var content = string.Concat(element.ChildNodes.Select(NodeToText));
+                cancellationToken.ThrowIfCancellationRequested();
+                var itemNumber = 0;
+                var content = string.Concat(element.ChildNodes.Select(child =>
+                    NodeToText(child, depth + 1,
+                        name == "ol" && child is IElement { LocalName: "li" } ? ++itemNumber : 0,
+                        cancellationToken)));
 
                 switch (name)
                 {
@@ -311,14 +433,7 @@ public static partial class MailboxHtml
                         return BlockBreak + QuoteLines(Normalize(content)) + BlockBreak;
                     case "li":
                     {
-                        var marker = "- ";
-                        if (element.ParentElement?.LocalName == "ol")
-                        {
-                            var index = element.ParentElement.Children.Where(child => child.LocalName == "li")
-                                .ToList().IndexOf(element);
-                            marker = $"{index + 1}. ";
-                        }
-
+                        var marker = listNumber > 0 ? $"{listNumber}. " : "- ";
                         return BlockBreak + marker + content.Trim(' ', BlockBreak, ParagraphBreak) + BlockBreak;
                     }
 
@@ -344,8 +459,89 @@ public static partial class MailboxHtml
             }
 
             default:
-                return string.Concat(node.ChildNodes.Select(NodeToText));
+                return string.Concat(node.ChildNodes.Select(child =>
+                    NodeToText(child, depth + 1, 0, cancellationToken)));
         }
+    }
+
+    /// <summary>
+    ///   Converts deeply nested content to text without recursion. Only line breaks between blocks are kept, not
+    ///   formatting such as quote markers or list numbering.
+    /// </summary>
+    private static string FlattenToText(INode root, CancellationToken cancellationToken)
+    {
+        var builder = new StringBuilder();
+
+        // The second value is true for the marker of where an element ends
+        var stack = new Stack<(INode Node, bool End)>();
+        stack.Push((root, false));
+
+        var processed = 0;
+
+        while (stack.TryPop(out var entry))
+        {
+            if (++processed % 1024 == 0)
+                cancellationToken.ThrowIfCancellationRequested();
+
+            var (node, end) = entry;
+            if (node is IText text)
+            {
+                builder.Append(WhitespaceRegex().Replace(text.Data, " "));
+                continue;
+            }
+
+            var name = (node as IElement)?.LocalName;
+            string? separator = null;
+            if (name != null && ParagraphElements.Contains(name))
+            {
+                separator = ParagraphBreakText;
+            }
+            else if (name != null && (BlockElements.Contains(name) || name is "blockquote" or "pre"))
+            {
+                separator = BlockBreakText;
+            }
+
+            if (end)
+            {
+                builder.Append(separator);
+                continue;
+            }
+
+            switch (name)
+            {
+                case not null when SkippedElements.Contains(name):
+                    continue;
+                case "br":
+                    builder.Append('\n');
+                    continue;
+                case "img":
+                    builder.Append(((IElement)node).GetAttribute("alt"));
+                    continue;
+            }
+
+            builder.Append(separator);
+            stack.Push((node, true));
+
+            for (var child = node.LastChild; child != null; child = child.PreviousSibling)
+                stack.Push((child, false));
+        }
+
+        return builder.ToString();
+    }
+
+    private static string CleanHeaderText(string text)
+    {
+        var builder = new StringBuilder(text.Length);
+        foreach (var character in text)
+        {
+            // Bidirectional overrides could make the text appear different from what it actually is
+            builder.Append(char.IsControl(character) || character is '\u061C' or '\u200E' or '\u200F' or
+                (>= '\u202A' and <= '\u202E') or (>= '\u2066' and <= '\u2069') ?
+                ' ' :
+                character);
+        }
+
+        return WhitespaceRegex().Replace(builder.ToString(), " ").Trim();
     }
 
     private static string Normalize(string input)
@@ -373,6 +569,9 @@ public static partial class MailboxHtml
 
     [GeneratedRegex("[ \t]*[\uE001\uE002][ \t\uE001\uE002]*")]
     private static partial Regex BreakRunRegex();
+
+    [GeneratedRegex("<(/?)([a-zA-Z][a-zA-Z0-9-]*)[^>]*>")]
+    private static partial Regex TagRegex();
 
     [GeneratedRegex(@"\s+")]
     private static partial Regex WhitespaceRegex();

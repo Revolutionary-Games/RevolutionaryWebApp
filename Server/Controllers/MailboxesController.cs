@@ -456,7 +456,7 @@ public class MailboxesController(ApplicationDbContext database, IMemoryCache cac
         {
             using var message = await MailboxMime.Load(stored.Mime, cancellationToken);
 
-            return MailboxHtml.CreateReplyQuote(message);
+            return MailboxHtml.CreateReplyQuote(message, cancellationToken);
         }
         catch (FormatException)
         {

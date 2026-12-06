@@ -175,8 +175,10 @@ const blockBreak = '\uE001';
 const paragraphBreak = '\uE002';
 
 // Converts the edited content to plain text with quotes marked with ">" like plain text emails do. This matches
-// MailboxHtml.ToPlainText on the server, which creates the plain text alternative of sent HTML emails.
-function toText(node) {
+// MailboxHtml.ToPlainText on the server, which creates the plain text alternative of sent HTML emails. listNumber is
+// the number of the item in a numbered list (0 otherwise), which is counted while going through the list as looking
+// up the position of each item separately would take quadratic time.
+function toText(node, listNumber = 0) {
     if (node.nodeType === Node.TEXT_NODE) return node.data.replace(/\s+/g, ' ');
     if (node.nodeType !== Node.ELEMENT_NODE) return '';
 
@@ -198,18 +200,16 @@ function toText(node) {
             return '';
     }
 
-    const content = Array.from(node.childNodes, toText).join('');
+    let itemNumber = 0;
+    const content = Array.from(node.childNodes, child =>
+        toText(child, node.tagName === 'OL' && child.tagName === 'LI' ? ++itemNumber : 0)).join('');
 
     switch (node.tagName) {
         case 'BLOCKQUOTE':
             return blockBreak + normalize(content).split('\n').map(line => line.length === 0 ? '>' :
                 line.startsWith('>') ? '>' + line : '> ' + line).join('\n') + blockBreak;
         case 'LI': {
-            let marker = '- ';
-            if (node.parentElement?.tagName === 'OL') {
-                const items = Array.from(node.parentElement.children).filter(child => child.tagName === 'LI');
-                marker = `${items.indexOf(node) + 1}. `;
-            }
+            const marker = listNumber > 0 ? `${listNumber}. ` : '- ';
             return blockBreak + marker + content.replace(/^[ \uE001\uE002]+|[ \uE001\uE002]+$/g, '') + blockBreak;
         }
         case 'A': {
