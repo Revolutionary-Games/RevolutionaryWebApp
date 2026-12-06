@@ -18,7 +18,7 @@ using Shared.Models.Enums;
 using Shared.Models.Pages;
 using Utilities;
 
-[APIKeyScope(APIKeyScope.Pages)]
+[APIKeyScope(APIKeyScope.Wiki)]
 [ApiController]
 [Route("api/v1/[controller]")]
 [AuthorizeGroupMemberFilter(RequiredGroup = GroupType.WikiEditor, AllowAdmin = true)]

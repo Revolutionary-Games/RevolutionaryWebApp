@@ -17,7 +17,7 @@ using Shared.Models.Enums;
 [Route("api/v1/wiki/export")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [AuthorizeBasicAccessLevelFilter(RequiredAccess = GroupType.Developer)]
-[APIKeyScope(APIKeyScope.Pages)]
+[APIKeyScope(APIKeyScope.Wiki)]
 public class WikiExportController(ApplicationDbContext database, WikiExportService exporter) : Controller
 {
     private static readonly JsonSerializerOptions RegistryJson = new();

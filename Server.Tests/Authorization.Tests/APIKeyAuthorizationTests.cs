@@ -66,6 +66,12 @@ public class APIKeyAuthorizationTests
         key.Scopes = "24";
         Assert.True(key.AllowsScope(APIKeyScope.PrecompiledObjects));
         Assert.False(key.AllowsScope(APIKeyScope.Builds));
+        key.Scopes = "6";
+        Assert.True(key.AllowsScope(APIKeyScope.Pages));
+        Assert.False(key.AllowsScope(APIKeyScope.Wiki));
+        key.Scopes = "25";
+        Assert.True(key.AllowsScope(APIKeyScope.Wiki));
+        Assert.False(key.AllowsScope(APIKeyScope.Pages));
         key.Scopes = "0";
         foreach (var scope in Enum.GetValues<APIKeyScope>())
             Assert.True(key.AllowsScope(scope));

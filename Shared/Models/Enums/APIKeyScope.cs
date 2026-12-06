@@ -31,4 +31,5 @@ public enum APIKeyScope
     SiteConfiguration = 22,
     Media = 23,
     PrecompiledObjects = 24,
+    Wiki = 25,
 }

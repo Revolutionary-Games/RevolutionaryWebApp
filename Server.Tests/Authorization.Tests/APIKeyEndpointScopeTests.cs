@@ -94,6 +94,10 @@ public class APIKeyEndpointScopeTests
     [InlineData("PrecompiledObject", "Create", APIKeyScope.PrecompiledObjects)]
     [InlineData("PrecompiledObjectVersion", "Get", APIKeyScope.PrecompiledObjects)]
     [InlineData("PrecompiledObjectVersion", "StartUpload", APIKeyScope.PrecompiledObjects)]
+    [InlineData("WikiExport", "Get", APIKeyScope.Wiki)]
+    [InlineData("WikiPages", "GetSingle", APIKeyScope.Wiki)]
+    [InlineData("WikiPages", "UpdatePage", APIKeyScope.Wiki)]
+    [InlineData("Pages", "GetSingle", APIKeyScope.Pages)]
     public async Task RoutingUsesExpectedScope(string controller, string action, APIKeyScope expectedScope)
     {
         using var host = await new HostBuilder().ConfigureWebHost(web => web.UseTestServer()
