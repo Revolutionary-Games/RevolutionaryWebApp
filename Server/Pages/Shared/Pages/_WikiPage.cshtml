@@ -1,4 +1,3 @@
-@using System.Globalization
 @using RevolutionaryWebApp.Shared.Models.Pages
 @model RevolutionaryWebApp.Server.Controllers.Pages.WikiViewModel
 @{
@@ -36,12 +35,6 @@ else if (Model.DisplayedRevision is { } revision)
     <article class="markdown wiki-content" id="main-outlet">
         @Html.Raw(article.RenderedHtml)
     </article>
-    <footer class="wiki-article-footer">
-        Last edited
-        <time datetime="@article.UpdatedAt.ToString("O", CultureInfo.InvariantCulture)">
-            @article.UpdatedAt.ToString("d MMMM yyyy", CultureInfo.InvariantCulture)
-        </time>
-    </footer>
     @* Article-associated components such as comments can render here. *@
 }
 else

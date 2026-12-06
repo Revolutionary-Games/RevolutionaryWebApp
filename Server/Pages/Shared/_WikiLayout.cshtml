@@ -1,3 +1,4 @@
+@using System.Globalization
 @using RevolutionaryWebApp.Shared.Models.Pages
 @model RevolutionaryWebApp.Server.Controllers.Pages.WikiViewModel
 <!DOCTYPE html>
@@ -118,8 +119,31 @@
         @RenderBody()
         @await RenderSectionAsync("AfterArticle", required: false)
     </main>
+    <div class="wiki-page-end">
+        <p class="wiki-license">
+            Wiki content is licensed under
+            <a href="https://creativecommons.org/licenses/by-nc-sa/3.0/" rel="license">
+                Creative Commons Attribution-NonCommercial-ShareAlike 3.0 Unported (CC BY-NC-SA 3.0)
+            </a>
+            unless otherwise noted.
+        </p>
+        <footer class="wiki-site-footer">
+            @if (Model.Article is { } article)
+            {
+                var renderTime = article.RenderTime.TotalMilliseconds.ToString(CultureInfo.InvariantCulture);
+                var renderedAt = article.RenderedAt.ToString("yyyy.MM.dd. HH:mm:ss", CultureInfo.InvariantCulture);
+                var editedAt = article.UpdatedAt.ToString("R", CultureInfo.InvariantCulture);
+                <text>Rendered by @article.ByServer in @renderTime ms at @renderedAt. Last edited</text>
+                <time datetime="@article.UpdatedAt.ToString("O", CultureInfo.InvariantCulture)">@editedAt</time><text>.
+                Content © Revolutionary Games Studio @article.UpdatedAt.Year</text>
+            }
+            else
+            {
+                <text>Website © @DateTime.UtcNow.Year - Revolutionary Games Studio</text>
+            }
+        </footer>
+    </div>
 </div>
-<footer class="wiki-site-footer">Revolutionary Games Studio</footer>
 @await Html.PartialAsync("_PageImageViewer")
 </body>
 </html>
