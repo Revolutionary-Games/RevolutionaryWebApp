@@ -206,6 +206,30 @@ public sealed class MailboxesControllerDatabaseTests : IClassFixture<RealUnitTes
     }
 
     [Fact]
+    public async Task MessageMovesByAdminWithMailboxAccessAreNotAdminActions()
+    {
+        var first = await AddMessage(inbox, false);
+        var second = await AddMessage(inbox, false);
+        var controller = CreateController(admin);
+
+        Assert.IsType<AcceptedResult>(await controller.SetSpam(mailbox.Id, first.Id,
+            new MailboxMessageChange { Value = true }, CancellationToken.None));
+
+        var result = await controller.BulkChange(mailbox.Id, new MailboxBulkMessageChange
+        {
+            Action = MailboxBulkAction.Move,
+            MessageIds = [second.Id],
+            FolderId = archive.Id,
+        }, CancellationToken.None);
+        Assert.Equal(1, result.Value?.Changed);
+
+        var stored = await Reload(first, second);
+        Assert.Equal(MailboxFolderKind.Junk, stored[first.Id].PendingMove);
+        Assert.Equal(archive.Id, stored[second.Id].PendingMoveFolderId);
+        Assert.False(await database.AdminActions.AnyAsync(action => action.PerformedById == admin.Id));
+    }
+
+    [Fact]
     public async Task MoveCannotChangeSpamStatus()
     {
         var inInbox = await AddMessage(inbox, false);

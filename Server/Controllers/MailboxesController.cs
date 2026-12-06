@@ -545,7 +545,8 @@ public class MailboxesController(ApplicationDbContext database, IMemoryCache cac
             return Ok();
 
         var destination = spam ? MailboxFolderKind.Junk : MailboxFolderKind.Inbox;
-        await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+
+        // Not an admin action as anyone with access to the mailbox can change the spam status
         var updated = await messages.Where(m => m.PendingMove == null && !m.Folder.Mailbox.Disabled)
             .ExecuteUpdateAsync(set => set.SetProperty(m => m.PendingMove, destination)
                 .SetProperty(m => m.PendingMoveFolderId, (long?)null)
@@ -553,9 +554,9 @@ public class MailboxesController(ApplicationDbContext database, IMemoryCache cac
         if (updated == 0)
             return Conflict("This message has changed. Try again.");
 
-        await AuditAdmin(user, $"Queued move of message {messageId} in mailbox {id} to {destination}",
-            cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        logger.LogInformation(
+            "User {UserId} queued move of message {MessageId} in mailbox {MailboxId} to {Destination}", user.Id,
+            messageId, id, destination);
         return Accepted();
     }
 
@@ -642,19 +643,11 @@ public class MailboxesController(ApplicationDbContext database, IMemoryCache cac
         if (mailbox.Disabled)
             return Conflict("The mailbox is paused so messages cannot be moved.");
 
-        await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+        // Not an admin action as anyone with access to the mailbox can move messages
         var queued = await messages.Where(message => !message.Folder.Mailbox.Disabled)
             .ExecuteUpdateAsync(set => set.SetProperty(message => message.PendingMove, destinationKind)
                 .SetProperty(message => message.PendingMoveFolderId, destinationFolderId)
                 .SetProperty(message => message.MoveError, (string?)null), cancellationToken);
-
-        if (queued > 0)
-        {
-            await AuditAdmin(user, $"Queued move of {queued} messages in mailbox {id} to {destinationName}",
-                cancellationToken);
-        }
-
-        await transaction.CommitAsync(cancellationToken);
 
         logger.LogInformation("User {UserId} queued move of {Count} messages in mailbox {MailboxId} to {Destination}",
             user.Id, queued, id, destinationName);
