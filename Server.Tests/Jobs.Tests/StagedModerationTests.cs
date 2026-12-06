@@ -13,11 +13,14 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using NSubstitute;
 using Server.Jobs;
+using Server.Jobs.Pages;
 using Server.Jobs.RegularlyScheduled;
 using Server.Models;
+using Server.Models.Pages;
 using Server.Services;
 using Shared.Models;
 using Shared.Models.Enums;
+using Shared.Models.Pages;
 using Xunit;
 
 public class StagedModerationTests
@@ -105,6 +108,62 @@ public class StagedModerationTests
         Assert.Single(await database.Sessions.ToListAsync());
         Assert.NotNull(action.CleanedUpAt);
         Assert.Equal(muteUntil, target.MutedUntil);
+    }
+
+    [Fact]
+    public async Task PurgeRevertsClearPageCDNCaches()
+    {
+        await using var database = CreateDatabase();
+        var actor = AddUser(database, "Admin");
+        var target = AddUser(database, "Target");
+        var good = AddUser(database, "Good");
+        await database.SaveChangesAsync();
+
+        var wikiPage = new VersionedPage("Wiki article")
+        {
+            Type = PageType.WikiPage, Visibility = PageVisibility.Public, Permalink = "Good_Article",
+            LastEditorId = good.Id,
+        };
+        var normalPage = new VersionedPage("Normal page")
+        {
+            Type = PageType.NormalPage, Visibility = PageVisibility.Public, Permalink = "normal",
+            LastEditorId = good.Id,
+        };
+        database.VersionedPages.AddRange(wikiPage, normalPage);
+        await database.SaveChangesAsync();
+
+        wikiPage.Permalink = "Spam_Article";
+        wikiPage.LastEditorId = target.Id;
+        normalPage.Title = "Spam title";
+        normalPage.LastEditorId = target.Id;
+        await database.SaveChangesAsync();
+
+        var jobs = Substitute.For<IBackgroundJobClient>();
+        var jobCalls = new List<Job>();
+        jobs.When(client => client.Create(Arg.Any<Job>(), Arg.Any<IState>()))
+            .Do(call => jobCalls.Add(call.Arg<Job>()));
+
+        var moderation = CreateService(database, jobs);
+        await moderation.StageBan(actor, target, DateTime.MaxValue, "Spam", DateTime.UtcNow.AddHours(-1));
+        await database.SaveChangesAsync();
+        var action = await database.PendingUserModeration.SingleAsync();
+        jobCalls.Clear();
+
+        await moderation.ProcessPendingAction(action.Id, false, CancellationToken.None);
+
+        Assert.Equal("Good_Article", wikiPage.Permalink);
+        Assert.Equal("Normal page", normalPage.Title);
+
+        var wikiPurge = Assert.Single(jobCalls, job => job.Type == typeof(ClearWikiCDNCacheJob));
+        var paths = Assert.IsType<string[]>(wikiPurge.Args[0]);
+        Assert.Contains("Spam_Article", paths);
+        Assert.Contains("Good_Article", paths);
+        Assert.Contains("tree", paths);
+
+        Assert.Single(jobCalls, job => job.Type == typeof(ClearPageCDNCacheJob) &&
+            (long)job.Args[0] == normalPage.Id);
+        Assert.DoesNotContain(jobCalls, job => job.Type == typeof(ClearPageCDNCacheJob) &&
+            (long)job.Args[0] == wikiPage.Id);
     }
 
     private static NotificationsEnabledDb CreateDatabase()
