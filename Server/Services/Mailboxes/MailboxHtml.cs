@@ -139,9 +139,15 @@ public static partial class MailboxHtml
     public static MailboxReplyQuoteDTO CreateReplyQuote(MimeMessage original)
     {
         var from = original.From.Count > 0 ? original.From.ToString() : "the sender";
-        var attribution = original.Date == DateTimeOffset.MinValue ?
-            $"{from} wrote:" :
-            $"On {original.Date.ToString("ddd, d MMM yyyy 'at' HH:mm", CultureInfo.InvariantCulture)}, {from} wrote:";
+
+        // The time is shown in UTC so that it doesn't depend on the sender's or the server's time zone
+        var attribution = $"{from} wrote:";
+        if (original.Date != DateTimeOffset.MinValue)
+        {
+            var date = original.Date.UtcDateTime.ToString("ddd, d MMM yyyy 'at' HH:mm'Z'",
+                CultureInfo.InvariantCulture);
+            attribution = $"On {date}, {attribution}";
+        }
 
         var originalHtml = MailboxMime.LimitPreview(original.HtmlBody);
         var hasHtml = !string.IsNullOrWhiteSpace(originalHtml);
