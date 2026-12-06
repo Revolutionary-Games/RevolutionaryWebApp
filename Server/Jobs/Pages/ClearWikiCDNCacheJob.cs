@@ -85,7 +85,7 @@ public class ClearWikiCDNCacheJob(IConfiguration configuration, IHttpClientFacto
         paths.Add(escaped);
         paths.Add(escaped + "/");
 
-        if (slug is AppInfo.IndexPermalinkName or "Main_Page")
+        if (slug is AppInfo.IndexPermalinkName or AppInfo.WikiMainPagePermalink)
             paths.Add(string.Empty);
     }
 }

@@ -187,6 +187,7 @@ public class WikiController(ApplicationDbContext database, IPageRenderer pageRen
 
         var model = await MakeViewModel($"History of {page.Title}", WikiRoutes.Article(slug));
         model.Slug = slug;
+        model.EditPageId = IsMainPage(page) ? null : page.Id;
         model.CurrentRevision = current;
         model.NextRevisionCursor = next;
         model.Revisions = versions;
@@ -255,6 +256,11 @@ public class WikiController(ApplicationDbContext database, IPageRenderer pageRen
         return isPrivate ? PageVisibility.VisibleToDevelopers : PageVisibility.Public;
     }
 
+    private static bool IsMainPage(VersionedPage page)
+    {
+        return page.Permalink is AppInfo.IndexPermalinkName or AppInfo.WikiMainPagePermalink;
+    }
+
     private static WikiLink CategoryLink(WikiCategory category)
     {
         return new WikiLink(category.Name, WikiRoutes.Category(category.Permalink));
@@ -275,7 +281,8 @@ public class WikiController(ApplicationDbContext database, IPageRenderer pageRen
         VersionedPage? page;
         if (slug == null)
         {
-            page = await pages.Where(p => p.Permalink == AppInfo.IndexPermalinkName || p.Permalink == "Main_Page")
+            page = await pages.Where(p =>
+                    p.Permalink == AppInfo.IndexPermalinkName || p.Permalink == AppInfo.WikiMainPagePermalink)
                 .OrderByDescending(p => p.Permalink == AppInfo.IndexPermalinkName).FirstOrDefaultAsync();
             if (page == null)
                 return await ShowDirectory(null, isPrivate);
@@ -297,6 +304,11 @@ public class WikiController(ApplicationDbContext database, IPageRenderer pageRen
         var model = await MakeViewModel(preview ? $"Preview of {page.Title}" : page.Title, path, isPrivate, preview);
         model.Slug = page.Permalink;
         model.Category = page.WikiCategory != null ? CategoryLink(page.WikiCategory) : null;
+
+        // The main page keeps linking to the general wiki editor
+        if (!IsMainPage(page))
+            model.EditPageId = page.Id;
+
         model.DisplayedRevision = historicalVersion;
 
         bool cacheable = !isPrivate && !preview && !historicalVersion.HasValue;

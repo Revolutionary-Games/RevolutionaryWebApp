@@ -1,6 +1,9 @@
 @using System.Globalization
 @using RevolutionaryWebApp.Shared.Models.Pages
 @model RevolutionaryWebApp.Server.Controllers.Pages.WikiViewModel
+@{
+    var editLabel = Model.EditPageId.HasValue ? "Edit Page" : "Edit Wiki";
+}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -42,7 +45,7 @@
         <img src="@Model.AssetBase/wiki-favicon.png" alt="" width="32" height="32"/>
         <span>Thrive Wiki</span>
     </a>
-    <a class="wiki-edit-link" href="@Model.EditorBase">Edit wiki</a>
+    <a class="wiki-edit-link" href="@Model.EditUrl">@editLabel</a>
     @* Only shown on narrow screens, where the sidebar is collapsed by default (same as on the main site) *@
     <button type="button" class="wiki-menu-toggle" aria-controls="wiki-sidebar" aria-expanded="false"
             aria-label="Wiki menu">
@@ -116,7 +119,7 @@
                     }
                 </ul>
             </nav>
-            <a class="wiki-edit-link wiki-sidebar-edit" href="@Model.EditorBase">Edit wiki</a>
+            <a class="wiki-edit-link wiki-sidebar-edit" href="@Model.EditUrl">@editLabel</a>
         </div>
     </aside>
     <main class="wiki-main" id="wiki-main">

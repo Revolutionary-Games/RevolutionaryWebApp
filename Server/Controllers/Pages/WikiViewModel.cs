@@ -2,6 +2,7 @@ namespace RevolutionaryWebApp.Server.Controllers.Pages;
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using Models.Pages;
 using Services;
 
@@ -19,6 +20,16 @@ public sealed class WikiViewModel
     public RenderedPage? Article { get; set; }
     public List<RenderingLayoutPart>? Sidebar { get; init; }
     public string? Slug { get; set; }
+
+    /// <summary>
+    ///   When set, the edit button links directly to the editor of this page instead of the wiki page list
+    /// </summary>
+    public long? EditPageId { get; set; }
+
+    public string EditUrl => EditPageId is { } id ?
+        EditorBase + id.ToString(CultureInfo.InvariantCulture) :
+        EditorBase;
+
     public WikiLink? Category { get; set; }
     public IReadOnlyList<WikiDirectoryNode> Directory { get; set; } = [];
     public IReadOnlyList<WikiLink> DirectoryArticles { get; set; } = [];

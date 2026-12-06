@@ -45,6 +45,11 @@ public static class AppInfo
 
     public const string IndexPermalinkName = "index";
 
+    /// <summary>
+    ///   Alternative to <see cref="IndexPermalinkName"/> for the wiki main page
+    /// </summary>
+    public const string WikiMainPagePermalink = "Main_Page";
+
     public const string MarkdownMimeType = "text/markdown; charset=UTF-8";
     public const string TarXZMimeType = "application/x-xz";
     public const string TarGZMimeType = "application/gzip";
