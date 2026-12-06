@@ -1,8 +1,10 @@
 @using RevolutionaryWebApp.Shared.Forms
+@using RevolutionaryWebApp.Shared
 @inject IJSRuntime JS
 @implements IAsyncDisposable
 
 <div class="mail-html-editor">
+    <StatusMessageShower Message="@error" Type="@SiteNoticeType.Warning" OnClosed="@(() => error = null)" />
     <div class="d-flex flex-wrap gap-1 mb-1" role="toolbar" aria-label="Formatting">
         @if (!rawMode)
         {
@@ -84,6 +86,7 @@
     private IJSObjectReference? module;
     private IJSObjectReference? editor;
     private DotNetObjectReference<MailboxHtmlEditor>? reference;
+    private string? error;
     private bool rawMode;
     private bool ready;
     private bool disposed;
@@ -201,22 +204,39 @@
         StateHasChanged();
     }
 
-    private async Task Command(string name)
+    private Task Command(string name)
     {
-        if (editor != null)
-            await editor.InvokeVoidAsync("command", name);
+        return RunFormatting("command", name);
     }
 
-    private async Task FormatBlock(string tag)
+    private Task FormatBlock(string tag)
     {
-        if (editor != null)
-            await editor.InvokeVoidAsync("formatBlock", tag);
+        return RunFormatting("formatBlock", tag);
     }
 
-    private async Task CreateLink()
+    private Task CreateLink()
     {
-        if (editor != null)
-            await editor.InvokeVoidAsync("createLink");
+        return RunFormatting("createLink");
+    }
+
+    private async Task RunFormatting(string method, params object?[] args)
+    {
+        if (editor == null)
+            return;
+
+        error = null;
+        try
+        {
+            if (!await editor.InvokeAsync<bool>(method, args))
+            {
+                error = "Your browser could not apply that formatting here. You can use \"Edit HTML source\" " +
+                    "instead.";
+            }
+        }
+        catch (JSException e)
+        {
+            error = $"Formatting failed: {e.Message}";
+        }
     }
 
     private async Task ToggleRawMode()
