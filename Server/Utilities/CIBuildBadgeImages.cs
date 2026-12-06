@@ -32,6 +32,7 @@ public static class CIBuildBadgeImages
             CIBadgeState.Running => "running",
             CIBadgeState.Succeeded => "passing",
             CIBadgeState.Failed => "failing",
+            CIBadgeState.Unknown => "unknown",
             _ => throw new ArgumentOutOfRangeException(nameof(state), state, null),
         };
     }
@@ -43,6 +44,7 @@ public static class CIBuildBadgeImages
             CIBadgeState.Running => new Rgb24(223, 179, 23),
             CIBadgeState.Succeeded => new Rgb24(68, 204, 17),
             CIBadgeState.Failed => new Rgb24(224, 93, 68),
+            CIBadgeState.Unknown => new Rgb24(159, 159, 159),
             _ => throw new ArgumentOutOfRangeException(nameof(state), state, null),
         };
     }

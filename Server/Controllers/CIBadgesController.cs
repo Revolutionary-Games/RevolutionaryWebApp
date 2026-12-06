@@ -55,7 +55,8 @@ public class CIBadgesController : Controller
     }
 
     /// <summary>
-    ///   Status of the latest finished build of the project's primary (default) branch
+    ///   Status of the latest finished build of the project's primary (default) branch. Shows an unknown status if
+    ///   there are no finished builds yet.
     /// </summary>
     [HttpGet("badge.png")]
     [OutputCache(Duration = CacheSeconds)]
@@ -73,8 +74,9 @@ public class CIBadgesController : Controller
             .OrderByDescending(b => b.CiBuildId).Select(b => (BuildStatus?)b.Status)
             .FirstOrDefaultAsync(cancellationToken);
 
+        // Unknown is only cached for a short time as it will change once the first build finishes
         if (status == null)
-            return NotFound();
+            return await BadgeResult(CIBadgeState.Unknown, CacheSeconds);
 
         return await BadgeResult(BuildStatusToBadgeState(status.Value), LatestBuildClientCacheSeconds);
     }

@@ -8,4 +8,9 @@ public enum CIBadgeState
     Running,
     Succeeded,
     Failed,
+
+    /// <summary>
+    ///   Used when there is no build to show the status of
+    /// </summary>
+    Unknown,
 }

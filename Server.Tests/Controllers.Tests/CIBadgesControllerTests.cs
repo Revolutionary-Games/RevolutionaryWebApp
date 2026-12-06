@@ -39,6 +39,7 @@ public class CIBadgesControllerTests
         database.CiProjects.Add(new CiProject { Id = 2, Name = "Private", Public = false });
         database.CiProjects.Add(new CiProject { Id = 3, Name = "Deleted", Deleted = true });
         database.CiProjects.Add(new CiProject { Id = 4, Name = "No builds" });
+        database.CiProjects.Add(new CiProject { Id = 5, Name = "No finished builds", DefaultBranch = "main" });
 
         AddBuild(database, 1, 1, "master", BuildStatus.Failed, true);
         AddBuild(database, 1, 2, "master", BuildStatus.Succeeded, true);
@@ -51,6 +52,8 @@ public class CIBadgesControllerTests
 
         AddBuild(database, 2, 1, "master", BuildStatus.Succeeded, true);
         AddBuild(database, 3, 1, "master", BuildStatus.Succeeded, true);
+        AddBuild(database, 5, 1, "main", BuildStatus.Running, true);
+        AddBuild(database, 5, 2, "master", BuildStatus.Succeeded, true);
 
         database.CiJobs.Add(new CiJob
         {
@@ -72,6 +75,8 @@ public class CIBadgesControllerTests
         using var client = app.GetTestClient();
 
         await CheckBadge(client, "/ci/1/badge.png", CIBadgeState.Succeeded, TimeSpan.FromMinutes(10));
+        await CheckBadge(client, "/ci/4/badge.png", CIBadgeState.Unknown, TimeSpan.FromMinutes(1));
+        await CheckBadge(client, "/ci/5/badge.png", CIBadgeState.Unknown, TimeSpan.FromMinutes(1));
 
         await CheckBadge(client, "/ci/1/build/1/badge.png", CIBadgeState.Failed, TimeSpan.FromMinutes(1));
         await CheckBadge(client, "/ci/1/build/2/badge.png", CIBadgeState.Succeeded, TimeSpan.FromMinutes(1));
@@ -85,8 +90,8 @@ public class CIBadgesControllerTests
         foreach (var url in new[]
                  {
                      "/ci/2/badge.png", "/ci/2/build/1/badge.png", "/ci/3/badge.png", "/ci/3/build/1/badge.png",
-                     "/ci/4/badge.png", "/ci/5/badge.png", "/ci/1/build/100/badge.png",
-                     "/ci/1/build/5/jobs/100/badge.png",
+                     "/ci/6/badge.png", "/ci/1/build/100/badge.png", "/ci/1/build/5/jobs/100/badge.png",
+                     "/ci/4/build/1/badge.png", "/ci/1/build/100/jobs/1/badge.png",
                  })
         {
             using var response = await client.GetAsync(url);
@@ -105,6 +110,7 @@ public class CIBadgesControllerTests
     [InlineData(CIBadgeState.Running)]
     [InlineData(CIBadgeState.Succeeded)]
     [InlineData(CIBadgeState.Failed)]
+    [InlineData(CIBadgeState.Unknown)]
     public void GeneratedBadgeHasStateColour(CIBadgeState state)
     {
         using var image = Image.Load<Rgba32>(CIBuildBadgeImages.GenerateBadge(state));
