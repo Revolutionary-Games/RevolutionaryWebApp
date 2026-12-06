@@ -1,0 +1,125 @@
+@page "/edit/wiki/{Id:long}"
+@using RevolutionaryWebApp.Client.Services
+@using RevolutionaryWebApp.Shared
+@using RevolutionaryWebApp.Shared.Models.Enums
+@using RevolutionaryWebApp.Shared.Models.Pages
+@using RevolutionaryWebApp.Shared.Notifications
+@inherits EditablePageView
+@inject HttpClient Http
+@inject NotificationHandler Notifications
+@inject CurrentUserInfo CurrentUser
+
+<AccessLimited RequiredGroup="GroupType.WikiEditor" OrHasOverride="GroupType.Admin">
+    <HeadContent><link rel="stylesheet" href="/css/wiki.css"/></HeadContent>
+    <p><NavLink href="/edit/wiki">Wiki pages</NavLink></p>
+    <SingleResourceDisplayer Error="@Error" Loading="@Loading" HasData="@(Data != null)">
+        @if (Data is { } article)
+        {
+            <PageEditTitle Data="@article" TypeName="Wiki page"/>
+            <ResourceDeleteButtons Deleted="@article.Deleted" Name="@article.Title" Id="@article.Id"
+                                   DeleteURLBase="api/v1/WikiPages" DeletePromptTitle="Delete this wiki page?"
+                                   OnDeleted="@OnDeleted" OnRestored="@OnRestored"/>
+            @if (!article.Deleted)
+            {
+                <PagePropertiesEditor Data="@article" OnPropertiesChanged="@OnPropertiesChanged"/>
+                <WikiCategoryPicker @bind-CategoryId="@article.WikiCategoryId" @bind-CategoryId:after="OnPropertiesChanged"
+                                    Disabled="@processingSave"/>
+                <EditConflictNoticeShower Show="@versionConflict" OnClosed="@SuppressEditWarning"/>
+                <SimultaneousEditWarningShower UserId="@someoneElseEditId" AtTime="@someoneElseEditTime"/>
+
+                <PageEditorWithPreview @key="(Id, typeof(PageEditorWithPreview))" Id="@Id"
+                                       OriginalText="@article.LatestContent" OnEdited="@OnEdited"
+                                       ForceText="@UserEditedContent" Wiki="true"/>
+
+                <details class="mb-3">
+                    <summary>Thriveopedia settings</summary>
+                    <label class="form-check my-2">
+                        <input type="checkbox" class="form-check-input" @bind="article.WikiWebOnly"
+                               @bind:after="OnPropertiesChanged"/>
+                        <span class="form-check-label">Web only (omit from game export)</span>
+                    </label>
+                    <div class="mb-3">
+                        <label class="form-label" for="wiki-internal-name">Game internal name (optional)</label>
+                        <input class="form-control" id="wiki-internal-name" maxlength="80"
+                               @bind="article.ThriveopediaInternalName" @bind:after="OnPropertiesChanged"/>
+                        <div class="form-text">Set this for pages linked to an existing game registry entry.</div>
+                    </div>
+                    <WikiStagesPicker @bind-Stages="@article.ThriveopediaStages" @bind-Stages:after="OnPropertiesChanged"/>
+                    <div class="mb-3">
+                        <label class="form-label" for="wiki-game-notice">Game notice</label>
+                        <select class="form-select" id="wiki-game-notice" @bind="article.ThriveopediaNotice"
+                                @bind:after="OnPropertiesChanged">
+                            @foreach (var notice in Enum.GetValues<ThriveopediaNotice>())
+                            {
+                                <option value="@notice">@notice</option>
+                            }
+                        </select>
+                    </div>
+                </details>
+
+                <PagePublishingControls @key="(Id, article.VersionNumber, article.UpdatedAt)" Data="@article"
+                                        AllowPrivate="@CurrentUser.HasAccessLevel(GroupType.Developer)"
+                                        OnPropertiesChanged="@OnPropertiesChanged"/>
+
+                <label class="form-label" for="wiki-edit-comment">Edit comment (optional)</label>
+                <input type="text" class="form-control mb-2" id="wiki-edit-comment" @bind="EditComment"
+                       maxlength="@AppInfo.MaxPageEditCommentLength"/>
+
+                <StatusMessageShower Message="@saveMessage" Type="@saveMessageType" OnClosed="@ClearSaveMessage"/>
+                <Button class="mb-2 me-2" Enabled="@(CanSaveChanges && article.WikiCategoryId.HasValue)"
+                        OnPressed="@SaveChanges" Spinner="@processingSave">Save changes</Button>
+                <a href="@($"/edit/wiki/preview/{Id}")" target="_blank" rel="noopener">Preview saved page</a>
+            }
+            <PageEditFooter Data="@article"/>
+            <PageVersionHistory @key="(Id, typeof(PageVersionHistory))" PageDTO="@article" BaseEndpoint="api/v1/WikiPages"
+                                OnApplyVersion="@ApplyHistoricalVersion"/>
+            <DevCenterTitle>Edit @article.Title</DevCenterTitle>
+        }
+    </SingleResourceDisplayer>
+</AccessLimited>
+
+@code {
+    private bool registered;
+
+    protected override PageType EditedPageType => PageType.WikiPage;
+
+    public override async ValueTask DisposeAsync()
+    {
+        await base.DisposeAsync();
+        await Notifications.Unregister<VersionedPageUpdated>(this);
+    }
+
+    protected override string GetPageEndpoint()
+    {
+        return $"api/v1/WikiPages/{Id}";
+    }
+
+    protected override long GetCurrentUserId()
+    {
+        return CurrentUser.CurrentUserIdIfExists;
+    }
+
+    protected override HttpClient AccessHttp()
+    {
+        return Http;
+    }
+
+    protected override bool OnUpdateNotificationReceived(VersionedPageDTO updated)
+    {
+        var applyUpdate = base.OnUpdateNotificationReceived(updated);
+        return applyUpdate && (updated.Deleted || !HasEditedSomething);
+    }
+
+    protected override async Task OnFirstDataReceived()
+    {
+        if (registered)
+        {
+            await Notifications.NotifyWantedGroupsChanged();
+        }
+        else
+        {
+            await Notifications.Register<VersionedPageUpdated>(this);
+            registered = true;
+        }
+    }
+}
