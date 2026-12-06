@@ -154,7 +154,7 @@ public class WikiController(ApplicationDbContext database, IPageRenderer pageRen
     {
         NoStore();
         if (!WikiRoutes.IsArticleSlug(slug))
-            return await MissingPage(false);
+            return await MissingPage(false, false);
 
         if (RedirectToCDN("history/" + Uri.EscapeDataString(slug), preserveQuery: true) is { } redirect)
             return redirect;
@@ -165,7 +165,7 @@ public class WikiController(ApplicationDbContext database, IPageRenderer pageRen
         var page = await WikiQueries.Articles(database).Include(p => p.LastEditor)
             .FirstOrDefaultAsync(p => p.Permalink == slug);
         if (page == null)
-            return await MissingPage(false);
+            return await MissingPage(false, false);
 
         var current = await page.GetCurrentVersion(database);
         var versions = await PublicRevisions(page.Id).Where(v => !before.HasValue || v.Version < before.Value)
@@ -199,7 +199,7 @@ public class WikiController(ApplicationDbContext database, IPageRenderer pageRen
     {
         NoStore();
         if (!WikiRoutes.IsArticleSlug(slug))
-            return await MissingPage(false);
+            return await MissingPage(false, false);
 
         if (RedirectToCDN(FormattableString.Invariant($"history/{Uri.EscapeDataString(slug)}/{version}")) is
             { } redirect)
@@ -213,11 +213,11 @@ public class WikiController(ApplicationDbContext database, IPageRenderer pageRen
         var page = await WikiQueries.Articles(database).Include(p => p.WikiCategory)
             .FirstOrDefaultAsync(p => p.Permalink == slug);
         if (page == null)
-            return await MissingPage(false);
+            return await MissingPage(false, false);
 
         var revision = await PublicRevisions(page.Id).SingleOrDefaultAsync(v => v.Version == version);
         if (revision == null)
-            return await MissingPage(false);
+            return await MissingPage(false, false);
 
         var dto = revision.GetDTO();
         await PageRevisionContent.Resolve(database, revisionCache, page, dto);
@@ -432,9 +432,22 @@ public class WikiController(ApplicationDbContext database, IPageRenderer pageRen
         return View("Pages/_WikiRecentEdits", model);
     }
 
-    private async Task<IActionResult> MissingPage(bool isPrivate)
+    /// <summary>
+    ///   Shows the wiki "not found" page. Public misses are cached briefly so that the CDN absorbs repeated requests
+    ///   for missing pages. Only pass <paramref name="cacheable"/> as true for URLs that the purge jobs clear when a
+    ///   page appears there.
+    /// </summary>
+    private async Task<IActionResult> MissingPage(bool isPrivate, bool cacheable = true)
     {
-        NoStore();
+        if (cacheable && !isPrivate)
+        {
+            CachePublic(TimeSpan.FromMinutes(5));
+        }
+        else
+        {
+            NoStore();
+        }
+
         Response.StatusCode = StatusCodes.Status404NotFound;
         var model = await MakeViewModel("Page not found", string.Empty, isPrivate);
         return View("Pages/_WikiPage", model);
