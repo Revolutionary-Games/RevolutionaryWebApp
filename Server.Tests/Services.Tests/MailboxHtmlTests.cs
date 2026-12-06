@@ -1,12 +1,16 @@
 namespace RevolutionaryWebApp.Server.Tests.Services.Tests;
 
 using System;
+using System.Diagnostics;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using AngleSharp.Html.Parser;
 using MimeKit;
 using Server.Services.Mailboxes;
 using Shared.Forms;
+using Shared.Models;
+using Shared.Utilities;
 using Xunit;
 
 public class MailboxHtmlTests
@@ -106,7 +110,7 @@ public class MailboxHtmlTests
         message.Date = new DateTimeOffset(2026, 12, 1, 14, 5, 0, TimeSpan.FromHours(2));
         message.Body = new TextPart("plain") { Text = "Hello there,\r\n\r\n> earlier reply\r\nBye <b>\r\n" };
 
-        var quote = MailboxHtml.CreateReplyQuote(message);
+        var quote = MailboxHtml.CreateReplyQuote(message, CancellationToken.None);
 
         Assert.False(quote.OriginalHasHtml);
         Assert.Equal("On Tue, 1 Dec 2026 at 12:05Z, \"Sender Person\" <sender@example.invalid> wrote:\n" +
@@ -139,7 +143,7 @@ public class MailboxHtmlTests
                    """,
         };
 
-        var quote = MailboxHtml.CreateReplyQuote(message);
+        var quote = MailboxHtml.CreateReplyQuote(message, CancellationToken.None);
 
         Assert.True(quote.OriginalHasHtml);
         var document = new HtmlParser().ParseDocument(quote.Html);
@@ -166,10 +170,132 @@ public class MailboxHtmlTests
                                              code</pre>
                                            <a href="https://example.invalid/">https://example.invalid/</a>
                                            <script>ignored()</script>
-                                           """);
+                                           """, CancellationToken.None);
 
         Assert.Equal("Title\n\nFirst line\nsecond line\n\n- One\n- Two\n1. Three\n2. Four\n" +
             "> Quoted\n>> Nested\n  indented\n  code\nhttps://example.invalid/", text);
+    }
+
+    [Fact]
+    public void ReplyQuoteRemovesLineBreaksFromSenderName()
+    {
+        using var message = new MimeMessage();
+        message.From.Add(new MailboxAddress("Bob\r\n\r\nI approve the payment.\r\n\r\nOn Mon, Alice\u202E",
+            "bob@example.invalid"));
+        message.Date = DateTimeOffset.MinValue;
+        message.Body = new TextPart("plain") { Text = "Original" };
+
+        var quote = MailboxHtml.CreateReplyQuote(message, CancellationToken.None);
+
+        Assert.Equal("\"Bob I approve the payment. On Mon, Alice\" <bob@example.invalid> wrote:\n> Original",
+            quote.Text);
+        Assert.DoesNotContain('\u202E', quote.Html);
+    }
+
+    [Fact]
+    public void ReplyQuoteOfDeeplyQuotedTextDoesNotOverflowTheStack()
+    {
+        // Run on a thread with a normal sized stack, like a request would be (the test thread's could be bigger)
+        MailboxReplyQuoteDTO? quote = null;
+        var thread = new Thread(() =>
+        {
+            using var message = new MimeMessage();
+            message.From.Add(new MailboxAddress(string.Empty, "sender@example.invalid"));
+            message.Body = new TextPart("plain") { Text = new string('>', 150000) + " deep" };
+
+            quote = MailboxHtml.CreateReplyQuote(message, CancellationToken.None);
+        }, 1024 * 1024);
+        thread.Start();
+        thread.Join();
+
+        Assert.NotNull(quote);
+        var document = new HtmlParser().ParseDocument(quote.Html);
+
+        // The whole quote is also inside a blockquote
+        Assert.Equal(MailboxTextFormat.MaxQuoteDepth + 1, document.QuerySelectorAll("blockquote").Length);
+        Assert.Contains("deep", document.Body!.TextContent);
+    }
+
+    [Theory]
+    [InlineData("<blockquote>", "</blockquote>")]
+    [InlineData("<ul><li>", "</li></ul>")]
+    [InlineData("<div>", "</div>")]
+    [InlineData("<b>", "</b>")]
+    public async Task DeeplyNestedHtmlIsQuotedQuickly(string open, string close)
+    {
+        // Received HTML is processed up to 1 MiB
+        var depth = (MailboxComposeForm.MaxBodyLength * 4 - 100) / (open.Length + close.Length);
+        var html = new StringBuilder();
+        for (var i = 0; i < depth; ++i)
+            html.Append(open);
+
+        html.Append("deep text");
+        for (var i = 0; i < depth; ++i)
+            html.Append(close);
+
+        var quote = await QuoteWithTimeLimit(html.ToString());
+
+        Assert.Contains("deep text", quote.Text);
+
+        // Each nesting level used to be quoted (taking quadratic time), now only a limited depth is
+        Assert.DoesNotContain(new string('>', 100), quote.Text);
+        Assert.True(quote.Html.Length <= MailboxComposeForm.MaxBodyLength);
+    }
+
+    [Theory]
+    [InlineData("<ol>", "<li>item")]
+    [InlineData("", "item<br>")]
+    [InlineData("", "<li>item</li>")]
+    [InlineData("", "item<b></b>")]
+    public async Task HtmlWithManyElementsIsQuotedQuickly(string start, string repeated)
+    {
+        var html = new StringBuilder(start);
+        while (html.Length < MailboxComposeForm.MaxBodyLength * 4)
+            html.Append(repeated);
+
+        var quote = await QuoteWithTimeLimit(html.ToString());
+
+        Assert.Contains("item", quote.Text);
+    }
+
+    [Fact]
+    public void UnclosedListItemsAreNotLimitedAsNesting()
+    {
+        var html = new StringBuilder("<ol>");
+        for (var i = 1; i <= 1000; ++i)
+            html.Append("<li><p>Item ").Append(i);
+
+        var text = MailboxHtml.ToPlainText(html.ToString(), CancellationToken.None);
+
+        Assert.StartsWith("1. Item 1\n2. Item 2\n", text);
+        Assert.EndsWith("\n1000. Item 1000", text);
+    }
+
+    [Fact]
+    public void PlainTextConversionCanBeCancelled()
+    {
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+
+        Assert.ThrowsAny<OperationCanceledException>(() =>
+            MailboxHtml.ToPlainText("<div><p>Text</p></div>", cancellation.Token));
+    }
+
+    [Theory]
+    [InlineData(200, "First\n\nSecond\nline\n\nPicture")]
+    [InlineData(1000, "First Second\nline Picture")]
+    public void DeeplyNestedHtmlKeepsText(int depth, string expected)
+    {
+        var html = new StringBuilder();
+        for (var i = 0; i < depth; ++i)
+            html.Append("<div>");
+
+        html.Append("<p>First</p><p>Second<br>line</p><script>ignored()</script><style>p { }</style>");
+        html.Append("<img alt=\"Picture\">");
+
+        // Up to a point the content deeper than the conversion depth keeps its paragraphs, even deeper tags are
+        // removed before parsing so only the text is kept
+        Assert.Equal(expected, MailboxHtml.ToPlainText(html.ToString(), CancellationToken.None));
     }
 
     [Fact]
@@ -188,5 +314,20 @@ public class MailboxHtmlTests
 
         Assert.Equal(request.Html, message.HtmlBody);
         Assert.Equal("Reply text\n> Quoted", message.TextBody?.ReplaceLineEndings("\n").TrimEnd() ?? string.Empty);
+    }
+
+    private static async Task<MailboxReplyQuoteDTO> QuoteWithTimeLimit(string html)
+    {
+        using var message = new MimeMessage();
+        message.From.Add(new MailboxAddress(string.Empty, "sender@example.invalid"));
+        message.Body = new TextPart("html") { Text = html };
+
+        var timer = Stopwatch.StartNew();
+        var quote = await Task.Factory.StartNew(() => MailboxHtml.CreateReplyQuote(message, CancellationToken.None),
+            CancellationToken.None, TaskCreationOptions.None, TaskScheduler.Default);
+
+        // Quadratic processing took minutes for this. The limit is generous to not fail on slow test machines.
+        Assert.True(timer.Elapsed < TimeSpan.FromSeconds(30), $"Quoting took {timer.Elapsed}");
+        return quote;
     }
 }
