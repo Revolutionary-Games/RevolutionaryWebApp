@@ -11,9 +11,11 @@ using System.Threading.Tasks;
 using DevCenterCommunication.Utilities;
 using Hangfire;
 using Jobs;
+using Jobs.Pages;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Models;
+using Models.Pages;
 using Models.Translations;
 using Shared;
 using Shared.Models;
@@ -290,6 +292,9 @@ public class ModerationService
                 PerformedById = action.ActorUserId, TargetUserId = target.Id,
             }, cancellationToken);
 
+            // Original values are lost on save, so capture what the CDN needs to know before saving
+            var changedPages = CollectChangedPages();
+
             var sender = database.AutoSendNotifications;
             var notifications = database.RunPreSaveChecks();
             database.AutoSendNotifications = null;
@@ -303,6 +308,8 @@ public class ModerationService
             {
                 database.AutoSendNotifications = sender;
             }
+
+            QueuePageChangeJobs(changedPages);
 
             await sessions.CompleteRevocation();
             if (sender != null && notifications != null)
@@ -578,7 +585,7 @@ public class ModerationService
             item.UpdatedAt = DateTime.UtcNow;
         }
 
-        foreach (var entry in database.ChangeTracker.Entries<Models.Pages.VersionedPage>()
+        foreach (var entry in database.ChangeTracker.Entries<VersionedPage>()
                      .Where(entry => entry.State == EntityState.Modified && !entry.Entity.Deleted).ToList())
         {
             var page = entry.Entity;
@@ -599,6 +606,47 @@ public class ModerationService
         database.PageEditSuggestions.RemoveRange(await database.PageEditSuggestions.Where(item =>
             item.SuggestedById == target.Id && item.CreatedAt >= cutoff).ToListAsync());
         return skipped;
+    }
+
+    private List<ChangedPage> CollectChangedPages()
+    {
+        return database.ChangeTracker.Entries<VersionedPage>().Where(entry => entry.State == EntityState.Modified)
+            .Select(entry => new ChangedPage(entry.Entity,
+                entry.Property(page => page.Permalink).OriginalValue,
+                entry.Property(page => page.Title).OriginalValue,
+                entry.Property(page => page.WikiCategoryId).OriginalValue,
+                entry.Property(page => page.Visibility).OriginalValue == PageVisibility.Public &&
+                !entry.Property(page => page.Deleted).OriginalValue)).ToList();
+    }
+
+    /// <summary>
+    ///   Queues the same follow-up jobs as normal page edits do, as purge reverts don't go through the page
+    ///   controllers. Without this, CDN caches would keep serving the purged content.
+    /// </summary>
+    private void QueuePageChangeJobs(List<ChangedPage> changedPages)
+    {
+        foreach (var changed in changedPages)
+        {
+            var page = changed.Page;
+
+            // Handles media usage and the non-wiki CDN clear
+            if (!page.Deleted)
+                page.OnEdited(jobs);
+
+            if (page.Type != PageType.WikiPage)
+                continue;
+
+            var isPublic = page.Visibility == PageVisibility.Public && !page.Deleted;
+            if (!changed.WasPublic && !isPublic)
+                continue;
+
+            var directoryChanged = changed.WasPublic != isPublic || (isPublic &&
+                (changed.OldTitle != page.Title || changed.OldCategoryId != page.WikiCategoryId ||
+                    changed.OldPermalink != page.Permalink));
+
+            ClearWikiCDNCacheJob.ArticleChanged(jobs, changed.WasPublic ? changed.OldPermalink : null,
+                isPublic ? page.Permalink : null, directoryChanged, changed.WasPublic && !isPublic);
+        }
     }
 
     private async Task QueueUploadDeletion(string path, ModerationUploadStorage storage)
@@ -643,4 +691,7 @@ public class ModerationService
             });
         }
     }
+
+    private sealed record ChangedPage(VersionedPage Page, string? OldPermalink, string OldTitle, long? OldCategoryId,
+        bool WasPublic);
 }
