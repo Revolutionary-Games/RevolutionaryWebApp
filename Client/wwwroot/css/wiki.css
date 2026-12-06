@@ -23,7 +23,8 @@
     --wiki-button-pressed: #00adbf;
     --wiki-input: #000607;
     --wiki-input-border: #15b29f;
-    background: radial-gradient(ellipse at 50% 35%, #0d1a1f 0%, var(--wiki-background) 70%) fixed var(--wiki-background);
+    /* Seamlessly tiling star field from Thrive, black shows through while the image is still loading */
+    background: url("../images/wiki/SpaceSkyStars.webp") repeat #000;
     color: var(--wiki-text);
     margin: 0;
     min-height: 100vh;

@@ -2,3 +2,9 @@ Thrive game icons, copyright Revolutionary Games Studio and contributors.
 Source: https://github.com/Revolutionary-Games/Thrive/tree/master/assets/textures/gui/bevel
 Licensed under Creative Commons Attribution-ShareAlike 3.0 Unported.
 https://creativecommons.org/licenses/by-sa/3.0/
+
+SpaceSkyStars.webp is a downscaled (8192x8192 -> 4096x4096) WebP conversion of
+the Thrive space sky texture, copyright Revolutionary Games Studio and contributors.
+Source: https://github.com/Revolutionary-Games/Thrive/tree/master/assets/textures/space/SpaceSkyStars.png
+Licensed under Creative Commons Attribution-ShareAlike 3.0 Unported.
+https://creativecommons.org/licenses/by-sa/3.0/
