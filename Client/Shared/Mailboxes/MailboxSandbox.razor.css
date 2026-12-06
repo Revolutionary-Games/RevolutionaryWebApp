@@ -5,3 +5,7 @@
 .large-mail-view {
     height: 65vh;
 }
+
+.large-mail-view-reduced {
+    height: 45vh;
+}

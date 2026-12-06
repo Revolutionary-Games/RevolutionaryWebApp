@@ -7,3 +7,19 @@
 .mail-text-wide {
     max-height: 65vh;
 }
+
+.mail-links {
+    max-height: 8rem;
+    overflow-x: hidden;
+    overflow-y: auto;
+    min-width: 0;
+}
+
+.mail-links-wide {
+    max-height: 20vh;
+}
+
+.mail-link {
+    min-width: 0;
+    max-width: 100%;
+}

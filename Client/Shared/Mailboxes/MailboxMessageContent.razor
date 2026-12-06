@@ -79,17 +79,18 @@ else
     {
         @if (showLinks)
         {
-            <ul class="list-unstyled mb-2" aria-label="Email link destinations">
+            <ul class="list-unstyled mb-2 mail-links @(Large ? "mail-links-wide" : null)"
+                aria-label="Email link destinations">
                 @foreach (var link in htmlPreview.Links)
                 {
-                    <li @key="link">
-                        <Button ButtonStyle="link" Small="@true" class="text-break text-start"
-                                OnPressed="@(() => OpenLink(link))">@link</Button>
+                    <li @key="link" class="mail-link">
+                        <Button ButtonStyle="link" Small="@true" class="d-block mw-100 text-truncate text-start"
+                                title="@link" OnPressed="@(() => OpenLink(link))">@link</Button>
                     </li>
                 }
             </ul>
         }
-        <MailboxSandbox Document="@htmlPreview.Document" Title="Email content" Large="@Large" />
+        <MailboxSandbox Document="@htmlPreview.Document" Title="Email content" Large="@Large" Reduced="@showLinks" />
     }
 
     @if (Message.Attachments.Count > 0)
@@ -202,11 +203,9 @@ else
         }
     }
 
-    private async Task<HttpResponseMessage> FetchContent(string url)
+    private Task<HttpResponseMessage> FetchContent(string url)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, url);
-        request.Headers.Add(AppInfo.MailboxContentRequestHeader, AppInfo.MailboxContentRequestValue);
-        return await Http.SendAsync(request, stop.Token);
+        return MailboxHttp.FetchContent(Http, url, stop.Token);
     }
 
     private async Task ToggleRawSource()

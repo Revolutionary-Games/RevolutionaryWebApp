@@ -1,5 +1,5 @@
 <iframe title="@Title" sandbox="" credentialless="" referrerpolicy="no-referrer" srcdoc="@Document"
-        class="w-100 border rounded @(Large ? "large-mail-view" : "mail-view")"></iframe>
+        class="w-100 border rounded @ViewClass"></iframe>
 
 @code {
     [Parameter, EditorRequired]
@@ -10,4 +10,22 @@
 
     [Parameter]
     public bool Large { get; set; }
+
+    /// <summary>
+    ///   When true the large view is made shorter to leave room for other content (like the link list) so that the
+    ///   total height still fits inside a modal
+    /// </summary>
+    [Parameter]
+    public bool Reduced { get; set; }
+
+    private string ViewClass
+    {
+        get
+        {
+            if (!Large)
+                return "mail-view";
+
+            return Reduced ? "large-mail-view-reduced" : "large-mail-view";
+        }
+    }
 }
