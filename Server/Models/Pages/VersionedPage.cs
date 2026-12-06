@@ -182,9 +182,29 @@ public class VersionedPage : UpdateableModel, ISoftDeletable, IUpdateNotificatio
                 prefix = NotificationGroups.PostUpdatedPrefix;
                 break;
             case PageType.WikiPage:
-                singleGroup = NotificationGroups.WikiPageListUpdated;
-                prefix = NotificationGroups.WikiPageUpdatedPrefix;
+            {
+                var isPrivate = Visibility == PageVisibility.VisibleToDevelopers;
+                singleGroup = isPrivate ? NotificationGroups.PrivateWikiPageListUpdated :
+                    NotificationGroups.WikiPageListUpdated;
+                prefix = isPrivate ? NotificationGroups.PrivateWikiPageUpdatedPrefix :
+                    NotificationGroups.WikiPageUpdatedPrefix;
+
+                if (WikiPreviousVisibility is { } previous &&
+                    (previous == PageVisibility.VisibleToDevelopers) != isPrivate)
+                {
+                    var previousGroup = isPrivate ? NotificationGroups.WikiPageListUpdated :
+                        NotificationGroups.PrivateWikiPageListUpdated;
+                    yield return new Tuple<SerializedNotification, string>(new PageListUpdated
+                    {
+                        Type = EntityState.Deleted.ToChangeType(),
+                        Item = new VersionedPageInfo { Id = Id },
+                    }, previousGroup);
+
+                    entityState = EntityState.Added;
+                }
+
                 break;
+            }
 
             default:
                 yield break;

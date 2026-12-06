@@ -1,8 +1,8 @@
 namespace RevolutionaryWebApp.Server.Controllers.Pages;
 
 using System;
-using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using System.Data;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
@@ -58,6 +58,9 @@ public abstract class BasePageController : Controller
     protected abstract GroupType PrimaryPublisherGroupType { get; }
     protected abstract GroupType ExtraAccessGroup { get; }
 
+    protected virtual IQueryable<VersionedPage> EditablePages =>
+        Database.VersionedPages.Where(p => p.Type == HandledPageType);
+
     [NonAction]
     public static bool CheckPageContentRespectsLimits(string content, out ActionResult? failure)
     {
@@ -88,8 +91,7 @@ public abstract class BasePageController : Controller
 
         try
         {
-            query = Database.VersionedPages.AsNoTracking().OrderBy(sortColumn, sortDirection)
-                .Where(p => p.Deleted == deleted && p.Type == HandledPageType);
+            query = EditablePages.AsNoTracking().OrderBy(sortColumn, sortDirection).Where(p => p.Deleted == deleted);
         }
         catch (ArgumentException e)
         {
@@ -119,9 +121,9 @@ public abstract class BasePageController : Controller
     [HttpGet("{id:long}")]
     public virtual async Task<ActionResult<VersionedPageDTO>> GetSingle([Required] long id)
     {
-        var page = await Database.VersionedPages.FindAsync(id);
+        var page = await EditablePages.FirstOrDefaultAsync(p => p.Id == id);
 
-        if (page == null || page.Type != HandledPageType)
+        if (page == null)
             return NotFound();
 
         var version = await page.GetCurrentVersion(Database);
@@ -139,7 +141,7 @@ public abstract class BasePageController : Controller
 
         var user = HttpContext.AuthenticatedUserOrThrow();
 
-        if (await Database.VersionedPages.AsNoTracking().FirstOrDefaultAsync(p =>
+        if (await PagesInSameNamespace().FirstOrDefaultAsync(p =>
                 p.Title == pageDTO.Title || (p.Permalink != null && p.Permalink == pageDTO.Permalink)) != null)
         {
             return BadRequest("Page with the given title or permalink already exists");
@@ -147,6 +149,9 @@ public abstract class BasePageController : Controller
 
         if (pageDTO.Permalink != null && !ValidatePermalink(pageDTO.Permalink, out var fail))
             return fail;
+
+        if (await ValidatePageProperties(pageDTO) is { } invalid)
+            return invalid;
 
         // Note that if initial content was to be allowed, CheckPageContentRespectsLimits must be called here
         // And also would need to refresh used media
@@ -159,6 +164,7 @@ public abstract class BasePageController : Controller
             CreatorId = user.Id,
             LastEditComment = "Initial version",
             LastEditorId = user.Id,
+            WikiCategoryId = pageDTO.WikiCategoryId,
         };
 
         await Database.VersionedPages.AddAsync(page);
@@ -188,7 +194,7 @@ public abstract class BasePageController : Controller
         await using var transaction = UsePageUpdateTransaction ?
             await Database.Database.BeginTransactionAsync() : null;
 
-        var page = await Database.VersionedPages.FindAsync(id);
+        var page = await LoadPageForUpdate(id);
 
         if (page == null)
             return NotFound();
@@ -196,20 +202,31 @@ public abstract class BasePageController : Controller
         if (!CanEdit(page, pageDTO, out var editFail))
             return editFail;
 
+        if (await ValidatePageProperties(pageDTO) is { } invalid)
+            return invalid;
+
+        var oldVisibility = page.Visibility;
+        var oldPermalink = page.Permalink;
+        var oldCategoryId = page.WikiCategoryId;
+        var oldTitle = page.Title;
+        var wikiPage = page.Type == PageType.WikiPage;
         bool newlyPublished = false;
+
+        if (wikiPage && oldVisibility == PageVisibility.VisibleToDevelopers &&
+            pageDTO.Visibility == PageVisibility.Public && pageDTO.LastEditComment == page.LastEditComment)
+        {
+            // Reusing the private revision's comment when publishing would expose unpublished metadata.
+            pageDTO.LastEditComment = null;
+        }
 
         if (pageDTO.Visibility != PageVisibility.HiddenDraft)
         {
             // Needs to have a permalink when a page is visible
             if (string.IsNullOrWhiteSpace(pageDTO.Permalink))
             {
-                // Reuse an existing permalink if there is one
-                if (string.IsNullOrWhiteSpace(page.Permalink))
-                {
-                    page.Permalink = VersionedPageDTO.GeneratePermalinkFromTitle(pageDTO.Title);
-                }
-
-                pageDTO.Permalink = page.Permalink;
+                pageDTO.Permalink = !string.IsNullOrWhiteSpace(page.Permalink) ? page.Permalink : (wikiPage ?
+                    WikiRoutes.GenerateSlug(pageDTO.Title) :
+                    VersionedPageDTO.GeneratePermalinkFromTitle(pageDTO.Title));
             }
 
             // Published at is set the first time the page is saved when visible
@@ -237,7 +254,7 @@ public abstract class BasePageController : Controller
             return BadRequest("Page content exceeds allowed limits (unknown which limit was violated)");
         }
 
-        if (await Database.VersionedPages.AsNoTracking().FirstOrDefaultAsync(p => p.Id != page.Id &&
+        if (await PagesInSameNamespace().FirstOrDefaultAsync(p => p.Id != page.Id &&
                 (p.Title == pageDTO.Title || (p.Permalink != null && p.Permalink == pageDTO.Permalink))) != null)
         {
             return BadRequest("Page with the given updated title or permalink already exists");
@@ -248,7 +265,8 @@ public abstract class BasePageController : Controller
         // This is always fetched as that allows more easily returning the latest page version number
         int version = await page.GetCurrentVersion(Database);
 
-        if (pageDTO.LatestContent != page.LatestContent)
+        var contentChanged = pageDTO.LatestContent != page.LatestContent;
+        if (contentChanged || (wikiPage && oldVisibility != pageDTO.Visibility))
         {
             var mediaError = await CheckReferencedMedia(pageDTO.LatestContent);
             if (mediaError != null)
@@ -265,6 +283,7 @@ public abstract class BasePageController : Controller
             var previousContent = page.LatestContent;
             var previousComment = page.LastEditComment;
             var previousAuthor = page.LastEditorId;
+            var previousUpdatedAt = page.UpdatedAt;
 
             var (changes, description, _) = ModelUpdateApplyHelper.ApplyUpdateRequestToModel(page, pageDTO);
 
@@ -278,6 +297,13 @@ public abstract class BasePageController : Controller
             var previousVersion = page.CreatePreviousVersion(version, previousContent);
             previousVersion.EditedById = previousAuthor;
             previousVersion.EditComment = previousComment;
+            if (wikiPage)
+            {
+                previousVersion.WikiVisibility = oldVisibility;
+                previousVersion.CreatedAt = previousUpdatedAt;
+                page.WikiPreviousVisibility = oldVisibility;
+            }
+
             await Database.PageVersions.AddAsync(previousVersion);
 
             ++version;
@@ -286,8 +312,6 @@ public abstract class BasePageController : Controller
             {
                 PerformedById = user.Id,
             });
-
-            await EditNotificationsController.SendEditNotice(Notifications, user, page.Id, true);
         }
         else
         {
@@ -317,6 +341,9 @@ public abstract class BasePageController : Controller
                 });
         }
 
+        if (wikiPage && (contentChanged || page.WikiSearchText == null))
+            RefreshPageSearchText(page);
+
         await Database.SaveChangesAsync();
 
         if (transaction != null)
@@ -324,11 +351,25 @@ public abstract class BasePageController : Controller
 
         page.OnEdited(JobClient);
 
-        if (newlyPublished)
+        if (wikiPage)
+        {
+            var wasPublic = oldVisibility == PageVisibility.Public;
+            var isPublic = page.Visibility == PageVisibility.Public;
+            var newPermalink = page.Permalink;
+            var directoryChanged = wasPublic != isPublic || (isPublic &&
+                (oldTitle != page.Title || oldCategoryId != page.WikiCategoryId || oldPermalink != newPermalink));
+
+            ClearWikiCDNCacheJob.ArticleChanged(JobClient, wasPublic ? oldPermalink : null,
+                isPublic ? newPermalink : null, directoryChanged, wasPublic && !isPublic);
+        }
+        else if (newlyPublished)
         {
             JobClient.Schedule<OnNewPagePublishedJob>(x => x.Execute(page.Id, CancellationToken.None),
                 TimeSpan.FromSeconds(65));
         }
+
+        if (contentChanged || (wikiPage && oldVisibility != pageDTO.Visibility))
+            await EditNotificationsController.SendEditNotice(Notifications, user, page, true);
 
         // Return the resulting version number so that the client can stay in-sync on the times the version doesn't
         // increment (for example, on first save)
@@ -340,9 +381,11 @@ public abstract class BasePageController : Controller
     [HttpDelete("{id:long}")]
     public virtual async Task<ActionResult> DeleteResource([Required] long id)
     {
-        var page = await Database.VersionedPages.FindAsync(id);
+        await using var transaction = HandledPageType == PageType.WikiPage && UsePageUpdateTransaction ?
+            await Database.Database.BeginTransactionAsync() : null;
+        var page = await LoadPageForUpdate(id);
 
-        if (page == null || page.Type != HandledPageType)
+        if (page == null)
             return NotFound();
 
         if (page.Deleted)
@@ -369,6 +412,12 @@ public abstract class BasePageController : Controller
 
         await Database.SaveChangesAsync();
 
+        if (transaction != null)
+            await transaction.CommitAsync();
+
+        if (page.Type == PageType.WikiPage && page.Visibility == PageVisibility.Public)
+            ClearWikiCDNCacheJob.ArticleChanged(JobClient, page.Permalink, null, true, true);
+
         return Ok();
     }
 
@@ -377,9 +426,9 @@ public abstract class BasePageController : Controller
     {
         await using var transaction = UsePageUpdateTransaction ?
             await Database.Database.BeginTransactionAsync() : null;
-        var page = await Database.VersionedPages.FindAsync(id);
+        var page = await LoadPageForUpdate(id);
 
-        if (page == null || page.Type != HandledPageType)
+        if (page == null)
             return NotFound();
 
         if (!page.Deleted)
@@ -413,6 +462,9 @@ public abstract class BasePageController : Controller
         if (transaction != null)
             await transaction.CommitAsync();
 
+        if (page.Type == PageType.WikiPage && page.Visibility == PageVisibility.Public)
+            ClearWikiCDNCacheJob.ArticleChanged(JobClient, null, page.Permalink, true);
+
         return Ok();
     }
 
@@ -425,16 +477,16 @@ public abstract class BasePageController : Controller
         [Required] string sortColumn, [Required] SortDirection sortDirection,
         [Required] [Range(1, int.MaxValue)] int page, [Required] [Range(1, 100)] int pageSize)
     {
-        var parentPage = await Database.VersionedPages.FindAsync(id);
+        var parentPage = await EditablePages.FirstOrDefaultAsync(p => p.Id == id);
 
-        if (parentPage == null || parentPage.Type != HandledPageType)
+        if (parentPage == null)
             return NotFound();
 
         IQueryable<PageVersion> query;
 
         try
         {
-            query = Database.PageVersions.AsNoTracking().Where(v => v.PageId == id).OrderBy(sortColumn, sortDirection);
+            query = EditableVersions(id).AsNoTracking().OrderBy(sortColumn, sortDirection);
         }
         catch (ArgumentException e)
         {
@@ -468,15 +520,17 @@ public abstract class BasePageController : Controller
     public virtual async Task<ActionResult<PageVersionDTO>> GetResourceHistoricalVersion([Required] long id,
         [Required] int version)
     {
-        var parentPage = await Database.VersionedPages.FindAsync(id);
+        await using var transaction = HandledPageType == PageType.WikiPage && Database.Database.IsRelational() ?
+            await Database.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead) : null;
+        var parentPage = await EditablePages.FirstOrDefaultAsync(p => p.Id == id);
 
-        if (parentPage == null || parentPage.Type != HandledPageType)
+        if (parentPage == null)
             return NotFound();
 
         if (parentPage.Deleted)
             return BadRequest("Page is in deleted state");
 
-        var pageVersion = await Database.PageVersions.FindAsync(id, version);
+        var pageVersion = await EditableVersions(id).FirstOrDefaultAsync(v => v.Version == version);
 
         if (pageVersion == null)
             return NotFound();
@@ -488,7 +542,9 @@ public abstract class BasePageController : Controller
 
         try
         {
-            await ResolveVersionFullContent(parentPage, dto);
+            await PageRevisionContent.Resolve(Database, Cache, parentPage, dto);
+            if (transaction != null)
+                await transaction.CommitAsync();
         }
         catch (Exception e)
         {
@@ -506,7 +562,7 @@ public abstract class BasePageController : Controller
         await using var transaction = UsePageUpdateTransaction ?
             await Database.Database.BeginTransactionAsync() : null;
 
-        var page = await Database.VersionedPages.FindAsync(id);
+        var page = await LoadPageForUpdate(id);
 
         if (page == null)
             return NotFound();
@@ -517,7 +573,7 @@ public abstract class BasePageController : Controller
             return editFail;
 
         // Load version after checking edit permission
-        var pageVersion = await Database.PageVersions.FindAsync(id, version);
+        var pageVersion = await EditableVersions(id).FirstOrDefaultAsync(v => v.Version == version);
 
         if (pageVersion == null)
             return NotFound();
@@ -531,7 +587,7 @@ public abstract class BasePageController : Controller
 
         try
         {
-            await ResolveVersionFullContent(page, versionDTO);
+            await PageRevisionContent.Resolve(Database, Cache, page, versionDTO);
         }
         catch (Exception e)
         {
@@ -559,6 +615,7 @@ public abstract class BasePageController : Controller
         var previousContent = page.LatestContent;
         var previousComment = page.LastEditComment;
         var previousAuthor = page.LastEditorId;
+        var previousUpdatedAt = page.UpdatedAt;
 
         var (changes, description, _) = ModelUpdateApplyHelper.ApplyUpdateRequestToModel(page, pageDTO);
 
@@ -572,6 +629,11 @@ public abstract class BasePageController : Controller
         var previousVersion = page.CreatePreviousVersion(await page.GetCurrentVersion(Database), previousContent);
         previousVersion.EditedById = previousAuthor;
         previousVersion.EditComment = previousComment;
+        if (page.Type == PageType.WikiPage)
+        {
+            previousVersion.WikiVisibility = page.Visibility;
+            previousVersion.CreatedAt = previousUpdatedAt;
+        }
 
         await Database.PageVersions.AddAsync(previousVersion);
 
@@ -582,8 +644,7 @@ public abstract class BasePageController : Controller
             PerformedById = user.Id,
         });
 
-        await EditNotificationsController.SendEditNotice(Notifications, user, page.Id, true);
-
+        RefreshPageSearchText(page);
         await Database.SaveChangesAsync();
 
         if (transaction != null)
@@ -591,11 +652,44 @@ public abstract class BasePageController : Controller
 
         page.OnEdited(JobClient);
 
+        if (page.Type == PageType.WikiPage && page.Visibility == PageVisibility.Public)
+            ClearWikiCDNCacheJob.ArticleChanged(JobClient, null, page.Permalink, false);
+
+        await EditNotificationsController.SendEditNotice(Notifications, user, page, true);
+
         return Ok();
     }
 
     [NonAction]
-    protected bool ValidatePermalink(string permalink, out ActionResult failure)
+    protected virtual Task<VersionedPage?> LoadPageForUpdate(long id)
+    {
+        return EditablePages.FirstOrDefaultAsync(p => p.Id == id);
+    }
+
+    [NonAction]
+    protected virtual Task<ActionResult?> ValidatePageProperties(VersionedPageDTO page)
+    {
+        page.WikiCategoryId = null;
+        page.WikiWebOnly = false;
+        page.ThriveopediaInternalName = null;
+        page.ThriveopediaStages = ThriveopediaStages.Unrestricted;
+        page.ThriveopediaNotice = ThriveopediaNotice.None;
+        return Task.FromResult<ActionResult?>(null);
+    }
+
+    [NonAction]
+    protected virtual IQueryable<PageVersion> EditableVersions(long pageId)
+    {
+        return Database.PageVersions.Where(v => v.PageId == pageId);
+    }
+
+    [NonAction]
+    protected virtual void RefreshPageSearchText(VersionedPage page)
+    {
+    }
+
+    [NonAction]
+    protected virtual bool ValidatePermalink(string permalink, out ActionResult failure)
     {
         if (permalink.Contains(' '))
         {
@@ -623,6 +717,14 @@ public abstract class BasePageController : Controller
 
         failure = new OkResult();
         return true;
+    }
+
+    private IQueryable<VersionedPage> PagesInSameNamespace()
+    {
+        var pages = Database.VersionedPages.AsNoTracking();
+        return HandledPageType == PageType.WikiPage ?
+            pages.Where(p => p.Type == PageType.WikiPage) :
+            pages.Where(p => p.Type != PageType.WikiPage);
     }
 
     private bool CanEdit(VersionedPage page, VersionedPageDTO pageDTO, out ActionResult failResult)
@@ -665,84 +767,6 @@ public abstract class BasePageController : Controller
 
         failResult = new OkResult();
         return true;
-    }
-
-    [NonAction]
-    private async Task ResolveVersionFullContent(VersionedPage page, PageVersionDTO versionDTO)
-    {
-        var pageContent = page.LatestContent;
-
-        // Apply reverse diffs to go from the latest content up to the specified old version
-        var otherOldVersions = await Database.PageVersions.AsNoTracking()
-            .Where(v => v.PageId == page.Id && v.Version > versionDTO.Version).OrderBy(v => v.Version)
-            .ToListAsync();
-
-        // Historical versions cannot change, so we can cache them for a long time.
-        // We save every 10th version to redis to speed up long history resolves.
-        var cacheOptions = new DistributedCacheEntryOptions
-        {
-            AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(1),
-        };
-
-        List<PageVersionDTO> relevantVersions = [versionDTO];
-        relevantVersions.AddRange(otherOldVersions.Select(v => v.GetDTO()));
-
-        PageVersionDTO? newestToApplyFrom = null;
-
-        PageVersionDTO? lastSeen = null;
-
-        // First look through the cache
-        foreach (var relevantVersion in relevantVersions)
-        {
-            if (relevantVersion.Version % 10 == 0)
-            {
-                var cacheKey = $"PageContent:{page.Id}:{relevantVersion.Version}";
-
-                var cached = await Cache.GetStringAsync(cacheKey);
-
-                if (cached != null)
-                {
-                    pageContent = cached;
-                    newestToApplyFrom = lastSeen;
-                    break;
-                }
-            }
-
-            lastSeen = relevantVersion;
-        }
-
-        if (lastSeen == null)
-        {
-            // If we got a cached copy of the page we wanted, we are done
-            versionDTO.PageContentAtVersion = pageContent;
-            return;
-        }
-
-        int i = relevantVersions.Count - 1;
-
-        // If we didn't get a cached copy, apply diffs starting from the newest version
-        if (newestToApplyFrom != null)
-        {
-            // We already took the offset into account, so we can just take the index of the next item to process
-            i = relevantVersions.IndexOf(newestToApplyFrom);
-        }
-
-        for (; i >= 0; --i)
-        {
-            var oldVersion = relevantVersions[i];
-            pageContent = DiffGenerator.Default.ApplyDiff(pageContent, oldVersion.DecodeDiffData());
-
-            // If we just processed a 10th version, cache it for next time
-            if (oldVersion.Version % 10 == 0)
-            {
-                var cacheKey = $"PageContent:{page.Id}:{oldVersion.Version}";
-                await Cache.SetStringAsync(cacheKey, pageContent, cacheOptions);
-            }
-        }
-
-        // We should have processed everything now
-
-        versionDTO.PageContentAtVersion = pageContent;
     }
 
     private async Task<ActionResult?> CheckReferencedMedia(string content)
