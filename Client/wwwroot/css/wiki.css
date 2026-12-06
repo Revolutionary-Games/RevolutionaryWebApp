@@ -133,8 +133,6 @@
 .wiki-content table { border-collapse: collapse; margin-bottom: 1rem; }
 .wiki-content :is(td, th) { border: 1px solid var(--wiki-line, #24515a); padding: .3rem .55rem; }
 .wiki-content pre { overflow: auto; }
-.wiki-content .heading-permalink::before { content: '#'; }
-.wiki-content .heading-permalink span { display: none; }
 .wiki-content .wiki-inline-icon img { display: inline-block; vertical-align: middle; height: auto; margin: 0; }
 
 .wiki-content .wiki-float-right, .wiki-content .wiki-infobox {
