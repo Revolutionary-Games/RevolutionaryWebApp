@@ -202,7 +202,7 @@ public static class AppInfo
 
     // When changed would be nice to also update the value in RevolutionaryWebApp.Server.csproj
     public const int Major = 3;
-    public const int Minor = 8;
+    public const int Minor = 9;
 
     public const int DefaultMaxLauncherLinks = 5;
 
