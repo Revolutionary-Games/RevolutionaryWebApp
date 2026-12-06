@@ -30,6 +30,7 @@ public class WikiController(ApplicationDbContext database, IPageRenderer pageRen
     CustomMemoryCache memoryCache, IDistributedCache revisionCache) : Controller
 {
     private const int HistoryPageSize = 30;
+    private const int RecentEditsCount = 50;
 
     [HttpGet("{**slug}")]
     public async Task<IActionResult> Article(string? slug)
@@ -65,6 +66,23 @@ public class WikiController(ApplicationDbContext database, IPageRenderer pageRen
     public Task<IActionResult> PrivateTree()
     {
         return ShowDirectory(null, true);
+    }
+
+    [HttpGet("recent")]
+    public async Task<IActionResult> RecentEdits()
+    {
+        if (RedirectToCDN("recent") is { } redirect)
+            return redirect;
+
+        return await ShowRecentEdits(false);
+    }
+
+    [HttpGet("~/private/wiki/recent")]
+    [AuthorizeBasicAccessLevelFilter(RequiredAccess = GroupType.Developer)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public Task<IActionResult> PrivateRecentEdits()
+    {
+        return ShowRecentEdits(true);
     }
 
     [HttpGet("Category:{slug}")]
@@ -355,6 +373,53 @@ public class WikiController(ApplicationDbContext database, IPageRenderer pageRen
         return View("Pages/_WikiDirectory", model);
     }
 
+    /// <summary>
+    ///   Shows the latest edits made while pages had the requested audience. The private list contains the edits
+    ///   made to developer-only pages, even if the page has since been published.
+    /// </summary>
+    private async Task<IActionResult> ShowRecentEdits(bool isPrivate)
+    {
+        var visibility = Visibility(isPrivate);
+        PageVisibility[] pageVisibilities = isPrivate ?
+            [PageVisibility.VisibleToDevelopers, PageVisibility.Public] :
+            [PageVisibility.Public];
+
+        await using var transaction = database.Database.IsRelational() ?
+            await database.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead) :
+            null;
+
+        var current = await WikiQueries.Articles(database, visibility).OrderByDescending(p => p.UpdatedAt)
+            .Take(RecentEditsCount)
+            .Select(p => new WikiRecentEdit(p.Title, p.Permalink!,
+                (database.PageVersions.Where(v => v.PageId == p.Id).Max(v => (int?)v.Version) ?? 0) + 1, true,
+                p.UpdatedAt, p.LastEditor == null ? null : p.LastEditor.UserName, p.LastEditComment, isPrivate))
+            .ToListAsync();
+
+        var previous = await database.PageVersions.AsNoTracking().Where(v => !v.Deleted &&
+                v.WikiVisibility == visibility && v.Page.Type == PageType.WikiPage && !v.Page.Deleted &&
+                v.Page.Permalink != null && pageVisibilities.Contains(v.Page.Visibility))
+            .OrderByDescending(v => v.CreatedAt).Take(RecentEditsCount)
+            .Select(v => new WikiRecentEdit(v.Page.Title, v.Page.Permalink!, v.Version, false, v.CreatedAt,
+                v.EditedBy == null ? null : v.EditedBy.UserName, v.EditComment,
+                v.Page.Visibility == PageVisibility.VisibleToDevelopers))
+            .ToListAsync();
+
+        if (transaction != null)
+            await transaction.CommitAsync();
+
+        var model = await MakeViewModel(isPrivate ? "Recent developer edits" : "Recent edits", "recent", isPrivate);
+        model.RecentEdits = current.Concat(previous).OrderByDescending(e => e.At).ThenByDescending(e => e.Version)
+            .Take(RecentEditsCount).ToList();
+
+        if (!isPrivate)
+        {
+            model.CanonicalUrl = model.PublicBase + "recent";
+            CachePublic(TimeSpan.FromMinutes(5));
+        }
+
+        return View("Pages/_WikiRecentEdits", model);
+    }
+
     private async Task<IActionResult> MissingPage(bool isPrivate)
     {
         NoStore();
@@ -372,6 +437,7 @@ public class WikiController(ApplicationDbContext database, IPageRenderer pageRen
         {
             Title = title,
             PublicBase = content.PublicBase,
+            PrivateBase = content.PrivateBase,
             ReadingBase = isPrivate ? content.PrivateBase : content.PublicBase,
             EditorBase = content.EditorBase,
             AssetBase = content.AssetBase,

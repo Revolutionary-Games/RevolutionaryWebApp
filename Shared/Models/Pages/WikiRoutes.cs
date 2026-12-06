@@ -23,6 +23,7 @@ public static partial class WikiRoutes
     {
         return IsValidSlug(slug) && !slug.Equals("tree", StringComparison.OrdinalIgnoreCase) &&
             !slug.Equals("search", StringComparison.OrdinalIgnoreCase) &&
+            !slug.Equals("recent", StringComparison.OrdinalIgnoreCase) &&
             !slug.Equals("robots.txt", StringComparison.OrdinalIgnoreCase) &&
             !slug.Equals("Page_Tree", StringComparison.OrdinalIgnoreCase);
     }

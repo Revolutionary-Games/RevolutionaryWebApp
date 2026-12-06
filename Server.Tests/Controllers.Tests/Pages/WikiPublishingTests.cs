@@ -135,6 +135,48 @@ public class WikiPublishingTests
     }
 
     [Fact]
+    public async Task RecentEditsSeparatePublicAndDeveloperRevisions()
+    {
+        await using var database = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var page = MakeArticle("Example", "Second public revision");
+        var hidden = page.CreatePreviousVersion(1, "Developer-only text");
+        hidden.WikiVisibility = PageVisibility.VisibleToDevelopers;
+        hidden.EditComment = "Developer-only comment";
+        var publicRevision = page.CreatePreviousVersion(2, "First public revision");
+        publicRevision.WikiVisibility = PageVisibility.Public;
+        publicRevision.EditComment = "Public comment";
+        var privatePage = MakeArticle("Secret", "Developer text");
+        privatePage.Visibility = PageVisibility.VisibleToDevelopers;
+        var now = DateTime.UtcNow;
+        hidden.CreatedAt = now.AddHours(-3);
+        publicRevision.CreatedAt = now.AddHours(-2);
+        page.UpdatedAt = now.AddHours(-1);
+        privatePage.UpdatedAt = now;
+        await database.VersionedPages.AddRangeAsync(page, privatePage);
+        await database.PageVersions.AddRangeAsync(hidden, publicRevision);
+        await database.SaveChangesAsync();
+        var cache = new CustomMemoryCache();
+        using var memory = cache.Cache;
+        var controller = new WikiController(database, renderer, content, cache, Substitute.For<IDistributedCache>())
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+        };
+        controller.Request.Headers["X-Pull"] = "test";
+
+        var recent = Assert.IsType<WikiViewModel>(Assert.IsType<ViewResult>(await controller.RecentEdits()).Model);
+        Assert.Equal([("Example", 3, true), ("Example", 2, false)],
+            recent.RecentEdits.Select(e => (e.Slug, e.Version, e.Current)));
+        Assert.DoesNotContain(recent.RecentEdits, e => e.Comment == "Developer-only comment");
+
+        var developer = Assert.IsType<WikiViewModel>(Assert.IsType<ViewResult>(await controller.PrivateRecentEdits())
+            .Model);
+        Assert.Equal([("Secret", 1, true), ("Example", 1, false)],
+            developer.RecentEdits.Select(e => (e.Slug, e.Version, e.Current)));
+        Assert.Equal([true, false], developer.RecentEdits.Select(e => e.PrivatePage));
+    }
+
+    [Fact]
     public async Task CDNRedirectUsesWikiBaseAndPreservesSearchQuery()
     {
         await using var database = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>()

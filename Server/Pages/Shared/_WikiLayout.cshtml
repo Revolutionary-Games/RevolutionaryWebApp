@@ -69,12 +69,14 @@
                     @if (Model.Private)
                     {
                         <li><a href="@(Model.ReadingBase + "tree")">Developer page tree</a></li>
+                        <li><a href="@(Model.ReadingBase + "recent")">Recent developer edits</a></li>
                         <li><a href="@Model.PublicBase">Public wiki</a></li>
                     }
                     else
                     {
                         <li><a href="@Model.PublicBase">Main Page</a></li>
                         <li><a href="@(Model.PublicBase + "tree")">Page Tree</a></li>
+                        <li><a href="@(Model.PublicBase + "recent")">Recent edits</a></li>
                     }
                     @if (Model.Sidebar != null)
                     {

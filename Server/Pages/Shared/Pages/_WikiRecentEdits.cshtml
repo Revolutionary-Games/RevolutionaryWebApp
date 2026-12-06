@@ -1,0 +1,58 @@
+@using System.Globalization
+@using RevolutionaryWebApp.Shared.Models.Pages
+@model RevolutionaryWebApp.Server.Controllers.Pages.WikiViewModel
+@{
+    Layout = "_WikiLayout";
+}
+<header class="wiki-article-header">
+    <h1>@Model.Title</h1>
+    @if (Model.Private)
+    {
+        <a href="@(Model.PublicBase + "recent")">Public edits</a>
+    }
+    else
+    {
+        <a href="@(Model.PrivateBase + "recent")">Private edits</a>
+    }
+</header>
+@if (Model.RecentEdits.Count == 0)
+{
+    <p>There are no edits to show.</p>
+}
+else
+{
+    <ol class="wiki-revisions">
+        @foreach (var edit in Model.RecentEdits)
+        {
+            var articleUrl = (edit.PrivatePage ? Model.PrivateBase : Model.PublicBase) + WikiRoutes.Article(edit.Slug);
+            <li>
+                <strong><a href="@articleUrl">@edit.Title</a></strong>
+                @if (edit.Current)
+                {
+                    <span>Current revision (@edit.Version)</span>
+                }
+                else if (!Model.Private)
+                {
+                    <span>
+                        <a href="@(Model.PublicBase + "history/" + Uri.EscapeDataString(edit.Slug) + "/" + edit.Version)">Revision @edit.Version</a>
+                    </span>
+                }
+                else
+                {
+                    <span>Revision @edit.Version</span>
+                }
+                <time datetime="@edit.At.ToString("O", CultureInfo.InvariantCulture)">
+                    @edit.At.ToString("d MMM yyyy, HH:mm 'UTC'", CultureInfo.InvariantCulture)
+                </time>
+                @if (edit.Author != null)
+                {
+                    <span>@edit.Author</span>
+                }
+                @if (edit.Comment != null)
+                {
+                    <p>@edit.Comment</p>
+                }
+            </li>
+        }
+    </ol>
+}

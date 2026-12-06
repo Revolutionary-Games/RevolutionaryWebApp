@@ -9,6 +9,7 @@ public sealed class WikiViewModel
 {
     public required string Title { get; init; }
     public required string PublicBase { get; init; }
+    public required string PrivateBase { get; init; }
     public required string ReadingBase { get; init; }
     public required string EditorBase { get; init; }
     public required string AssetBase { get; init; }
@@ -25,6 +26,7 @@ public sealed class WikiViewModel
     public int? CurrentRevision { get; set; }
     public int? DisplayedRevision { get; set; }
     public int? NextRevisionCursor { get; set; }
+    public IReadOnlyList<WikiRecentEdit> RecentEdits { get; set; } = [];
     public string? SearchTerm { get; set; }
     public IReadOnlyList<WikiSearchHit> SearchResults { get; set; } = [];
 
@@ -34,4 +36,11 @@ public sealed class WikiViewModel
         IReadOnlyList<WikiLink> Articles);
 
     public sealed record WikiRevision(int Version, DateTime At, string? Author, string? Comment);
+
+    /// <summary>
+    ///   An edit in the recent edits list. <see cref="PrivatePage"/> tells whether the page is currently only
+    ///   readable through the developer wiki.
+    /// </summary>
+    public sealed record WikiRecentEdit(string Title, string Slug, int Version, bool Current, DateTime At,
+        string? Author, string? Comment, bool PrivatePage);
 }
