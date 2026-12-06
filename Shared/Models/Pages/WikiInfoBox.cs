@@ -7,7 +7,7 @@ public sealed record WikiInfoBox(string ContainerClass, string Heading, IReadOnl
 {
     public static WikiInfoBox Organelle { get; } = new("wiki-infobox-organelle", "Organelle details",
     [
-        "Base Cost (MP)", "Requires Nucleus", "Processes", "Enzymes", "Mass", "Size (Hexes)",
+        "Base Cost (MP)", "Requires Nucleus", "Processes", "Enzymes", "Density", "Size (Hexes)",
         "Osmoregulation Cost", "Storage", "Unique", "Upgrades", "Internal Name",
     ]);
 
