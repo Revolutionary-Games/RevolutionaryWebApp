@@ -39,12 +39,17 @@ internal static partial class WikiQueries
 
         var titlePrefix = string.Join(' ', words) + "%";
         var query = string.Join(" & ", words.Select(word => $"'{word}':*"));
+
+        // False positive: these EF.Functions calls are translated to SQL (verified with ToQueryString)
+        // ReSharper disable EntityFramework.ClientSideDbFunctionCall
         var candidates = Articles(database, visibility)
             .Where(p => p.WikiSearchVector!.Matches(EF.Functions.ToTsQuery(SearchConfiguration, query)))
             .OrderByDescending(p => EF.Functions.ILike(p.Title, titlePrefix))
             .ThenByDescending(p => p.WikiSearchVector!.Rank(EF.Functions.ToTsQuery(SearchConfiguration, query)))
             .ThenBy(p => p.Title).ThenBy(p => p.Id)
             .Take(limit);
+
+        // ReSharper restore EntityFramework.ClientSideDbFunctionCall
 
         // Produce snippets after limiting the ranked results. Escape them as plain text in the HTML and JS clients.
         var matches = await candidates.Select(p => new WikiSearchHit(p.Title, p.Permalink!,

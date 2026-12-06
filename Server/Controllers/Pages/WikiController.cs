@@ -409,6 +409,9 @@ public class WikiController(ApplicationDbContext database, IPageRenderer pageRen
 
         var previous = await database.PageVersions.AsNoTracking().Where(v => !v.Deleted &&
                 v.WikiVisibility == visibility && v.Page.Type == PageType.WikiPage && !v.Page.Deleted &&
+
+                // Translates to "= ANY (@pageVisibilities)" in PostgreSQL
+                // ReSharper disable once EntityFramework.UnsupportedServerSideFunctionCall
                 v.Page.Permalink != null && pageVisibilities.Contains(v.Page.Visibility))
             .OrderByDescending(v => v.CreatedAt).Take(RecentEditsCount)
             .Select(v => new WikiRecentEdit(v.Page.Title, v.Page.Permalink!, v.Version, false, v.CreatedAt,
