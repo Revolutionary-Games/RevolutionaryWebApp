@@ -272,7 +272,7 @@ public static class TranslationProgressImages
         return Encode(image, webp);
     }
 
-    private static void DrawBadgeText(DrawingCanvas canvas, Font font, string text, float centreX, Brush shadow,
+    internal static void DrawBadgeText(DrawingCanvas canvas, Font font, string text, float centreX, Brush shadow,
         Brush brush)
     {
         canvas.DrawText(new RichTextOptions(font)
@@ -287,6 +287,37 @@ public static class TranslationProgressImages
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         }, text, brush, null);
+    }
+
+    internal static float Measure(string text, Font font)
+    {
+        var width = TextMeasurer.MeasureAdvance(text, new TextOptions(font)).Width;
+
+        // Trailing whitespace is not included in the measured advance, so add it manually
+        int trailingSpaces = text.Length - text.TrimEnd(' ').Length;
+        if (trailingSpaces > 0)
+        {
+            var spaceWidth = TextMeasurer.MeasureAdvance("a a", new TextOptions(font)).Width -
+                TextMeasurer.MeasureAdvance("aa", new TextOptions(font)).Width;
+            width += spaceWidth * trailingSpaces;
+        }
+
+        return width;
+    }
+
+    internal static byte[] Encode(Image<Rgba32> image, bool webp)
+    {
+        using var output = new MemoryStream();
+        if (webp)
+        {
+            image.SaveAsWebp(output, new WebpEncoder { FileFormat = WebpFileFormatType.Lossless });
+        }
+        else
+        {
+            image.SaveAsPng(output);
+        }
+
+        return output.ToArray();
     }
 
     /// <summary>
@@ -328,37 +359,6 @@ public static class TranslationProgressImages
                 new PointF(OverviewWidth * 0.6f, OverviewHeight * (0.05f + 0.55f * t)),
                 new PointF(OverviewWidth + 50, OverviewHeight * (-0.05f + 0.6f * t)));
         }
-    }
-
-    private static float Measure(string text, Font font)
-    {
-        var width = TextMeasurer.MeasureAdvance(text, new TextOptions(font)).Width;
-
-        // Trailing whitespace is not included in the measured advance, so add it manually
-        int trailingSpaces = text.Length - text.TrimEnd(' ').Length;
-        if (trailingSpaces > 0)
-        {
-            var spaceWidth = TextMeasurer.MeasureAdvance("a a", new TextOptions(font)).Width -
-                TextMeasurer.MeasureAdvance("aa", new TextOptions(font)).Width;
-            width += spaceWidth * trailingSpaces;
-        }
-
-        return width;
-    }
-
-    private static byte[] Encode(Image<Rgba32> image, bool webp)
-    {
-        using var output = new MemoryStream();
-        if (webp)
-        {
-            image.SaveAsWebp(output, new WebpEncoder { FileFormat = WebpFileFormatType.Lossless });
-        }
-        else
-        {
-            image.SaveAsPng(output);
-        }
-
-        return output.ToArray();
     }
 
     private static FontFamily LoadFont()
