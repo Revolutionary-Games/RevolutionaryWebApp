@@ -1,0 +1,121 @@
+@page "/edit/wiki"
+@using System.Threading
+@using RevolutionaryWebApp.Client.Services
+@using RevolutionaryWebApp.Shared
+@using RevolutionaryWebApp.Shared.Models
+@using RevolutionaryWebApp.Shared.Models.Enums
+@using RevolutionaryWebApp.Shared.Models.Pages
+@using RevolutionaryWebApp.Shared.Notifications
+@inherits PaginatedPage<VersionedPageInfo>
+@implements INotificationHandler<PageListUpdated>
+@inject HttpClient Http
+@inject NavigationManager Navigation
+@inject ComponentUrlHelper URLHelper
+@inject NotificationHandler Notifications
+
+<AccessLimited RequiredGroup="GroupType.WikiEditor" OrHasOverride="GroupType.Admin">
+    <h3>Wiki pages</h3>
+    <p>
+        <a href="/wiki/" target="_blank" rel="noopener">Read the wiki</a>
+        <AccessLimited RequiredAccess="GroupType.Developer" AutoRedirectIfNotLoggedIn="false">
+            <span class="ms-3"><a href="/private/wiki/" target="_blank" rel="noopener">Private wiki</a></span>
+        </AccessLimited>
+        <AccessLimited RequiredAccess="GroupType.Admin" AutoRedirectIfNotLoggedIn="false">
+            <span class="ms-3"><NavLink href="/edit/wiki/categories">Manage categories</NavLink></span>
+        </AccessLimited>
+        <AccessLimited RequiredGroup="GroupType.SiteLayoutEditor" OrHasOverride="GroupType.Admin"
+                       AutoRedirectIfNotLoggedIn="false">
+            <span class="ms-3"><NavLink href="/layout?wiki=true">Wiki sidebar</NavLink></span>
+        </AccessLimited>
+    </p>
+
+    <StatusMessageShower Message="@Error" Type="SiteNoticeType.Danger"/>
+    <PaginatedTable ShowPaginator="@(Data != null)" CurrentPage="@Data?.CurrentPage" PageCount="@Data?.PageCount"
+                    OnPageChanged="@ChangePage" OnSortChanged="@ChangeSort" GetSortClass="@SortClass"
+                    ShowContentSpinner="@VisibleFetchInProgress" Columns="@columns" UseNonFixedColumns="true"
+                    ShowNoContent="@NoItemsFound">
+        @if (Data != null)
+        {
+            @foreach (var article in Data.Results)
+            {
+                <tr @key="article.Id">
+                    <th scope="row"><NavLink href="@($"/edit/wiki/{article.Id}")">@article.Title</NavLink></th>
+                    <td>@article.Visibility</td>
+                    <td>
+                        @if (article.Permalink != null && article.Visibility != PageVisibility.HiddenDraft)
+                        {
+                            var prefix = article.Visibility == PageVisibility.Public ? WikiRoutes.PublicPrefix :
+                                WikiRoutes.PrivatePrefix;
+                            <a href="@(prefix + WikiRoutes.Article(article.Permalink))" target="_blank" rel="noopener">
+                                @article.Permalink
+                            </a>
+                        }
+                    </td>
+                    <td><RecentTimeShortener Time="@article.UpdatedAt"/></td>
+                    <td><UsernameDisplayer UserId="@article.LastEditorId"/></td>
+                </tr>
+            }
+        }
+    </PaginatedTable>
+
+    <NewPageCreator NewPageEditPathPrefix="/edit/wiki/" CreateAPIEndpoint="api/v1/WikiPages" Wiki="true"/>
+    <DeletedResourceViewer ButtonClass="mb-3" FetchListEndpoint="api/v1/WikiPages?deleted=true"
+                           RestoreEndpoint="api/v1/WikiPages/{0}/restore"/>
+    <DevCenterTitle>Wiki Pages</DevCenterTitle>
+</AccessLimited>
+
+@code {
+    private readonly List<TableColumn> columns =
+    [
+        new("Title", true),
+        new("Visibility", false),
+        new("Article", false),
+        new("Updated", true, "UpdatedAt"),
+        new("Editor", false),
+    ];
+
+    public WikiPages() : base(new SortHelper("UpdatedAt", SortDirection.Descending))
+    {
+    }
+
+    public override Task SetParametersAsync(ParameterView parameters)
+    {
+        this.SetParametersFromQueryString(Navigation);
+        return base.SetParametersAsync(parameters);
+    }
+
+    public Task Handle(PageListUpdated notification, CancellationToken cancellationToken)
+    {
+        return HandleItemNotification(notification);
+    }
+
+    public void GetWantedListenedGroups(IUserGroupData currentUserGroups, ISet<string> groups)
+    {
+        groups.Add(NotificationGroups.WikiPageListUpdated);
+        if (currentUserGroups.HasAccessLevel(GroupType.Developer))
+            groups.Add(NotificationGroups.PrivateWikiPageListUpdated);
+    }
+
+    public override async ValueTask DisposeAsync()
+    {
+        await base.DisposeAsync();
+        await Notifications.Unregister(this);
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Notifications.Register(this);
+        await base.OnInitializedAsync();
+    }
+
+    protected override Task<PagedResult<VersionedPageInfo>?> StartQuery(Dictionary<string, string?> requestParams)
+    {
+        return Http.GetFromJsonAsync<PagedResult<VersionedPageInfo>>(
+            QueryHelpers.AddQueryString("api/v1/WikiPages", requestParams));
+    }
+
+    protected override Task OnQuerySent(Dictionary<string, string?> requestParams)
+    {
+        return URLHelper.UpdateUrlHistoryIfChanged(requestParams);
+    }
+}
