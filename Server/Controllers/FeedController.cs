@@ -170,10 +170,34 @@ public class FeedController : Controller
         return Content(content, headers.ContentType?.ToString() ?? PlainTextType);
     }
 
+    /// <summary>
+    ///   Creates the sanitizer for HTML feeds. This is more permissive than the default as feed templates and the
+    ///   content from feeds (for example GitHub and Discourse) rely on classes and some structural tags for their
+    ///   styling. Scripts and event handlers are still removed, and the response has a sandboxing CSP.
+    /// </summary>
     private static HtmlSanitizer CreateSanitizer()
     {
-        var sanitizer = new HtmlSanitizer();
+        var sanitizer = new HtmlSanitizer
+        {
+            AllowDataAttributes = true,
+        };
+
         sanitizer.AllowedTags.UnionWith(["html", "head", "body", "title", "style"]);
+
+        // Structural tags used by Discourse oneboxes and GitHub feed items
+        sanitizer.AllowedTags.UnionWith([
+            "article", "aside", "header", "footer", "section", "nav", "main", "figure", "figcaption", "time",
+            "relative-time", "svg", "path",
+        ]);
+
+        sanitizer.AllowedAttributes.UnionWith([
+            "class", "id", "dir", "rel", "role", "datetime", "tense", "aria-label", "aria-hidden", "viewbox",
+            "version", "d", "fill", "fill-rule", "clip-rule",
+        ]);
+
+        // Discourse uses this for image placeholders
+        sanitizer.AllowedCssProperties.Add("--aspect-ratio");
+
         return sanitizer;
     }
 
