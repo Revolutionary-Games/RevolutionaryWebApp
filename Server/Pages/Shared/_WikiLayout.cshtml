@@ -1,0 +1,125 @@
+@using RevolutionaryWebApp.Shared.Models.Pages
+@model RevolutionaryWebApp.Server.Controllers.Pages.WikiViewModel
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <title>@Model.Title · Thrive Wiki</title>
+    @if (Model.Private || Model.Preview || Model.DisplayedRevision.HasValue)
+    {
+        <meta name="robots" content="noindex, nofollow"/>
+    }
+    @if (Model.CanonicalUrl != null)
+    {
+        <link rel="canonical" href="@Model.CanonicalUrl"/>
+        <meta property="og:url" content="@Model.CanonicalUrl"/>
+    }
+    <meta property="og:title" content="@Model.Title"/>
+    @if (Model.Article?.OpenGraphMetaDescription is { } description)
+    {
+        <meta name="description" content="@description"/>
+        <meta property="og:description" content="@description"/>
+    }
+    @if (Model.Article?.PreviewImage is { } image)
+    {
+        <meta property="og:image" content="@image"/>
+    }
+    <link rel="icon" type="image/png" href="@Model.AssetBase/wiki-favicon.png"/>
+    <link rel="stylesheet" href="@Model.AssetBase/css/app.css"/>
+    <link rel="stylesheet" href="@Model.AssetBase/css/wiki.css"/>
+    <link rel="stylesheet" href="@Model.AssetBase/katex.min.css"/>
+    <script defer src="@Model.AssetBase/page.js"></script>
+    <script defer src="@Model.AssetBase/katex.min.js"></script>
+    <script defer src="@Model.AssetBase/interop.js"></script>
+    <script defer src="@Model.AssetBase/js/wiki.js"></script>
+</head>
+<body class="wiki-site">
+<a class="wiki-skip" href="#wiki-main">Skip to content</a>
+<header class="wiki-header">
+    <a class="wiki-brand" href="@Model.ReadingBase">
+        <img src="@Model.AssetBase/wiki-favicon.png" alt="" width="32" height="32"/>
+        <span>Thrive Wiki</span>
+    </a>
+    <a class="wiki-edit-link" href="@Model.EditorBase">Edit wiki</a>
+</header>
+<div class="wiki-shell">
+    <aside class="wiki-sidebar">
+        <form class="wiki-search" action="@(Model.ReadingBase + "search")" method="get"
+              data-suggestions="@(Model.ReadingBase + "search/suggestions")" role="search">
+            <label for="wiki-search-input">Search @(Model.Private ? "developer" : "the") wiki</label>
+            <div class="wiki-search-controls">
+                <input type="search" name="q" id="wiki-search-input" autocomplete="off" maxlength="120"
+                       aria-controls="wiki-suggestions" value="@Model.SearchTerm"/>
+                <button type="submit">Search</button>
+            </div>
+            <ul id="wiki-suggestions" class="wiki-suggestions" aria-label="Search suggestions" hidden></ul>
+        </form>
+        <nav aria-label="Wiki navigation">
+            <ul>
+                @if (Model.Private)
+                {
+                    <li><a href="@(Model.ReadingBase + "tree")">Developer page tree</a></li>
+                    <li><a href="@Model.PublicBase">Public wiki</a></li>
+                }
+                else
+                {
+                    <li><a href="@Model.PublicBase">Main page</a></li>
+                    <li><a href="@(Model.PublicBase + "tree")">Page tree</a></li>
+                }
+                @if (Model.Sidebar != null)
+                {
+                    foreach (var link in Model.Sidebar)
+                    {
+                        if (link.DisplayMode == LayoutPartDisplayMode.Separator)
+                        {
+                            <li><hr/></li>
+                        }
+                        else if (link.DisplayMode == LayoutPartDisplayMode.Spacer)
+                        {
+                            <li class="wiki-nav-spacer" aria-hidden="true"></li>
+                        }
+                        else
+                        {
+                            <li>
+                                @if (link.LinkTarget != null)
+                                {
+                                    <a href="@link.LinkTarget" aria-current="@(link.Active ? "page" : null)">
+                                        @if (link.Image != null)
+                                        {
+                                            <img src="@link.Image" alt="@link.AltText"/>
+                                        }
+                                        else
+                                        {
+                                            @link.AltText
+                                        }
+                                    </a>
+                                }
+                                else
+                                {
+                                    <strong>@link.AltText</strong>
+                                }
+                            </li>
+                        }
+                    }
+                }
+            </ul>
+        </nav>
+    </aside>
+    <main class="wiki-main" id="wiki-main">
+        @if (Model.Category is { } category)
+        {
+            <nav class="wiki-breadcrumb" aria-label="Category">
+                <a href="@(Model.ReadingBase + "tree")">Page tree</a>
+                <span aria-hidden="true">/</span>
+                <a href="@(Model.ReadingBase + category.Path)">@category.Title</a>
+            </nav>
+        }
+        @RenderBody()
+        @await RenderSectionAsync("AfterArticle", required: false)
+    </main>
+</div>
+<footer class="wiki-site-footer">Revolutionary Games Studio</footer>
+@await Html.PartialAsync("_PageImageViewer")
+</body>
+</html>
