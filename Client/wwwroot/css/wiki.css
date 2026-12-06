@@ -219,7 +219,7 @@
 .wiki-category-tree, .wiki-category-tree ul { list-style: none; margin: 0; padding-left: 1rem; }
 .wiki-category-tree li { margin: .15rem 0; }
 .wiki-license, .wiki-site-footer, .wiki-revisions time { font-size: .85rem; color: var(--wiki-muted); }
-.wiki-page-end { grid-column: 2; text-align: center; }
+.wiki-page-end { grid-column: 2; text-align: center; text-shadow: 1px 1px 1px #000, -1px -1px 1px #000, 1px -1px 1px #000, -1px 1px 1px #000; }
 .wiki-license { margin: 0 0 .4rem; }
 .wiki-search-results, .wiki-revisions { list-style: none; padding: 0; }
 .wiki-search-results li, .wiki-revisions li { border-bottom: 1px solid var(--wiki-line); padding-block: .6rem; }
