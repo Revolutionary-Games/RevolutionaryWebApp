@@ -1,6 +1,7 @@
 namespace RevolutionaryWebApp.Server.Authorization;
 
 using System;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Http;
@@ -23,7 +24,11 @@ internal static class AnonymousCsrfBinding
         if (address.IsIPv4MappedToIPv6)
             address = address.MapToIPv4();
 
+        // All loopback addresses are the same machine. Browsers may reach "localhost" over IPv4 for one request
+        // and IPv6 for another, so these need to be treated as the same address.
+        var addressText = IPAddress.IsLoopback(address) ? "loopback" : address.ToString();
+
         return Convert.ToHexStringLower(HMACSHA256.HashData(key,
-            Encoding.UTF8.GetBytes($"anonymous-csrf:{address}")));
+            Encoding.UTF8.GetBytes($"anonymous-csrf:{addressText}")));
     }
 }

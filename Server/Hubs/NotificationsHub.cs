@@ -103,7 +103,7 @@ public class NotificationsHub : Hub<INotifications>
                 throw new HubException("invalid session cookie");
             }
 
-            if (!csrfVerifier.IsValidCSRFToken(csrf, connectedUser))
+            if (!csrfVerifier.IsValidCSRFToken(csrf, connectedUser, true, http))
                 throw new HubException("invalid CSRF token");
 
             Context.Items["Session"] = session;

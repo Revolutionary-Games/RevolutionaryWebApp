@@ -15,7 +15,19 @@ using Models;
 
 public interface ITokenVerifier
 {
-    public bool IsValidCSRFToken(string tokenString, User? requiredUser, bool verifyUser = true);
+    /// <summary>
+    ///   Checks that a CSRF token is valid
+    /// </summary>
+    /// <param name="tokenString">The token to check</param>
+    /// <param name="requiredUser">The user the token must belong to</param>
+    /// <param name="verifyUser">When false the token owner is not checked against requiredUser</param>
+    /// <param name="requestContext">
+    ///   The request the token was sent with, used for checking anonymous token address binding. When null the
+    ///   current request from IHttpContextAccessor is used. SignalR hubs need to pass this as the accessor does not
+    ///   provide the hub connection's request.
+    /// </param>
+    public bool IsValidCSRFToken(string tokenString, User? requiredUser, bool verifyUser = true,
+        HttpContext? requestContext = null);
 }
 
 public interface ITokenGenerator
@@ -145,7 +157,8 @@ public class TokenVerifier : JwtBase, ITokenVerifier
         };
     }
 
-    public bool IsValidCSRFToken(string tokenString, User? requiredUser, bool verifyUser = true)
+    public bool IsValidCSRFToken(string tokenString, User? requiredUser, bool verifyUser = true,
+        HttpContext? requestContext = null)
     {
         var tokenHandler = new JwtSecurityTokenHandler();
 
@@ -159,9 +172,12 @@ public class TokenVerifier : JwtBase, ITokenVerifier
             var claimUserId = principal.Claims.First(c => c.Type == "UserId").Value;
             if (claimUserId == "null")
             {
-                var binding = AnonymousCsrfBinding.GetBinding(httpContext.HttpContext, CSRFSecret);
+                var binding = AnonymousCsrfBinding.GetBinding(requestContext ?? httpContext.HttpContext, CSRFSecret);
                 if (binding == null || principal.FindFirst(AnonymousCsrfBinding.BindingClaim)?.Value != binding)
+                {
+                    logger.LogWarning("Anonymous CSRF token is not valid for the request's client address");
                     return false;
+                }
             }
 
             if (verifyUser)
