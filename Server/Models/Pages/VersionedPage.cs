@@ -159,7 +159,15 @@ public class VersionedPage : UpdateableModel, ISoftDeletable, IUpdateNotificatio
     public void OnEdited(IBackgroundJobClient jobClient)
     {
         jobClient.Enqueue<UpdatePageUsedMediaJob>(x => x.Execute(Id, CancellationToken.None));
-        jobClient.Schedule<ClearPageCDNCacheJob>(x => x.Execute(Id, CancellationToken.None), TimeSpan.FromSeconds(15));
+
+        // Wiki pages are served from a separate CDN host, so this job would purge the wrong URL for them. Their cache
+        // is instead cleared by the callers through ClearWikiCDNCacheJob.ArticleChanged, which also handles
+        // permalink and visibility changes and the wiki directory pages.
+        if (Type != PageType.WikiPage)
+        {
+            jobClient.Schedule<ClearPageCDNCacheJob>(x => x.Execute(Id, CancellationToken.None),
+                TimeSpan.FromSeconds(15));
+        }
     }
 
     public IEnumerable<Tuple<SerializedNotification, string>> GetNotifications(EntityState entityState)
