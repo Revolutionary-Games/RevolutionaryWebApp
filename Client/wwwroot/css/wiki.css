@@ -170,8 +170,7 @@
 .wiki-content { display: flow-root; overflow-wrap: anywhere; }
 .wiki-content p { margin-top: 0; }
 .wiki-content img { max-width: 100%; height: auto; }
-.wiki-content :is(h1, h2) { display: flow-root; border-bottom: 1px solid var(--wiki-line, #054944); padding-bottom: .3rem; }
-.wiki-content h1 { margin-block: 1.75rem .75rem; font-size: 1.55rem; font-weight: 500; }
+.wiki-content h1 { display: flow-root; margin-block: 1.75rem .75rem; border-bottom: 1px solid var(--wiki-line, #054944); padding-bottom: .3rem; font-size: 1.55rem; font-weight: 500; }
 .wiki-content h2 { margin-block: 1.75rem .65rem; font-size: 1.4rem; font-weight: 500; }
 .wiki-content h3 { margin-block: 1.25rem .5rem; font-size: 1.17rem; font-weight: 600; }
 .wiki-content :is(h4, h5, h6) { font-size: 1rem; font-weight: 600; }
