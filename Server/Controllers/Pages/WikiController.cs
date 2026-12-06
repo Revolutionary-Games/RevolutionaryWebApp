@@ -1,0 +1,439 @@
+namespace RevolutionaryWebApp.Server.Controllers.Pages;
+
+using System;
+using System.Collections.Generic;
+using System.Data;
+using System.Diagnostics;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Distributed;
+using Microsoft.Extensions.Caching.Memory;
+using Models;
+using Models.Pages;
+using Services;
+using Shared;
+using Shared.Models.Enums;
+using Shared.Models.Pages;
+using Utilities;
+using static WikiViewModel;
+
+/// <summary>
+///   Server-rendered wiki pages for the public CDN and developer-only pages on the application origin.
+/// </summary>
+[Route("wiki")]
+public class WikiController(ApplicationDbContext database, IPageRenderer pageRenderer, WikiContentService content,
+    CustomMemoryCache memoryCache, IDistributedCache revisionCache) : Controller
+{
+    private const int HistoryPageSize = 30;
+
+    [HttpGet("{**slug}")]
+    public async Task<IActionResult> Article(string? slug)
+    {
+        slug = slug?.TrimEnd('/');
+        if (slug != null && !WikiRoutes.IsArticleSlug(slug))
+            return await MissingPage(false);
+
+        return RedirectToCDN(slug != null ? WikiRoutes.Article(slug) : string.Empty) ??
+            await GetArticle(slug, false);
+    }
+
+    [HttpGet("~/private/wiki/{**slug}")]
+    [AuthorizeBasicAccessLevelFilter(RequiredAccess = GroupType.Developer)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public Task<IActionResult> PrivateArticle(string? slug)
+    {
+        return GetArticle(slug?.TrimEnd('/'), true);
+    }
+
+    [HttpGet("tree")]
+    [HttpGet("Page_Tree")]
+    public async Task<IActionResult> Tree()
+    {
+        if (RedirectToCDN("tree") is { } redirect)
+            return redirect;
+
+        return await ShowDirectory(null, false);
+    }
+
+    [HttpGet("~/private/wiki/tree")]
+    [AuthorizeBasicAccessLevelFilter(RequiredAccess = GroupType.Developer)]
+    public Task<IActionResult> PrivateTree()
+    {
+        return ShowDirectory(null, true);
+    }
+
+    [HttpGet("Category:{slug}")]
+    public async Task<IActionResult> Category(string slug)
+    {
+        if (!WikiRoutes.IsValidSlug(slug))
+            return await MissingPage(false);
+
+        if (RedirectToCDN(WikiRoutes.Category(slug)) is { } redirect)
+            return redirect;
+
+        var category = await database.WikiCategories.AsNoTracking().FirstOrDefaultAsync(c => c.Permalink == slug);
+        return category != null ? await ShowDirectory(category, false) : await MissingPage(false);
+    }
+
+    [HttpGet("~/private/wiki/Category:{slug}")]
+    [AuthorizeBasicAccessLevelFilter(RequiredAccess = GroupType.Developer)]
+    public async Task<IActionResult> PrivateCategory(string slug)
+    {
+        var category = WikiRoutes.IsValidSlug(slug) ?
+            await database.WikiCategories.AsNoTracking().FirstOrDefaultAsync(c => c.Permalink == slug) :
+            null;
+        return category != null ? await ShowDirectory(category, true) : await MissingPage(true);
+    }
+
+    [HttpGet("search")]
+    [HttpGet("~/private/wiki/search")]
+    public async Task<IActionResult> Search(string? q, CancellationToken cancellationToken)
+    {
+        var isPrivate = IsPrivateRequest();
+        var rejection = CheckSearchAccess(isPrivate);
+        if (rejection != null)
+            return rejection;
+
+        if (!isPrivate && RedirectToCDN("search", preserveQuery: true) is { } redirect)
+            return redirect;
+
+        var model = await MakeViewModel("Search", "search", isPrivate);
+        model.SearchTerm = q != null ? q[..Math.Min(q.Length, 120)] : null;
+        model.SearchResults = await WikiQueries.Search(database, model.SearchTerm, Visibility(isPrivate), 50,
+            cancellationToken);
+        return View("Pages/_WikiSearch", model);
+    }
+
+    [HttpGet("search/suggestions")]
+    [HttpGet("~/private/wiki/search/suggestions")]
+    public async Task<IActionResult> Suggestions(string? q, CancellationToken cancellationToken)
+    {
+        var isPrivate = IsPrivateRequest();
+        var rejection = CheckSearchAccess(isPrivate);
+        if (rejection != null)
+            return rejection;
+
+        if (!isPrivate && RedirectToCDN("search/suggestions", preserveQuery: true) is { } redirect)
+            return redirect;
+
+        var results = await WikiQueries.Search(database, q, Visibility(isPrivate), 8, cancellationToken);
+        var basePath = isPrivate ? content.PrivateBase : content.PublicBase;
+        return Json(results.Select(hit => new
+        {
+            hit.Title,
+            hit.Snippet,
+            Url = basePath + WikiRoutes.Article(hit.Slug),
+        }));
+    }
+
+    [HttpGet("history/{slug}")]
+    public async Task<IActionResult> History(string slug, int? before)
+    {
+        NoStore();
+        if (!WikiRoutes.IsArticleSlug(slug))
+            return await MissingPage(false);
+
+        if (RedirectToCDN("history/" + Uri.EscapeDataString(slug), preserveQuery: true) is { } redirect)
+            return redirect;
+
+        await using var transaction = database.Database.IsRelational() ?
+            await database.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead) :
+            null;
+        var page = await WikiQueries.Articles(database).Include(p => p.LastEditor)
+            .FirstOrDefaultAsync(p => p.Permalink == slug);
+        if (page == null)
+            return await MissingPage(false);
+
+        var current = await page.GetCurrentVersion(database);
+        var versions = await PublicRevisions(page.Id).Where(v => !before.HasValue || v.Version < before.Value)
+            .OrderByDescending(v => v.Version).Take(HistoryPageSize + 1)
+            .Select(v => new WikiRevision(v.Version, v.CreatedAt,
+                v.EditedBy == null ? null : v.EditedBy.UserName, v.EditComment)).ToListAsync();
+        if (transaction != null)
+            await transaction.CommitAsync();
+
+        var next = versions.Count > HistoryPageSize ? versions[HistoryPageSize - 1].Version : (int?)null;
+        if (next.HasValue)
+            versions.RemoveAt(HistoryPageSize);
+
+        if (!before.HasValue)
+        {
+            versions.Insert(0, new WikiRevision(current, page.UpdatedAt, page.LastEditor?.UserName,
+                page.LastEditComment));
+        }
+
+        var model = await MakeViewModel($"History of {page.Title}", WikiRoutes.Article(slug));
+        model.Slug = slug;
+        model.CurrentRevision = current;
+        model.NextRevisionCursor = next;
+        model.Revisions = versions;
+        return View("Pages/_WikiHistory", model);
+    }
+
+    [HttpGet("history/{slug}/{version:int:min(1)}")]
+    public async Task<IActionResult> Revision(string slug, int version)
+    {
+        NoStore();
+        if (!WikiRoutes.IsArticleSlug(slug))
+            return await MissingPage(false);
+
+        if (RedirectToCDN(FormattableString.Invariant($"history/{Uri.EscapeDataString(slug)}/{version}")) is
+            { } redirect)
+        {
+            return redirect;
+        }
+
+        await using var transaction = database.Database.IsRelational() ?
+            await database.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead) :
+            null;
+        var page = await WikiQueries.Articles(database).Include(p => p.WikiCategory)
+            .FirstOrDefaultAsync(p => p.Permalink == slug);
+        if (page == null)
+            return await MissingPage(false);
+
+        var revision = await PublicRevisions(page.Id).SingleOrDefaultAsync(v => v.Version == version);
+        if (revision == null)
+            return await MissingPage(false);
+
+        var dto = revision.GetDTO();
+        await PageRevisionContent.Resolve(database, revisionCache, page, dto);
+        if (transaction != null)
+            await transaction.CommitAsync();
+
+        page.LatestContent = dto.PageContentAtVersion;
+        page.UpdatedAt = revision.CreatedAt;
+        return await ShowArticle(page, false, historicalVersion: version);
+    }
+
+    [HttpGet("~/edit/wiki/preview/{id:long}")]
+    [AuthorizeGroupMemberFilter(RequiredGroup = GroupType.WikiEditor, AllowAdmin = true)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> Preview(long id)
+    {
+        var page = await database.VersionedPages.AsNoTracking().Include(p => p.WikiCategory)
+            .FirstOrDefaultAsync(p => p.Id == id && p.Type == PageType.WikiPage && !p.Deleted);
+        if (page == null || (page.Visibility == PageVisibility.VisibleToDevelopers &&
+                !HttpContext.HasAuthenticatedUserWithGroup(GroupType.Developer, AuthenticationScopeRestriction.None)))
+        {
+            return NotFound();
+        }
+
+        return await ShowArticle(page, page.Visibility == PageVisibility.VisibleToDevelopers, preview: true);
+    }
+
+    [HttpGet("robots.txt")]
+    public IActionResult Robots()
+    {
+        return RedirectToCDN("robots.txt") ?? Content("User-agent: *\nAllow: /\n", "text/plain");
+    }
+
+    private static PageVisibility Visibility(bool isPrivate)
+    {
+        return isPrivate ? PageVisibility.VisibleToDevelopers : PageVisibility.Public;
+    }
+
+    private static WikiLink CategoryLink(WikiCategory category)
+    {
+        return new WikiLink(category.Name, WikiRoutes.Category(category.Permalink));
+    }
+
+    private IQueryable<PageVersion> PublicRevisions(long pageId)
+    {
+        return database.PageVersions.AsNoTracking().Where(v => v.PageId == pageId && !v.Deleted &&
+            v.WikiVisibility == PageVisibility.Public);
+    }
+
+    private async Task<IActionResult> GetArticle(string? slug, bool isPrivate)
+    {
+        if (slug != null && !WikiRoutes.IsArticleSlug(slug))
+            return await MissingPage(isPrivate);
+
+        var pages = WikiQueries.Articles(database, Visibility(isPrivate)).Include(p => p.WikiCategory);
+        VersionedPage? page;
+        if (slug == null)
+        {
+            page = await pages.Where(p => p.Permalink == AppInfo.IndexPermalinkName || p.Permalink == "Main_Page")
+                .OrderByDescending(p => p.Permalink == AppInfo.IndexPermalinkName).FirstOrDefaultAsync();
+            if (page == null)
+                return await ShowDirectory(null, isPrivate);
+        }
+        else
+        {
+            page = await pages.FirstOrDefaultAsync(p => p.Permalink == slug);
+            if (page == null)
+                return await MissingPage(isPrivate);
+        }
+
+        return await ShowArticle(page, isPrivate);
+    }
+
+    private async Task<IActionResult> ShowArticle(VersionedPage page, bool isPrivate, bool preview = false,
+        int? historicalVersion = null)
+    {
+        var path = page.Permalink != null ? WikiRoutes.Article(page.Permalink) : string.Empty;
+        var model = await MakeViewModel(preview ? $"Preview of {page.Title}" : page.Title, path, isPrivate, preview);
+        model.Slug = page.Permalink;
+        model.Category = page.WikiCategory != null ? CategoryLink(page.WikiCategory) : null;
+        model.DisplayedRevision = historicalVersion;
+
+        bool cacheable = !isPrivate && !preview && !historicalVersion.HasValue;
+        var key = ("WikiArticle", page.Id, page.UpdatedAt);
+        if (!cacheable || !memoryCache.Cache.TryGetValue(key, out RenderedPage? rendered) || rendered == null)
+        {
+            rendered = await pageRenderer.RenderPage(page, model.ReadingBase, [], cacheable, database,
+                Stopwatch.StartNew(), renderHeadingAnchors: true);
+            if (cacheable)
+            {
+                memoryCache.Cache.Set(key, rendered, new MemoryCacheEntryOptions().SetSize(rendered.RenderedHtml.Length)
+                    .SetAbsoluteExpiration(TimeSpan.FromSeconds(9)));
+            }
+        }
+
+        if (cacheable)
+        {
+            if (!isPrivate)
+                model.CanonicalUrl = model.PublicBase + path;
+            CachePublic(page.CalculatedDesiredCacheTime());
+        }
+
+        model.Article = rendered;
+        return View("Pages/_WikiPage", model);
+    }
+
+    private async Task<IActionResult> ShowDirectory(WikiCategory? category, bool isPrivate)
+    {
+        var path = category != null ? WikiRoutes.Category(category.Permalink) : "tree";
+        var title = category?.Name ?? (isPrivate ? "Developer Wiki" : "Page Tree");
+        var model = await MakeViewModel(title, path, isPrivate);
+        var categories = await database.WikiCategories.AsNoTracking().OrderBy(c => c.Name)
+            .Select(c => new { c.Id, c.Name, c.Permalink, c.ParentId }).ToListAsync();
+        var articles = await WikiQueries.Articles(database, Visibility(isPrivate)).OrderBy(p => p.Title)
+            .Select(p => new { p.Title, p.Permalink, p.WikiCategoryId }).ToListAsync();
+        var pagesByCategory = articles.ToLookup(p => p.WikiCategoryId,
+            p => new WikiLink(p.Title, WikiRoutes.Article(p.Permalink!)));
+        var categoriesByParent = categories.ToLookup(c => c.ParentId);
+
+        List<WikiDirectoryNode> Nodes(long? parent)
+        {
+            return categoriesByParent[parent].Select(c => new WikiDirectoryNode(
+                    new WikiLink(c.Name, WikiRoutes.Category(c.Permalink)), Nodes(c.Id),
+                    pagesByCategory[c.Id].ToList()))
+                .Where(node => !isPrivate || node.Articles.Count > 0 || node.Children.Count > 0).ToList();
+        }
+
+        model.Directory = Nodes(category?.Id);
+        model.DirectoryArticles = pagesByCategory[category?.Id].ToList();
+        if (category != null)
+        {
+            var parent = categories.FirstOrDefault(c => c.Id == category.ParentId);
+            if (parent != null)
+                model.Category = new WikiLink(parent.Name, WikiRoutes.Category(parent.Permalink));
+
+            if (!string.IsNullOrWhiteSpace(category.Introduction))
+            {
+                var introduction = new VersionedPage(category.Name)
+                {
+                    Type = PageType.WikiPage,
+                    LatestContent = category.Introduction,
+                    UpdatedAt = category.UpdatedAt,
+                };
+                model.Article = await pageRenderer.RenderPage(introduction, model.PublicBase, [], true, database,
+                    Stopwatch.StartNew(), renderHeadingAnchors: true);
+            }
+
+            model.CanonicalUrl = model.PublicBase + path;
+        }
+
+        if (!isPrivate)
+            CachePublic(TimeSpan.FromMinutes(5));
+
+        return View("Pages/_WikiDirectory", model);
+    }
+
+    private async Task<IActionResult> MissingPage(bool isPrivate)
+    {
+        NoStore();
+        Response.StatusCode = StatusCodes.Status404NotFound;
+        var model = await MakeViewModel("Page not found", string.Empty, isPrivate);
+        return View("Pages/_WikiPage", model);
+    }
+
+    private async Task<WikiViewModel> MakeViewModel(string title, string activePath, bool isPrivate = false,
+        bool preview = false)
+    {
+        var parts = await LiveController.GetSiteLayoutParts(database, PageType.WikiPage);
+        var (sidebar, _, _) = pageRenderer.ProcessLayoutParts(parts, activePath);
+        return new WikiViewModel
+        {
+            Title = title,
+            PublicBase = content.PublicBase,
+            ReadingBase = isPrivate ? content.PrivateBase : content.PublicBase,
+            EditorBase = content.EditorBase,
+            AssetBase = content.AssetBase,
+            Private = isPrivate,
+            Preview = preview,
+            Sidebar = sidebar,
+        };
+    }
+
+    private IActionResult? RedirectToCDN(string path, bool preserveQuery = false)
+    {
+        if (content.CDNBase == null || !string.IsNullOrWhiteSpace(Request.Headers["X-Pull"].ToString()))
+            return null;
+
+        return RedirectPermanent(content.PublicBase + path + (preserveQuery ? Request.QueryString.Value : null));
+    }
+
+    private bool IsPrivateRequest()
+    {
+        return Request.Path.StartsWithSegments("/private/wiki");
+    }
+
+    private IActionResult? CheckSearchAccess(bool isPrivate)
+    {
+        NoStore();
+        if (!isPrivate)
+            return null;
+
+        return HttpContext.HasAuthenticatedUserWithAccessLevelExtended(GroupType.Developer,
+                AuthenticationScopeRestriction.None) switch
+            {
+                HttpContextAuthorizationExtensions.AuthenticationResult.Success => null,
+                HttpContextAuthorizationExtensions.AuthenticationResult.NoUser => Unauthorized(),
+                _ => Forbid(),
+            };
+    }
+
+    private void CachePublic(TimeSpan time)
+    {
+#if DEBUG
+        _ = time;
+        NoStore();
+#else
+        // Only cache URL variants that the wiki's purge jobs can address.
+        if (Request.QueryString.HasValue || Request.Path.Value?.EndsWith("//", StringComparison.Ordinal) == true)
+        {
+            NoStore();
+            return;
+        }
+
+        Response.Headers.CacheControl = new CacheControlHeaderValue
+        {
+            Public = true,
+            MaxAge = TimeSpan.Zero,
+            SharedMaxAge = time,
+            MustRevalidate = true,
+        }.ToString();
+#endif
+    }
+
+    private void NoStore()
+    {
+        Response.Headers.CacheControl = "private, no-store";
+    }
+}
