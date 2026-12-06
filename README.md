@@ -11,7 +11,14 @@ RevolutionaryWebApp requires a PostgreSQL database to operate.
 You can create a new account and a database for the account with `psql`:
 ```sql
 CREATE USER revolutionarywebapp WITH LOGIN PASSWORD 'PUTAPASSWORDHERE';
+CREATE DATABASE revolutionarywebapp OWNER revolutionarywebapp;
 ```
+
+Data protection keys are stored in a separate database, which can be
+created the same way (for example `revolutionarywebapp_keys` with its
+own user). Its connection string is `ConnectionStrings:KeyDBConnection`.
+Without it the keys are stored in Redis, which is only recommended for
+development.
 
 ### Redis (compatible)
 
@@ -136,30 +143,51 @@ need to run:
 git submodule update --init --recursive
 ```
 
-The server computer needs to the following packages
-aspnetcore-runtime-7.0 (at the time of writing), nginx, and git
-installed. Or you can alternatively have a different proxy
-server than nginx. Additionally of course the database and redis can be ran on
-the same server.
+The server computer needs the `aspnetcore-runtime-10.0` package (at
+the time of writing) and Caddy installed. The production setup runs the
+app as a systemd service with Caddy in front of it serving the static
+files and acting as a reverse proxy. Additionally of course the database
+and redis can be ran on the same server. If you want to run everything
+in containers instead, see "Running with Docker" below.
 
-There are example template nginx and systemd files in the `templates`
-folder. After copying and modifying them (remember to also setup the
-devcenter linux local account and adjust the systemd service
-environment variable files) you can enable and start the service
-`systemctl enable --now revolutionarywebapp` (might need to do a daemon
-reload first). Then check that the service is up and running
-`systemctl status revolutionarywebapp`. After it is up, you should verify
-nginx config and reload it.
+There are example Caddy and systemd files in the `templates` folder:
+
+- `revolutionarywebapp.service.template` goes to
+  `/etc/systemd/system/revolutionarywebapp.service`
+- `service_config.template` goes to `/etc/revolutionarywebapp/env`
+  (make it readable only by root as it contains secrets)
+- `Caddyfile` goes to `/etc/caddy/Caddyfile`. Replace `{$SITE_DOMAIN}`
+  with your domain. Caddy automatically gets TLS certificates for it
+  once the DNS points to the server and ports 80 and 443 are open. The
+  config uses a rate limit plugin, which can be installed with
+  `caddy add-package github.com/mholt/caddy-ratelimit`.
+
+Create the `revolutionarywebapp` Linux account for running the app, and
+put the server files in `/opt/revolutionarywebapp/` and the client files
+(the server's published `wwwroot` folder) in
+`/var/www/revolutionarywebapp/`. The deploy script mentioned below can
+prepare these files. Then enable and start the service with
+`systemctl daemon-reload && systemctl enable --now revolutionarywebapp`,
+check that it is running with `systemctl status revolutionarywebapp`, and
+finally start (or reload) Caddy.
 
 Before starting the server you need to migrate the database. To do
 this use the dotnet entity framework tool to update the localhost
-server, or see how the deploy script generates an sql script and then
-executes it on a remote server. There's an utility script provided
-that can do it automatically:
+server, or generate SQL scripts and run them on the database server.
+There's an utility script provided that can do both:
 
 ```sh
+# Migrate the configured database
 dotnet run --project Scripts -- ef -m
+dotnet run --project Scripts -- ef -t Keys -m
+
+# Or create an idempotent migration.sql file
+dotnet run --project Scripts -- ef --sql
 ```
+
+The data protection keys are stored in a separate database (configured
+with `ConnectionStrings__KeyDBConnection`) which has its own migrations
+(selected with `-t Keys` above).
 
 ### Getting an admin account
 
@@ -277,7 +305,7 @@ dotnet user-secrets set IntegrationTestConnection 'User ID=revolutionarywebapp_t
 
 After building the solutions, you need to install the needed playwrigth browsers using:
 ```
-pwsh AutomatedUITests/bin/Debug/net8.0/playwright.ps1 install
+pwsh AutomatedUITests/bin/Debug/net10.0/playwright.ps1 install
 ```
 
 ### Running the tests
@@ -290,35 +318,30 @@ You can use mailcatcher to work as a local test email server.
 
 ## Running with Docker
 
-The app can be ran entirely in docker instead of a system
-install. With this you just need docker to build the images with and a
-server running docker where you can deploy the images as running
-containers.
+The app can be ran entirely in containers instead of a system install
+with the provided `compose.yaml`. It starts PostgreSQL, a Redis
+compatible cache (Valkey), the app, and Caddy as the reverse proxy.
+Caddy automatically gets TLS certificates for the configured domain, so
+the domain's DNS needs to point to the server and ports 80 and 443 need
+to be reachable from the internet.
 
-Before building the images you need to copy the template files for
-docker usage from the `templates` folder. Remove the `.template`
-suffix after copying and then edit the values to be suitable for your
-setup.
+First copy `templates/docker.env.template` to `.env` in the repository
+root and fill in the values (at least `SITE_DOMAIN`, the passwords and
+secrets, and the data protection certificate). Then build and start
+everything:
 
 ```sh
-docker build . --target proxy --tag revolutionarywebapp-proxy:latest
-docker build . --target application --tag revolutionarywebapp-web:latest
-
-docker network create revolutionarywebapp
-docker volume create pgdata
-docker run -d -v pgdata:/var/lib/postgresql/data --rm --restart on-failure --name revolutionarywebapp_db --network=revolutionarywebapp -e POSTGRES_PASSWORD=SPECIFYAPASSWORD -e POSTGRES_DB=revolutionarywebapp postgres:13
-docker volume create redis_data
-docker run -d -v redis_data:/data --rm --restart on-failure --name revolutionarywebapp_redis --network=revolutionarywebapp redis:6 redis-server --appendonly yes
-docker run -d --rm --restart on-failure --name revolutionarywebapp_web --network=revolutionarywebapp -e PGPASSWORD=SPECIFYAPASSWORD -e ASPNETCORE_ENVIRONMENT=Production revolutionarywebapp-web:latest
-docker run -d -p 80:80 --rm --restart on-failure --name revolutionarywebapp_proxy --network=revolutionarywebapp revolutionarywebapp-proxy:latest
+docker compose up -d --build
 ```
+
+Database migrations are ran automatically when the app container starts.
+To update, pull the latest code and run the same command again. The
+certificates are stored in the `caddy_data` volume.
 
 Creating an admin redeem code:
 ```sh
-docker exec -it revolutionarywebapp_db psql -U postgres -d revolutionarywebapp
+docker compose exec db psql -U revolutionarywebapp -d revolutionarywebapp
 ```
-
-Provide the password used in the previous step if prompted.
 
 And now follow the instructions in the "Getting an admin account"
 section.
@@ -340,35 +363,38 @@ dotnet run --project Scripts -- container 4
 
 ## Deploying
 
-First prepare the server to deploy with all the software.
+The official instances are installed and deployed with Ansible
+playbooks kept outside this repository. Those follow the system install
+described in the "Running" section, and the files in `templates` are
+simplified versions of the configuration used there.
 
-For Rocky linux / Fedora you can install things with:
+First prepare the server with all the software. For AlmaLinux / Rocky
+Linux / Fedora you can install things with (Caddy is available from the
+`@caddy/caddy` COPR):
 ```sh
-dnf install aspnetcore-runtime-7.0 git postgresql-server keydb nginx rsync cronie dnf-automatic emacs-nox certbot-nginx tmux wget fontconfig-devel
+dnf install aspnetcore-runtime-10.0 git rsync postgresql-server keydb caddy dnf-automatic
 ```
-Note that some packages are optional but better for a full production setup.
-
-And then configure them.
-Finally edit the remote hosts configuration of the deploy script and run it.
+Note that the database and cache can also be on separate servers.
 
 Additional recommended server setup:
 
 ```sh
-useradd -s /usr/bin/false revolutionarywebapp
+useradd -s /usr/sbin/nologin -m revolutionarywebapp
 systemctl enable firewalld --now
-firewall-cmd --add-service http
-firewall-cmd --add-service https
 firewall-cmd --permanent --add-service http
 firewall-cmd --permanent --add-service https
+firewall-cmd --reload
 ```
 
 Edit auto config to have just security upgrades (and enable it):
 ```sh
-emacs /etc/dnf/automatic.conf
+nano /etc/dnf/automatic.conf
 systemctl enable --now dnf-automatic-install.timer
 ```
 
-This repository contains a script for deploying:
+This repository contains a script for building the files to deploy and
+creating the database migration script. The output then needs to be
+copied to the server (and the migration ran on the database):
 ```sh
 dotnet run --project Scripts -- deploy --help
 ```

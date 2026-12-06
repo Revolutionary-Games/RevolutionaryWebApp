@@ -2,21 +2,32 @@ ASPNETCORE_ENVIRONMENT=Production
 ASPNETCORE_URLS=http://localhost:5000
 DOTNET_PRINT_TELEMETRY_MESSAGE=false
 BaseUrl=https://your.domain/
-CSRF__Secret=PUT_A_NEW_RANDOM_STRING_HERE
+CSRF__Secret=PUT_A_LONG_RANDOM_STRING_HERE_GENERATED_WITH_openssl_rand_-hex_32
+Tasks__ThreadCount=2
 AllowedHosts=your.domain
+ServerName=web-1
 ConnectionStrings__WebApiConnection=User ID=revolutionarywebapp;Password=password;Server=localhost;Port=5432;Database=revolutionarywebapp;Pooling=true;
+ConnectionStrings__KeyDBConnection=User ID=revolutionarywebapp_keys;Password=password;Server=localhost;Port=5432;Database=revolutionarywebapp_keys;Pooling=true;
 ConnectionStrings__RedisSharedState=localhost:6379,password=redispassword
 TempFileStorage__Path=/home/revolutionarywebapp/tmp
+DataProtection__Certificate="-----BEGIN CERTIFICATE-----
+...
+-----END CERTIFICATE-----"
+DataProtection__KeyPEM="-----BEGIN PRIVATE KEY-----
+...
+-----END PRIVATE KEY-----"
 Email__FromAddress=devcenter@your.domain
 Email__Password=password
 Email__Host=mail.your.domain
 Email__TokenSecret=PUT_ANOTHER_RANDOM_STRING_HERE
+# The following are optional and should be able to be left blank to have a site with reduced functionality up
 # S3 compatible remote file storage
 Lfs__Storage__S3Region=eu-central-1
 Lfs__Storage__S3Endpoint=https://s3.eu-central-1.wasabisys.com
 Lfs__Storage__S3AccessKey=accesskey
 Lfs__Storage__S3SecretKey=secret
 Lfs__Storage__S3Bucket=thrive-dev-lfs
+Lfs__Storage__VerifyChecksums=true
 Lfs__Download__URL=https://thrivelfs.b-cdn.net/
 Lfs__Download__Key=key
 GeneralStorage__S3Region=eu-central-1
@@ -24,15 +35,33 @@ GeneralStorage__S3Endpoint=https://s3.eu-central-1.wasabisys.com
 GeneralStorage__S3AccessKey=accesskey
 GeneralStorage__S3SecretKey=secret
 GeneralStorage__S3Bucket=thrive-dev
+GeneralStorage__VerifyChecksums=true
 GeneralStorage__Download__URL=https://thrivedev.b-cdn.net/
 GeneralStorage__Download__Key=key
+UploadStorage__S3Region=eu-central-1
+UploadStorage__S3Endpoint=https://s3.eu-central-1.wasabisys.com
+UploadStorage__S3AccessKey=accesskey
+UploadStorage__S3SecretKey=secret
+UploadStorage__S3Bucket=thrive-uploads
+UploadStorage__VerifyChecksums=false
+MediaStorage__S3Region=eu-central-1
+MediaStorage__S3Endpoint=https://s3.eu-central-1.wasabisys.com
+MediaStorage__S3AccessKey=accesskey
+MediaStorage__S3SecretKey=secret
+MediaStorage__S3Bucket=thrive-media
+MediaStorage__VerifyChecksums=false
+MediaStorage__Download__URL=https://thrivemedia.b-cdn.net/
 CLA__Storage__S3Region=eu-central-1
 CLA__Storage__S3Endpoint=https://s3.eu-central-1.wasabisys.com
 CLA__Storage__S3AccessKey=accesskey
 CLA__Storage__S3SecretKey=secret
 CLA__Storage__S3Bucket=thrive-signatures
+CLA__Storage__VerifyChecksums=false
 CLA__SignatureEmailBCC=
-# The following are optional and should be able to be left blank to have a site with reduced functionality up
+# CDN in front of the site (optional)
+CDN__LiveUrl=
+CDN__ContentBase=
+CDN__BunnyCDN__APIKey=
 Login__DevForum__SsoSecret=
 Login__DevForum__ApiKey=
 Login__Patreon__ClientId=
@@ -41,19 +70,14 @@ Login__CommunityForum__SsoSecret=
 Login__CommunityForum__ApiKey=
 Login__Github__ClientId=
 Login__Github__ClientSecret=
-# Change this if AWS executors are wanted
-CI__MaximumConcurrentServers=0
-CI__AWSRegion=eu-north-1
-CI__AWSSubnet=subnet-idhere
-CI__AWSSecurityGroup=sg-idhere
-CI__DefaultAMI=ami-0966447150c11d877
-CI__RootFileSystemSnap=snap-02f3b7ac8b6efaad8
-CI__SSHKeyPair=revolutionarywebapp-ci-north
-CI__SSHKeyFile=/home/revolutionarywebapp/.ssh/revolutionarywebapp-ci-north.pem
 CI__ExternalSSHBasePath=/home/revolutionarywebapp/.ssh/
-CI__AWSAccessKey=accesskey
-CI__AWSSecretKey=secret
-CI__EBSEncryptionKey=
 CI__StatusReporting__OAuthToken=
-Discord__BOTDNotification=
 Discord__CIBuildNotification=
+Discord__BOTDNotification=
+Discord__CrashReportNotification=
+Crashes__Enabled=true
+Crashes__StackwalkService=http://localhost:3115
+Crashes__StackwalkSymbolFolder=/var/lib/revolutionarywebapp/symbols/production
+Launcher__InfoSigningKey=/home/revolutionarywebapp/launcher_signing_key.p12
+Launcher__InfoSigningKeyPassword=
+Launcher__InfoKeyExpires=

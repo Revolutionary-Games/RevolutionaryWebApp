@@ -1,8 +1,8 @@
 # If the image version is updated here also Scripts/ContainerTool.cs needs to be updated
 # The Ansible control node has a copy of this part of this file, so if this is updated things
 # need to be updated there as well
-FROM almalinux:9 as builder
-ENV DOTNET_VERSION "9.0"
+FROM almalinux:9 AS builder
+ENV DOTNET_VERSION="10.0"
 
 # Update used here to have slightly less outdated system packages
 # (this'll only really matter if some of the system libs from this
@@ -13,65 +13,54 @@ RUN dnf update -y && dnf install -y --setopt=deltarpm=false dotnet-sdk-${DOTNET_
 
 RUN dotnet workload install wasm-tools
 
-#
-# The following is very outdated and likely doesn't work very well!:
-#
-FROM builder as build
-
-COPY RevolutionaryWebApp.sln /root/build/
-# Causes a bunch of extra layers because docker folder copy is terrible
-COPY Client/ /root/build/Client
-COPY Server/ /root/build/Server
-COPY Shared/ /root/build/Shared
+# The stages below build a minimal containerized install (see compose.yaml). The real production
+# install is done with Ansible as a systemd service behind Caddy, which these images try to mirror.
+FROM builder AS build
+ENV DOTNET_NOLOGO=true DOTNET_CLI_TELEMETRY_OPTOUT=true PATH="${PATH}:/root/.dotnet/tools"
 
 WORKDIR /root/build
+COPY . /root/build/
 
-# Building release binaries
-RUN dotnet publish -c Release Client/RevolutionaryWebApp.Client.csproj && \
-    dotnet publish -c Release Server/RevolutionaryWebApp.Server.csproj
+# Publishing the server also publishes the Blazor client into the server's wwwroot folder
+RUN dotnet publish -c Release Server/RevolutionaryWebApp.Server.csproj -o /publish/server
 
-# Migrations file
-RUN dotnet tool install --global dotnet-ef
-RUN PATH="$PATH:/root/.dotnet/tools" dotnet ef migrations script --idempotent \
-    --project Server/RevolutionaryWebApp.Server.csproj --context ApplicationDbContext \
-    -o /migration.sql
+# Idempotent migration scripts for the main and data protection key databases
+RUN dotnet run --project Scripts -- ef -i --disable-colour && \
+    dotnet run --project Scripts -- ef --sql --disable-colour && \
+    mv migration.sql /migration.sql && \
+    dotnet run --project Scripts -- ef -t Keys --sql --disable-colour && \
+    mv migration.sql /keys_migration.sql
 
-FROM rockylinux:9 as proxy
-ENV DOTNET_VERSION "7.0"
+# Caddy with the rate limit plugin, like in production
+FROM docker.io/library/caddy:2-builder AS caddy-builder
+RUN xcaddy build --with github.com/mholt/caddy-ratelimit
 
-# Update used here to have slightly less outdated alma packages
-RUN dnf update -y && dnf install -y --setopt=deltarpm=false nginx && dnf clean all
+FROM docker.io/library/caddy:2 AS proxy
 
-COPY --from=builder /root/build/Client/bin/Release/net${DOTNET_VERSION}/publish/wwwroot/ \
-    /var/www/html/revolutionarywebapp
+COPY --from=caddy-builder /usr/bin/caddy /usr/bin/caddy
+COPY --from=build /publish/server/wwwroot/ /var/www/revolutionarywebapp/
+COPY templates/Caddyfile /etc/caddy/Caddyfile
 
-COPY docker_nginx.conf /etc/nginx/nginx.conf
+FROM almalinux:9 AS application
+ENV DOTNET_VERSION="10.0"
 
-COPY docker/nginx_entrypoint.sh /entrypoint.sh
-
-RUN ln -sf /dev/stdout /var/log/nginx/access.log && ln -sf /dev/stderr /var/log/nginx/error.log
-
-ENTRYPOINT ["/entrypoint.sh"]
-CMD ["nginx"]
-
-FROM rockylinux:9 as application
-ENV DOTNET_VERSION "7.0"
-
-# Update used here to have slightly less outdated rocky packages
-RUN dnf update -y && dnf install -y --setopt=deltarpm=false aspnetcore-runtime-${DOTNET_VERSION} postgresql \
-    fontconfig-devel && dnf clean all
+# Update used here to have slightly less outdated system packages. psql is needed to run the migrations.
+RUN dnf module enable -y postgresql:16 && dnf update -y && \
+    dnf install -y --setopt=deltarpm=false aspnetcore-runtime-${DOTNET_VERSION} postgresql && dnf clean all
 
 RUN useradd revolutionarywebapp -m
 
-COPY --from=builder /root/build/Server/bin/Release/net${DOTNET_VERSION}/publish/ \
-    /home/revolutionarywebapp
-
-COPY --from=builder /migration.sql /migration.sql
-
-COPY docker_appsettings.Production.json /home/revolutionarywebapp/appsettings.Production.json
-
+COPY --from=build /publish/server/ /opt/revolutionarywebapp/
+COPY --from=build /migration.sql /keys_migration.sql /
 COPY docker/entrypoint.sh /entrypoint.sh
 
-WORKDIR /home/revolutionarywebapp
+USER revolutionarywebapp
+RUN mkdir /home/revolutionarywebapp/tmp
+
+ENV ASPNETCORE_ENVIRONMENT=Production ASPNETCORE_URLS=http://0.0.0.0:5000 DOTNET_PRINT_TELEMETRY_MESSAGE=false \
+    TempFileStorage__Path=/home/revolutionarywebapp/tmp
+EXPOSE 5000
+
+WORKDIR /opt/revolutionarywebapp
 ENTRYPOINT ["/entrypoint.sh"]
-CMD ["/home/revolutionarywebapp/RevolutionaryWebApp.Server", "--urls", "http://0.0.0.0:5000"]
+CMD ["/opt/revolutionarywebapp/RevolutionaryWebApp.Server"]

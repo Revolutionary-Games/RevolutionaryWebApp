@@ -9,7 +9,7 @@ Restart=always
 RestartSec=10
 KillSignal=SIGINT
 User=revolutionarywebapp
-EnvironmentFile=/etc/revolutionarywebapp/config
+EnvironmentFile=/etc/revolutionarywebapp/env
 
 [Install]
 WantedBy=multi-user.target

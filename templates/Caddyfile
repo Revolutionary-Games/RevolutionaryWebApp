@@ -1,0 +1,180 @@
+# Example Caddy config to serve static files and reverse proxy for RevolutionaryWebApp
+#
+# Caddy automatically gets and renews TLS certificates for the site address (from Let's Encrypt or
+# ZeroSSL). For that the domain's DNS needs to point to this server and ports 80 and 443 need to be
+# reachable from the internet.
+#
+# The following environment variables are used (with the defaults after ":"):
+# - SITE_DOMAIN: the domain to serve the site on, for example "dev.example.com" (required)
+# - WEB_ROOT: folder with the published client files (the server's wwwroot folder)
+# - BACKEND: address of the RevolutionaryWebApp server
+#
+# For a non-container install, either set those for the caddy service, or replace the placeholders
+# in this file.
+#
+# This needs the github.com/mholt/caddy-ratelimit plugin (`caddy add-package github.com/mholt/caddy-ratelimit`)
+
+# Global options
+{
+    # rate_limit has no default directive order so one needs to be set for it to be usable outside "route" blocks
+    order rate_limit before basic_auth
+
+    # When shutting down, eventually cancel requests
+    grace_period 120s
+
+    # Timeouts for slow requests
+    servers {
+        timeouts {
+            read_body   60s
+            read_header 10s
+        }
+    }
+}
+
+# Caddy can't restrict websockets, so the app server needs to do it
+
+# Coarse flood protection for requests that reach the backend. The backend has its own (stricter over longer
+# periods) rate limits with proper user info and endpoint specific limits, so these should only trigger on clearly
+# abusive request amounts. Static files served directly by Caddy are not counted.
+(backend_rate_limit) {
+    rate_limit {
+        # Each session cookie gets its own limit. Caddy can't verify the cookie (so it can be faked) which is why the
+        # per IP limit below also always applies
+        zone per_session {
+            match {
+                expression `{http.request.cookie.ThriveWebSession} != ""`
+            }
+            key {http.request.cookie.ThriveWebSession}
+            events 150
+            window 10s
+        }
+
+        # Overall limit per IP, needs to be higher than the session limit to account for NAT / shared IPs with
+        # multiple users
+        zone per_ip {
+            key {remote_host}
+            events 300
+            window 10s
+        }
+
+        # Limit memory use from a lot of unique keys (fake cookies)
+        sweep_interval 1m
+    }
+}
+
+# Request body size limits. The backend uses presigned S3 URLs for big uploads, so it doesn't accept large bodies.
+# Sending mail from a mailbox allows 16 MiB so it has a separate higher limit.
+(body_limits) {
+    @large_body_endpoints path /api/v1/mailboxes/*/send
+    @normal_body_endpoints not path /api/v1/mailboxes/*/send
+
+    request_body @large_body_endpoints {
+        max_size 17MiB
+    }
+
+    request_body @normal_body_endpoints {
+        max_size 10MiB
+    }
+}
+
+# Static asset caching
+(default_caching) {
+    @js path *.js
+    @css path *.css
+    @images path *.jpg *.png *.webp
+    @long_lived path *.ico *.ttf *.woff *.woff2
+
+    header @js Cache-Control "public, max-age=86400"
+    header @css Cache-Control "public, max-age=259200"
+    header @images Cache-Control "public, max-age=604800"
+    header @long_lived Cache-Control "public, max-age=2592000"
+}
+
+(disallowed_backend_headers) {
+    header_up -X-ClientId
+    header_up -X-Real-IP
+}
+
+(no_cache_endpoint) {
+    header_down Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
+}
+
+{$SITE_DOMAIN} {
+    import body_limits
+    import default_caching
+
+    root * {$WEB_ROOT:/var/www/revolutionarywebapp}
+
+    # Different settings for the different websocket places
+    handle /notifications {
+        import backend_rate_limit
+
+        reverse_proxy {$BACKEND:localhost:5000} {
+            import no_cache_endpoint
+            import disallowed_backend_headers
+
+            # Force clients to reconnect after this timeout
+            stream_timeout 24h
+            # Don't need super high delay here as signalr will reconnect silently when losing connection
+            stream_close_delay 60s
+        }
+    }
+
+    handle /runnerNotifications {
+        import backend_rate_limit
+
+        reverse_proxy {$BACKEND:localhost:5000} {
+            import no_cache_endpoint
+            import disallowed_backend_headers
+
+            stream_close_delay 60s
+        }
+    }
+
+    handle /runnerConnection {
+        import backend_rate_limit
+
+        reverse_proxy {$BACKEND:localhost:5000} {
+            import no_cache_endpoint
+            import disallowed_backend_headers
+
+            # No timeout on builder streams
+            # Higher close delay to allow build server connections time to end
+            stream_close_delay 5m
+        }
+    }
+
+    # Api is directly routed to backend to not even try files
+    handle /api/* {
+        import backend_rate_limit
+
+        reverse_proxy {$BACKEND:localhost:5000} {
+            import disallowed_backend_headers
+
+            # This endpoint shouldn't serve any persistent streams so these are set very low
+            stream_timeout 5m
+            stream_close_delay 10s
+        }
+    }
+
+    # Request of either a static file or the dynamic backend
+    handle {
+        # Needed to have file_server go first before reverse proxy (so route is needed)
+        route {
+            file_server {
+                precompressed br gzip
+                pass_thru
+            }
+
+            # Only requests that weren't static files get counted
+            import backend_rate_limit
+
+            reverse_proxy {$BACKEND:localhost:5000} {
+                import disallowed_backend_headers
+
+                stream_timeout 5m
+                stream_close_delay 10s
+            }
+        }
+    }
+}

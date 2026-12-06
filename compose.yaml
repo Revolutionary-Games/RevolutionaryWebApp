@@ -1,0 +1,94 @@
+# Minimal containerized RevolutionaryWebApp install. Copy templates/docker.env.template to .env
+# (next to this file) and fill in the values, then run: docker compose up -d --build
+name: revolutionarywebapp
+
+services:
+  db:
+    image: docker.io/library/postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: revolutionarywebapp
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      POSTGRES_DB: revolutionarywebapp
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres_init.sql:/docker-entrypoint-initdb.d/10-keys-database.sql:ro,z
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U revolutionarywebapp -d revolutionarywebapp"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - backend
+
+  redis:
+    image: docker.io/valkey/valkey:8
+    restart: unless-stopped
+    command: ["valkey-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}"]
+    volumes:
+      - redis_data:/data
+    networks:
+      - backend
+
+  web:
+    build:
+      context: .
+      target: application
+    image: localhost/revolutionarywebapp-web:latest
+    restart: unless-stopped
+    env_file: .env
+    # These are derived from the .env values, so they don't need to be set there
+    environment:
+      BaseUrl: https://${SITE_DOMAIN:?SITE_DOMAIN must be set in .env}/
+      AllowedHosts: ${SITE_DOMAIN}
+      ConnectionStrings__WebApiConnection: "User ID=revolutionarywebapp;Password=${POSTGRES_PASSWORD};Server=db;Port=5432;Database=revolutionarywebapp;Pooling=true;"
+      ConnectionStrings__KeyDBConnection: "User ID=revolutionarywebapp;Password=${POSTGRES_PASSWORD};Server=db;Port=5432;Database=revolutionarywebapp_keys;Pooling=true;"
+      ConnectionStrings__RedisSharedState: "redis:6379,password=${REDIS_PASSWORD}"
+      # Trust X-Forwarded-For from the proxy container (needs to match the address below)
+      ForwardedHeaders__KnownProxies__0: 172.30.80.10
+      # Used by psql to run the migrations at startup
+      PGHOST: db
+      PGUSER: revolutionarywebapp
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - backend
+
+  proxy:
+    build:
+      context: .
+      target: proxy
+    image: localhost/revolutionarywebapp-proxy:latest
+    restart: unless-stopped
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN}
+      BACKEND: web:5000
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      # Stores the TLS certificates, so this should be kept to not hit certificate rate limits
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+    networks:
+      backend:
+        ipv4_address: 172.30.80.10
+
+networks:
+  backend:
+    ipam:
+      config:
+        - subnet: 172.30.80.0/24
+
+volumes:
+  pgdata:
+  redis_data:
+  caddy_data:
+  caddy_config:

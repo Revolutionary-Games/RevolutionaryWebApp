@@ -12,8 +12,7 @@ obj
 /.idea/.idea.ThriveDevCenter/.idea/dataSources/
 /.idea/.idea.ThriveDevCenter/.idea/dataSources.local.xml
 tmp/*
-/docker_appsettings.Production.json
-/docker_nginx.conf
+/.env
 .jetbrains-cache
 /inspect_results.xml
 /inspect_results.json
