@@ -260,6 +260,11 @@ public class JobExecutor : IJobExecutor, IDisposable
                     if (!Directory.Exists(cachePath))
                         continue;
 
+                    // cp doesn't create missing parent folders (for example the per-repository named cache folder)
+                    var parent = Path.GetDirectoryName(currentBuildRootFolder);
+                    if (parent != null)
+                        Directory.CreateDirectory(parent);
+
                     if (!await RunWithOutputStreaming("cp", new List<string>
                         {
                             "-aT", cachePath, currentBuildRootFolder,
