@@ -1,0 +1,185 @@
+@* Admin list of potential download link abuse detected from the CDN logs *@
+@inject HttpClient Http
+@using RevolutionaryWebApp.Shared
+@using RevolutionaryWebApp.Shared.Models
+@using SharedBase.Utilities
+
+@inherits PaginatedPage<DownloadAbuseAlertDTO>
+
+<StatusMessageShower Message="@actionMessage" Type="@actionMessageType" OnClosed="@DismissActionMessage"/>
+
+<div class="form-check mb-2">
+    <input class="form-check-input" type="checkbox" id="showAcknowledgedAlerts" checked="@showAcknowledged"
+           @onchange="@(async e => await ShowAcknowledgedChanged(e))"/>
+    <label class="form-check-label" for="showAcknowledgedAlerts">Show acknowledged alerts</label>
+</div>
+
+<PaginatedTable ShowPaginator="@(Data != null)"
+                CurrentPage="@Data?.CurrentPage"
+                PageCount="@Data?.PageCount"
+                OnPageChanged="async e => await ChangePage(e)"
+                OnSortChanged="async column => await ChangeSort(column)"
+                GetSortClass="@SortClass"
+                ShowContentSpinner="@VisibleFetchInProgress"
+                Columns="@columns"
+                ShowNoContent="@NoItemsFound">
+    @if (Data != null)
+    {
+        @foreach (var item in Data.Results)
+        {
+            <tr @key="item.Id" class="@(item.Acknowledged ? "text-muted" : string.Empty)">
+                <th scope="row">@item.Id</th>
+                <td title="@item.Path">@item.Path.Truncate(50)</td>
+                <td>
+                    @if (item.UserId != null)
+                    {
+                        <NavLink href="@($"users/{item.UserId}")">@(item.UserName ?? item.UserId.ToString())</NavLink>
+                    }
+                    else
+                    {
+                        <span class="text-muted">unknown</span>
+                    }
+                </td>
+                <td>@item.Reasons</td>
+                <td>@item.EstimatedDownloads.ToString("0.#", CultureInfo.CurrentCulture)</td>
+                <td>@item.DistinctAddresses</td>
+                <td>@item.DistinctNetworks</td>
+                <td><RecentTimeShortener Time="@item.CreatedAt"/></td>
+                <td>
+                    <Button ButtonStyle="secondary" Small="@true" OnPressed="() => ToggleExpanded(item.Id)">
+                        @(expandedRow == item.Id ? "Hide" : "Details")
+                    </Button>
+                    @if (!item.Acknowledged)
+                    {
+                        <Button class="ms-1" ButtonStyle="primary" Small="@true"
+                                Enabled="@(acknowledgingId == null)" Spinner="@(acknowledgingId == item.Id)"
+                                OnPressed="@(async () => await Acknowledge(item.Id))">
+                            Acknowledge
+                        </Button>
+                    }
+                </td>
+            </tr>
+            @if (expandedRow == item.Id)
+            {
+                <tr class="table-secondary">
+                    <td colspan="9">
+                        <div><strong>Path:</strong> @item.Path</div>
+                        <div><strong>CDN zone:</strong> @item.PullZoneId</div>
+                        <div>
+                            <strong>Issued to address:</strong> @(item.IssuedToAddress ?? "unknown")
+                            <strong>at:</strong> @(item.IssuedAt?.ToString("u", CultureInfo.InvariantCulture) ?? "unknown")
+                            <strong>expires:</strong>
+                            @(item.TokenExpires?.ToString("u", CultureInfo.InvariantCulture) ?? "unknown")
+                        </div>
+                        <div>
+                            <strong>File size:</strong> @(item.FileSize?.BytesToMiB() ?? "unknown")
+                            <strong>sent:</strong> @item.BytesSent.BytesToMiB()
+                            <strong>in requests:</strong> @item.Requests
+                        </div>
+                        <div><strong>Addresses:</strong> @item.Addresses</div>
+                        <div><strong>Networks:</strong> @item.Networks</div>
+                        <div><strong>Countries:</strong> @item.Countries</div>
+                        <div><strong>Uses after expiry:</strong> @item.ExpiredUses</div>
+                        <div>
+                            <strong>First seen:</strong> @item.FirstSeen.ToString("u", CultureInfo.InvariantCulture)
+                            <strong>last seen:</strong> @item.LastSeen.ToString("u", CultureInfo.InvariantCulture)
+                        </div>
+                        @if (item.Acknowledged)
+                        {
+                            <div>
+                                <strong>Acknowledged:</strong>
+                                @(item.AcknowledgedAt?.ToString("u", CultureInfo.InvariantCulture))
+                                by user @item.AcknowledgedById
+                            </div>
+                        }
+                    </td>
+                </tr>
+            }
+        }
+    }
+</PaginatedTable>
+
+@code {
+    private readonly List<TableColumn> columns = new()
+    {
+        new TableColumn("Id", true),
+        new TableColumn("File", false),
+        new TableColumn("Issued to", false),
+        new TableColumn("Reasons", true, "Reasons"),
+        new TableColumn("Downloads", true, "EstimatedDownloads"),
+        new TableColumn("Addresses", true, "DistinctAddresses"),
+        new TableColumn("Networks", true, "DistinctNetworks"),
+        new TableColumn("Created", true, "CreatedAt"),
+        new TableColumn("", false),
+    };
+
+    private long? expandedRow;
+    private long? acknowledgingId;
+    private bool showAcknowledged;
+    private string? actionMessage;
+    private SiteNoticeType actionMessageType = SiteNoticeType.Danger;
+
+    public DownloadAbuseAlertList() : base(new SortHelper("CreatedAt", SortDirection.Descending))
+    {
+    }
+
+    protected override Task<PagedResult<DownloadAbuseAlertDTO>?> StartQuery(
+        Dictionary<string, string?> requestParams)
+    {
+        requestParams["showAcknowledged"] = showAcknowledged ? "true" : "false";
+
+        return Http.GetFromJsonAsync<PagedResult<DownloadAbuseAlertDTO>>(
+            QueryHelpers.AddQueryString("api/v1/DownloadAbuseAlerts", requestParams));
+    }
+
+    private async Task ShowAcknowledgedChanged(ChangeEventArgs e)
+    {
+        showAcknowledged = e.Value is true;
+        await FetchData();
+    }
+
+    private void ToggleExpanded(long id)
+    {
+        expandedRow = expandedRow == id ? null : id;
+    }
+
+    private async Task Acknowledge(long id)
+    {
+        acknowledgingId = id;
+        actionMessage = null;
+        actionMessageType = SiteNoticeType.Danger;
+        await InvokeAsync(StateHasChanged);
+
+        try
+        {
+            using var response = await Http.PostAsync($"api/v1/DownloadAbuseAlerts/{id}/acknowledge", null);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                var content = await response.Content.ReadAsStringAsync();
+                actionMessage = $"Error, server responded with: {content}, {response.StatusCode}";
+                return;
+            }
+
+            actionMessage = $"Alert {id} acknowledged";
+            actionMessageType = SiteNoticeType.Info;
+        }
+        catch (Exception e)
+        {
+            actionMessage = $"Network request failed: {e.Message}";
+        }
+        finally
+        {
+            acknowledgingId = null;
+            await InvokeAsync(StateHasChanged);
+        }
+
+        await FetchData();
+    }
+
+    private void DismissActionMessage()
+    {
+        actionMessage = null;
+        StateHasChanged();
+    }
+}

@@ -13,15 +13,28 @@ using Shared.Models;
 public interface IBaseCDNDownload
 {
     public bool Configured { get; }
-    public string GenerateSignedURL(string path, TimeSpan expiresIn);
+
+    /// <summary>
+    ///   Generates a signed (temporary) download URL
+    /// </summary>
+    /// <param name="path">Path of the file in the storage</param>
+    /// <param name="expiresIn">How long the URL is valid for</param>
+    /// <param name="fileSize">
+    ///   Size of the file (if known), recorded for detecting download abuse
+    /// </param>
+    /// <returns>The signed URL</returns>
+    public string GenerateSignedURL(string path, TimeSpan expiresIn, long? fileSize = null);
 }
 
 public abstract class BaseCDNDownload : IBaseCDNDownload
 {
     private readonly string? downloadKey;
+    private readonly IDownloadTokenRecorder? tokenRecorder;
 
-    protected BaseCDNDownload(string? cdnBaseUrl, string? downloadKey)
+    protected BaseCDNDownload(string? cdnBaseUrl, string? downloadKey, IDownloadTokenRecorder? tokenRecorder)
     {
+        this.tokenRecorder = tokenRecorder;
+
         if (string.IsNullOrEmpty(cdnBaseUrl) || string.IsNullOrEmpty(downloadKey))
         {
             Configured = false;
@@ -38,7 +51,7 @@ public abstract class BaseCDNDownload : IBaseCDNDownload
 
     public bool Configured { get; }
 
-    public string GenerateSignedURL(string path, TimeSpan expiresIn)
+    public string GenerateSignedURL(string path, TimeSpan expiresIn, long? fileSize = null)
     {
         ThrowIfNotConfigured();
 
@@ -52,7 +65,8 @@ public abstract class BaseCDNDownload : IBaseCDNDownload
         // to work
         path = string.Join('/', path.Split('/').Select(Uri.EscapeDataString));
 
-        long expirationTimestamp = (DateTimeOffset.UtcNow + expiresIn).ToUnixTimeSeconds();
+        var expiresAt = DateTimeOffset.UtcNow + expiresIn;
+        long expirationTimestamp = expiresAt.ToUnixTimeSeconds();
 
         var fullUri = new Uri(CDNBaseUrl!, path);
 
@@ -62,9 +76,13 @@ public abstract class BaseCDNDownload : IBaseCDNDownload
         // Now it's possible to use countries, so that is likely much more reliable regarding ipv4 and ipv6
         // addresses for the same computer
 
+        var token = HashToken(unhashedKey);
+
+        tokenRecorder?.RecordIssuedToken(token, unescaped, fileSize, expiresAt.UtcDateTime);
+
         return QueryHelpers.AddQueryString(fullUri.ToString(), new Dictionary<string, string?>
         {
-            { "token", HashToken(unhashedKey) },
+            { "token", token },
             { "expires", expirationTimestamp.ToString() },
         });
     }

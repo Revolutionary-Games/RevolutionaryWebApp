@@ -460,6 +460,787 @@ namespace RevolutionaryWebApp.Server.Migrations
                     b.ToTable("backup_run_statuses", (string)null);
                 });
 
+            modelBuilder.Entity("RevolutionaryWebApp.Server.Models.CdnStatistics.CdnLogFetchState", b =>
+                {
+                    b.Property<long>("PullZoneId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("pull_zone_id");
+
+                    b.Property<DateTime>("FetchedUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fetched_until");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("last_error");
+
+                    b.Property<DateTime?>("LastErrorAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_error_at");
+
+                    b.Property<DateTime?>("LastSuccessAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_success_at");
+
+                    b.Property<long>("TotalFetchedRequests")
+                        .HasColumnType("bigint")
+                        .HasColumnName("total_fetched_requests");
+
+                    b.Property<int>("ZoneType")
+                        .HasColumnType("integer")
+                        .HasColumnName("zone_type");
+
+                    b.HasKey("PullZoneId")
+                        .HasName("pk_cdn_log_fetch_states");
+
+                    b.ToTable("cdn_log_fetch_states", (string)null);
+                });
+
+            modelBuilder.Entity("RevolutionaryWebApp.Server.Models.CdnStatistics.CdnNetwork", b =>
+                {
+                    b.Property<int>("Asn")
+                        .HasColumnType("integer")
+                        .HasColumnName("asn");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)")
+                        .HasColumnName("name");
+
+                    b.HasKey("Asn")
+                        .HasName("pk_cdn_networks");
+
+                    b.ToTable("cdn_networks", (string)null);
+                });
+
+            modelBuilder.Entity("RevolutionaryWebApp.Server.Models.CdnStatistics.CdnRequestLog", b =>
+                {
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("request_id");
+
+                    b.Property<int?>("Asn")
+                        .HasColumnType("integer")
+                        .HasColumnName("asn");
+
+                    b.Property<long>("BytesSent")
+                        .HasColumnType("bigint")
+                        .HasColumnName("bytes_sent");
+
+                    b.Property<string>("CacheStatus")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("cache_status");
+
+                    b.Property<int>("ClientType")
+                        .HasColumnType("integer")
+                        .HasColumnName("client_type");
+
+                    b.Property<string>("CountryCode")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("country_code");
+
+                    b.Property<string>("IpPrefix")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("ip_prefix");
+
+                    b.Property<string>("Ja4")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("ja4");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Path")
+                        .IsRequired()
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)")
+                        .HasColumnName("path");
+
+                    b.Property<long>("PullZoneId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("pull_zone_id");
+
+                    b.Property<string>("Referrer")
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)")
+                        .HasColumnName("referrer");
+
+                    b.Property<int>("StatusCode")
+                        .HasColumnType("integer")
+                        .HasColumnName("status_code");
+
+                    b.Property<DateTime>("Timestamp")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("timestamp");
+
+                    b.Property<DateTime?>("TokenExpires")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("token_expires");
+
+                    b.Property<string>("TokenHash")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("token_hash");
+
+                    b.Property<long>("UserAgentId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("user_agent_id");
+
+                    b.Property<byte[]>("VisitorHash")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("bytea")
+                        .HasColumnName("visitor_hash");
+
+                    b.HasKey("RequestId")
+                        .HasName("pk_cdn_request_logs");
+
+                    b.HasIndex("TokenHash")
+                        .HasDatabaseName("ix_cdn_request_logs_token_hash");
+
+                    b.HasIndex("UserAgentId")
+                        .HasDatabaseName("ix_cdn_request_logs_user_agent_id");
+
+                    b.HasIndex("PullZoneId", "Timestamp")
+                        .HasDatabaseName("ix_cdn_request_logs_pull_zone_id_timestamp");
+
+                    b.ToTable("cdn_request_logs", (string)null);
+                });
+
+            modelBuilder.Entity("RevolutionaryWebApp.Server.Models.CdnStatistics.CdnUserAgent", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("ClientType")
+                        .HasColumnType("integer")
+                        .HasColumnName("client_type");
+
+                    b.Property<int>("DeviceType")
+                        .HasColumnType("integer")
+                        .HasColumnName("device_type");
+
+                    b.Property<DateTime>("FirstSeen")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("first_seen");
+
+                    b.Property<string>("Hash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("hash");
+
+                    b.Property<int?>("MajorVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("major_version");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("OperatingSystem")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("operating_system");
+
+                    b.Property<string>("UserAgent")
+                        .IsRequired()
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)")
+                        .HasColumnName("user_agent");
+
+                    b.HasKey("Id")
+                        .HasName("pk_cdn_user_agents");
+
+                    b.HasIndex("Hash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_cdn_user_agents_hash");
+
+                    b.ToTable("cdn_user_agents", (string)null);
+                });
+
+            modelBuilder.Entity("RevolutionaryWebApp.Server.Models.CdnStatistics.CdnVisitorSalt", b =>
+                {
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date")
+                        .HasColumnName("date");
+
+                    b.Property<byte[]>("Salt")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("bytea")
+                        .HasColumnName("salt");
+
+                    b.HasKey("Date")
+                        .HasName("pk_cdn_visitor_salts");
+
+                    b.ToTable("cdn_visitor_salts", (string)null);
+                });
+
+            modelBuilder.Entity("RevolutionaryWebApp.Server.Models.CdnStatistics.DownloadAbuseAlert", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<bool>("Acknowledged")
+                        .HasColumnType("boolean")
+                        .HasColumnName("acknowledged");
+
+                    b.Property<DateTime?>("AcknowledgedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("acknowledged_at");
+
+                    b.Property<long?>("AcknowledgedById")
+                        .HasColumnType("bigint")
+                        .HasColumnName("acknowledged_by_id");
+
+                    b.Property<string>("Addresses")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("addresses");
+
+                    b.Property<long>("BytesSent")
+                        .HasColumnType("bigint")
+                        .HasColumnName("bytes_sent");
+
+                    b.Property<string>("Countries")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("countries");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("DistinctAddresses")
+                        .HasColumnType("integer")
+                        .HasColumnName("distinct_addresses");
+
+                    b.Property<int>("DistinctCountries")
+                        .HasColumnType("integer")
+                        .HasColumnName("distinct_countries");
+
+                    b.Property<int>("DistinctNetworks")
+                        .HasColumnType("integer")
+                        .HasColumnName("distinct_networks");
+
+                    b.Property<double>("EstimatedDownloads")
+                        .HasColumnType("double precision")
+                        .HasColumnName("estimated_downloads");
+
+                    b.Property<int>("ExpiredUses")
+                        .HasColumnType("integer")
+                        .HasColumnName("expired_uses");
+
+                    b.Property<long?>("FileSize")
+                        .HasColumnType("bigint")
+                        .HasColumnName("file_size");
+
+                    b.Property<DateTime>("FirstSeen")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("first_seen");
+
+                    b.Property<DateTime?>("IssuedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("issued_at");
+
+                    b.Property<string>("IssuedToAddress")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("issued_to_address");
+
+                    b.Property<DateTime>("LastSeen")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_seen");
+
+                    b.Property<string>("Networks")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("networks");
+
+                    b.Property<string>("Path")
+                        .IsRequired()
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)")
+                        .HasColumnName("path");
+
+                    b.Property<long>("PullZoneId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("pull_zone_id");
+
+                    b.Property<int>("Reasons")
+                        .HasColumnType("integer")
+                        .HasColumnName("reasons");
+
+                    b.Property<int>("Requests")
+                        .HasColumnType("integer")
+                        .HasColumnName("requests");
+
+                    b.Property<DateTime?>("TokenExpires")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("token_expires");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("token_hash");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<long?>("UserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_download_abuse_alerts");
+
+                    b.HasIndex("Acknowledged")
+                        .HasDatabaseName("ix_download_abuse_alerts_acknowledged");
+
+                    b.HasIndex("AcknowledgedById")
+                        .HasDatabaseName("ix_download_abuse_alerts_acknowledged_by_id");
+
+                    b.HasIndex("CreatedAt")
+                        .HasDatabaseName("ix_download_abuse_alerts_created_at");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_download_abuse_alerts_token_hash");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_download_abuse_alerts_user_id");
+
+                    b.ToTable("download_abuse_alerts", (string)null);
+                });
+
+            modelBuilder.Entity("RevolutionaryWebApp.Server.Models.CdnStatistics.PageDailyViews", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date")
+                        .HasColumnName("date");
+
+                    b.Property<long>("PullZoneId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("pull_zone_id");
+
+                    b.Property<long>("VersionedPageId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("versioned_page_id");
+
+                    b.Property<long>("Views")
+                        .HasColumnType("bigint")
+                        .HasColumnName("views");
+
+                    b.Property<long>("Visitors")
+                        .HasColumnType("bigint")
+                        .HasColumnName("visitors");
+
+                    b.HasKey("Id")
+                        .HasName("pk_page_daily_views");
+
+                    b.HasIndex("Date")
+                        .HasDatabaseName("ix_page_daily_views_date");
+
+                    b.HasIndex("VersionedPageId", "PullZoneId", "Date")
+                        .IsUnique()
+                        .HasDatabaseName("ix_page_daily_views_versioned_page_id_pull_zone_id_date");
+
+                    b.ToTable("page_daily_views", (string)null);
+                });
+
+            modelBuilder.Entity("RevolutionaryWebApp.Server.Models.CdnStatistics.WebsiteDailyDimensionStat", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("Count")
+                        .HasColumnType("bigint")
+                        .HasColumnName("count");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date")
+                        .HasColumnName("date");
+
+                    b.Property<int>("Dimension")
+                        .HasColumnType("integer")
+                        .HasColumnName("dimension");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("key");
+
+                    b.Property<long>("PullZoneId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("pull_zone_id");
+
+                    b.Property<long>("Visitors")
+                        .HasColumnType("bigint")
+                        .HasColumnName("visitors");
+
+                    b.HasKey("Id")
+                        .HasName("pk_website_daily_dimension_stats");
+
+                    b.HasIndex("Date")
+                        .HasDatabaseName("ix_website_daily_dimension_stats_date");
+
+                    b.HasIndex("PullZoneId", "Date", "Dimension", "Key")
+                        .IsUnique()
+                        .HasDatabaseName("ix_website_daily_dimension_stats_pull_zone_id_date_dimension_k");
+
+                    b.ToTable("website_daily_dimension_stats", (string)null);
+                });
+
+            modelBuilder.Entity("RevolutionaryWebApp.Server.Models.CdnStatistics.WebsiteDailyStats", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("BotPageViews")
+                        .HasColumnType("bigint")
+                        .HasColumnName("bot_page_views");
+
+                    b.Property<long>("BotRequests")
+                        .HasColumnType("bigint")
+                        .HasColumnName("bot_requests");
+
+                    b.Property<long>("BotVisitors")
+                        .HasColumnType("bigint")
+                        .HasColumnName("bot_visitors");
+
+                    b.Property<long>("BouncedSessions")
+                        .HasColumnType("bigint")
+                        .HasColumnName("bounced_sessions");
+
+                    b.Property<long>("BytesSent")
+                        .HasColumnType("bigint")
+                        .HasColumnName("bytes_sent");
+
+                    b.Property<long>("CachedRequests")
+                        .HasColumnType("bigint")
+                        .HasColumnName("cached_requests");
+
+                    b.Property<long>("ClientErrorResponses")
+                        .HasColumnType("bigint")
+                        .HasColumnName("client_error_responses");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date")
+                        .HasColumnName("date");
+
+                    b.Property<long>("Downloads")
+                        .HasColumnType("bigint")
+                        .HasColumnName("downloads");
+
+                    b.Property<long>("FeedReaders")
+                        .HasColumnType("bigint")
+                        .HasColumnName("feed_readers");
+
+                    b.Property<long>("FeedRequests")
+                        .HasColumnType("bigint")
+                        .HasColumnName("feed_requests");
+
+                    b.Property<long>("NotFoundRequests")
+                        .HasColumnType("bigint")
+                        .HasColumnName("not_found_requests");
+
+                    b.Property<long>("PageViews")
+                        .HasColumnType("bigint")
+                        .HasColumnName("page_views");
+
+                    b.Property<long>("PullZoneId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("pull_zone_id");
+
+                    b.Property<long>("RedirectResponses")
+                        .HasColumnType("bigint")
+                        .HasColumnName("redirect_responses");
+
+                    b.Property<long>("Requests")
+                        .HasColumnType("bigint")
+                        .HasColumnName("requests");
+
+                    b.Property<long>("ServerErrorResponses")
+                        .HasColumnType("bigint")
+                        .HasColumnName("server_error_responses");
+
+                    b.Property<long>("Sessions")
+                        .HasColumnType("bigint")
+                        .HasColumnName("sessions");
+
+                    b.Property<long>("SuccessResponses")
+                        .HasColumnType("bigint")
+                        .HasColumnName("success_responses");
+
+                    b.Property<long>("TotalSessionSeconds")
+                        .HasColumnType("bigint")
+                        .HasColumnName("total_session_seconds");
+
+                    b.Property<long>("Visitors")
+                        .HasColumnType("bigint")
+                        .HasColumnName("visitors");
+
+                    b.HasKey("Id")
+                        .HasName("pk_website_daily_stats");
+
+                    b.HasIndex("Date")
+                        .HasDatabaseName("ix_website_daily_stats_date");
+
+                    b.HasIndex("PullZoneId", "Date")
+                        .IsUnique()
+                        .HasDatabaseName("ix_website_daily_stats_pull_zone_id_date");
+
+                    b.ToTable("website_daily_stats", (string)null);
+                });
+
+            modelBuilder.Entity("RevolutionaryWebApp.Server.Models.CdnStatistics.WebsiteHourlyStats", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("BotRequests")
+                        .HasColumnType("bigint")
+                        .HasColumnName("bot_requests");
+
+                    b.Property<long>("BytesSent")
+                        .HasColumnType("bigint")
+                        .HasColumnName("bytes_sent");
+
+                    b.Property<DateTime>("Hour")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("hour");
+
+                    b.Property<long>("PageViews")
+                        .HasColumnType("bigint")
+                        .HasColumnName("page_views");
+
+                    b.Property<long>("PullZoneId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("pull_zone_id");
+
+                    b.Property<long>("Requests")
+                        .HasColumnType("bigint")
+                        .HasColumnName("requests");
+
+                    b.Property<long>("Visitors")
+                        .HasColumnType("bigint")
+                        .HasColumnName("visitors");
+
+                    b.HasKey("Id")
+                        .HasName("pk_website_hourly_stats");
+
+                    b.HasIndex("Hour")
+                        .HasDatabaseName("ix_website_hourly_stats_hour");
+
+                    b.HasIndex("PullZoneId", "Hour")
+                        .IsUnique()
+                        .HasDatabaseName("ix_website_hourly_stats_pull_zone_id_hour");
+
+                    b.ToTable("website_hourly_stats", (string)null);
+                });
+
+            modelBuilder.Entity("RevolutionaryWebApp.Server.Models.CdnStatistics.WebsiteMonthlyDimensionStat", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("Count")
+                        .HasColumnType("bigint")
+                        .HasColumnName("count");
+
+                    b.Property<int>("Dimension")
+                        .HasColumnType("integer")
+                        .HasColumnName("dimension");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("key");
+
+                    b.Property<DateOnly>("Month")
+                        .HasColumnType("date")
+                        .HasColumnName("month");
+
+                    b.Property<long>("PullZoneId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("pull_zone_id");
+
+                    b.Property<long>("Visitors")
+                        .HasColumnType("bigint")
+                        .HasColumnName("visitors");
+
+                    b.HasKey("Id")
+                        .HasName("pk_website_monthly_dimension_stats");
+
+                    b.HasIndex("PullZoneId", "Month", "Dimension", "Key")
+                        .IsUnique()
+                        .HasDatabaseName("ix_website_monthly_dimension_stats_pull_zone_id_month_dimensio");
+
+                    b.ToTable("website_monthly_dimension_stats", (string)null);
+                });
+
+            modelBuilder.Entity("RevolutionaryWebApp.Server.Models.CdnStatistics.WebsiteMonthlyStats", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("BotPageViews")
+                        .HasColumnType("bigint")
+                        .HasColumnName("bot_page_views");
+
+                    b.Property<long>("BotRequests")
+                        .HasColumnType("bigint")
+                        .HasColumnName("bot_requests");
+
+                    b.Property<long>("BotVisitors")
+                        .HasColumnType("bigint")
+                        .HasColumnName("bot_visitors");
+
+                    b.Property<long>("BouncedSessions")
+                        .HasColumnType("bigint")
+                        .HasColumnName("bounced_sessions");
+
+                    b.Property<long>("BytesSent")
+                        .HasColumnType("bigint")
+                        .HasColumnName("bytes_sent");
+
+                    b.Property<long>("CachedRequests")
+                        .HasColumnType("bigint")
+                        .HasColumnName("cached_requests");
+
+                    b.Property<long>("ClientErrorResponses")
+                        .HasColumnType("bigint")
+                        .HasColumnName("client_error_responses");
+
+                    b.Property<int>("Days")
+                        .HasColumnType("integer")
+                        .HasColumnName("days");
+
+                    b.Property<long>("Downloads")
+                        .HasColumnType("bigint")
+                        .HasColumnName("downloads");
+
+                    b.Property<long>("FeedReaders")
+                        .HasColumnType("bigint")
+                        .HasColumnName("feed_readers");
+
+                    b.Property<long>("FeedRequests")
+                        .HasColumnType("bigint")
+                        .HasColumnName("feed_requests");
+
+                    b.Property<DateOnly>("Month")
+                        .HasColumnType("date")
+                        .HasColumnName("month");
+
+                    b.Property<long>("NotFoundRequests")
+                        .HasColumnType("bigint")
+                        .HasColumnName("not_found_requests");
+
+                    b.Property<long>("PageViews")
+                        .HasColumnType("bigint")
+                        .HasColumnName("page_views");
+
+                    b.Property<long>("PullZoneId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("pull_zone_id");
+
+                    b.Property<long>("RedirectResponses")
+                        .HasColumnType("bigint")
+                        .HasColumnName("redirect_responses");
+
+                    b.Property<long>("Requests")
+                        .HasColumnType("bigint")
+                        .HasColumnName("requests");
+
+                    b.Property<long>("ServerErrorResponses")
+                        .HasColumnType("bigint")
+                        .HasColumnName("server_error_responses");
+
+                    b.Property<long>("Sessions")
+                        .HasColumnType("bigint")
+                        .HasColumnName("sessions");
+
+                    b.Property<long>("SuccessResponses")
+                        .HasColumnType("bigint")
+                        .HasColumnName("success_responses");
+
+                    b.Property<long>("TotalSessionSeconds")
+                        .HasColumnType("bigint")
+                        .HasColumnName("total_session_seconds");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<long>("Visitors")
+                        .HasColumnType("bigint")
+                        .HasColumnName("visitors");
+
+                    b.HasKey("Id")
+                        .HasName("pk_website_monthly_stats");
+
+                    b.HasIndex("PullZoneId", "Month")
+                        .IsUnique()
+                        .HasDatabaseName("ix_website_monthly_stats_pull_zone_id_month");
+
+                    b.ToTable("website_monthly_stats", (string)null);
+                });
+
             modelBuilder.Entity("RevolutionaryWebApp.Server.Models.CiBuild", b =>
                 {
                     b.Property<long>("CiProjectId")
@@ -7192,6 +7973,49 @@ namespace RevolutionaryWebApp.Server.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("RevolutionaryWebApp.Server.Models.CdnStatistics.CdnRequestLog", b =>
+                {
+                    b.HasOne("RevolutionaryWebApp.Server.Models.CdnStatistics.CdnUserAgent", "UserAgent")
+                        .WithMany("Requests")
+                        .HasForeignKey("UserAgentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_cdn_request_logs_cdn_user_agents_user_agent_id");
+
+                    b.Navigation("UserAgent");
+                });
+
+            modelBuilder.Entity("RevolutionaryWebApp.Server.Models.CdnStatistics.DownloadAbuseAlert", b =>
+                {
+                    b.HasOne("RevolutionaryWebApp.Server.Models.User", "AcknowledgedBy")
+                        .WithMany()
+                        .HasForeignKey("AcknowledgedById")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_download_abuse_alerts_users_acknowledged_by_id");
+
+                    b.HasOne("RevolutionaryWebApp.Server.Models.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_download_abuse_alerts_users_user_id");
+
+                    b.Navigation("AcknowledgedBy");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("RevolutionaryWebApp.Server.Models.CdnStatistics.PageDailyViews", b =>
+                {
+                    b.HasOne("RevolutionaryWebApp.Server.Models.Pages.VersionedPage", "VersionedPage")
+                        .WithMany()
+                        .HasForeignKey("VersionedPageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_page_daily_views_versioned_pages_versioned_page_id");
+
+                    b.Navigation("VersionedPage");
+                });
+
             modelBuilder.Entity("RevolutionaryWebApp.Server.Models.CiBuild", b =>
                 {
                     b.HasOne("RevolutionaryWebApp.Server.Models.CiProject", "CiProject")
@@ -8575,6 +9399,11 @@ namespace RevolutionaryWebApp.Server.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_user_user_group_users_members_id");
+                });
+
+            modelBuilder.Entity("RevolutionaryWebApp.Server.Models.CdnStatistics.CdnUserAgent", b =>
+                {
+                    b.Navigation("Requests");
                 });
 
             modelBuilder.Entity("RevolutionaryWebApp.Server.Models.CiBuild", b =>

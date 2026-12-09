@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using CdnStatistics;
 using Emails;
 using Enums;
 using Mailboxes;
@@ -141,6 +142,19 @@ public class ApplicationDbContext : DbContext
     public DbSet<TranslationPullRequest> TranslationPullRequests { get; set; } = null!;
     public DbSet<TranslationImportConflict> TranslationImportConflicts { get; set; } = null!;
 
+    public DbSet<CdnLogFetchState> CdnLogFetchStates { get; set; } = null!;
+    public DbSet<CdnRequestLog> CdnRequestLogs { get; set; } = null!;
+    public DbSet<CdnUserAgent> CdnUserAgents { get; set; } = null!;
+    public DbSet<CdnNetwork> CdnNetworks { get; set; } = null!;
+    public DbSet<CdnVisitorSalt> CdnVisitorSalts { get; set; } = null!;
+    public DbSet<WebsiteDailyStats> WebsiteDailyStats { get; set; } = null!;
+    public DbSet<WebsiteMonthlyStats> WebsiteMonthlyStats { get; set; } = null!;
+    public DbSet<WebsiteHourlyStats> WebsiteHourlyStats { get; set; } = null!;
+    public DbSet<WebsiteDailyDimensionStat> WebsiteDailyDimensionStats { get; set; } = null!;
+    public DbSet<WebsiteMonthlyDimensionStat> WebsiteMonthlyDimensionStats { get; set; } = null!;
+    public DbSet<PageDailyViews> PageDailyViews { get; set; } = null!;
+    public DbSet<DownloadAbuseAlert> DownloadAbuseAlerts { get; set; } = null!;
+
     /// <summary>
     ///   If non-null, this will be used to send model update notifications on save
     /// </summary>
@@ -243,6 +257,8 @@ public class ApplicationDbContext : DbContext
     {
         base.OnModelCreating(modelBuilder);
         TranslationModelConfiguration.Configure(modelBuilder);
+
+
 
         modelBuilder.Entity<UserNotification>(entity =>
         {
@@ -905,6 +921,25 @@ public class ApplicationDbContext : DbContext
             entity.HasOne(d => d.Page).WithMany(p => p.EditSuggestions)
                 .OnDelete(DeleteBehavior.Cascade);
             entity.HasOne(d => d.SuggestedBy).WithMany(p => p.PageEditSuggestions).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<CdnRequestLog>(entity =>
+        {
+            entity.HasOne(d => d.UserAgent).WithMany(p => p.Requests).HasForeignKey(d => d.UserAgentId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<PageDailyViews>(entity =>
+        {
+            entity.HasOne(d => d.VersionedPage).WithMany().HasForeignKey(d => d.VersionedPageId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<DownloadAbuseAlert>(entity =>
+        {
+            entity.HasOne(d => d.User).WithMany().HasForeignKey(d => d.UserId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(d => d.AcknowledgedBy).WithMany().HasForeignKey(d => d.AcknowledgedById)
+                .OnDelete(DeleteBehavior.SetNull);
         });
 
         modelBuilder.Entity<MediaFile>(entity =>

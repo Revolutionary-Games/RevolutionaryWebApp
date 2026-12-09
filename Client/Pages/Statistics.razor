@@ -3,13 +3,47 @@
 <AccessLimited RequiredAccess="GroupType.Developer">
     <h3>Website Statistics</h3>
 
-    <p>
-        TODO: when done this page will have various statistics about our website traffic.
-    </p>
+    <AccessLimited RequiredAccess="GroupType.Admin" AutoRedirectIfNotLoggedIn="@false">
+        <ul class="nav nav-tabs mb-3">
+            <li class="nav-item">
+                <button class="nav-link @(selectedTab == Tab.Traffic ? "active" : string.Empty)"
+                        @onclick="@(() => selectedTab = Tab.Traffic)">
+                    Traffic
+                </button>
+            </li>
+            <li class="nav-item">
+                <button class="nav-link @(selectedTab == Tab.DownloadAbuse ? "active" : string.Empty)"
+                        @onclick="@(() => selectedTab = Tab.DownloadAbuse)">
+                    Download abuse alerts
+                </button>
+            </li>
+        </ul>
+    </AccessLimited>
+
+    @if (selectedTab == Tab.DownloadAbuse)
+    {
+        <AccessLimited RequiredAccess="GroupType.Admin">
+            <p>
+                Download tokens that were used to download a file too many times or from too many different
+                addresses or networks. These are likely temporary download links that were shared with others.
+            </p>
+            <DownloadAbuseAlertList/>
+        </AccessLimited>
+    }
+    else
+    {
+        <WebsiteStatsView/>
+    }
 
     <PageTitle>Website Statistics</PageTitle>
 </AccessLimited>
 
 @code {
+    private Tab selectedTab = Tab.Traffic;
 
+    private enum Tab
+    {
+        Traffic,
+        DownloadAbuse,
+    }
 }

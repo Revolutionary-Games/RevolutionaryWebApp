@@ -6,8 +6,8 @@ using Models;
 
 public class LfsDownloadUrls : BaseCDNDownload
 {
-    public LfsDownloadUrls(IConfiguration configuration) : base(configuration["Lfs:Download:URL"],
-        configuration["Lfs:Download:Key"])
+    public LfsDownloadUrls(IConfiguration configuration, IDownloadTokenRecorder? tokenRecorder = null) : base(
+        configuration["Lfs:Download:URL"], configuration["Lfs:Download:Key"], tokenRecorder)
     {
     }
 
@@ -18,6 +18,6 @@ public class LfsDownloadUrls : BaseCDNDownload
 
     public string CreateDownloadFor(LfsObject lfsObject, TimeSpan expiresIn)
     {
-        return GenerateSignedURL(lfsObject.StoragePath, expiresIn);
+        return GenerateSignedURL(lfsObject.StoragePath, expiresIn, lfsObject.Size);
     }
 }

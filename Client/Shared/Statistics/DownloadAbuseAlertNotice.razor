@@ -1,0 +1,33 @@
+@* Shows a notice to admins if there are unacknowledged download abuse alerts *@
+@inject HttpClient Http
+
+@if (count > 0)
+{
+    <div class="alert alert-warning" role="alert">
+        There @(count == 1 ? "is 1 unacknowledged download abuse alert" : $"are {count} unacknowledged download abuse alerts").
+        <NavLink href="statistics">View them on the statistics page</NavLink>.
+    </div>
+}
+else if (error != null)
+{
+    <div class="text-danger small">@error</div>
+}
+
+@code {
+    private int count;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await base.OnInitializedAsync();
+
+        try
+        {
+            count = await Http.GetFromJsonAsync<int>("api/v1/DownloadAbuseAlerts/unacknowledgedCount");
+        }
+        catch (Exception e)
+        {
+            error = $"Failed to check download abuse alerts: {e.Message}";
+        }
+    }
+}

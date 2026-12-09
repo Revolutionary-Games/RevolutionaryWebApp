@@ -32,6 +32,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
 using Models;
 using Services;
+using Services.CdnStatistics;
 using Services.Mailboxes;
 using Shared.Services;
 using SharedBase.Utilities;
@@ -320,6 +321,14 @@ public class Startup
             httpClient.AddDevCenterUserAgent();
             httpClient.Timeout = TimeSpan.FromMinutes(1);
         });
+        services.AddHttpClient(BunnyLogAPI.HttpClientName, httpClient =>
+        {
+            httpClient.BaseAddress = new Uri("https://logging.bunnycdn.com/");
+            httpClient.AddDevCenterUserAgent();
+            httpClient.Timeout = TimeSpan.FromMinutes(2);
+        });
+
+
 
         services.AddSingleton<IRegistrationStatus, RegistrationStatus>();
         services.AddSingleton<ITokenGenerator, TokenGenerator>();
@@ -367,6 +376,12 @@ public class Startup
         services.AddScoped<IStackwalk, Stackwalk>();
         services.AddScoped<IStackwalkSymbolPreparer, StackwalkSymbolPreparer>();
         services.AddScoped<IFileDownloader, FileDownloader>();
+
+        services.AddSingleton(_ => CdnLogSettings.Load(Configuration));
+        services.AddSingleton<CdnLogClassifier>();
+        services.AddSingleton<IBunnyLogAPI, BunnyLogAPI>();
+        services.AddSingleton<IDownloadTokenRecorder, DownloadTokenRecorder>();
+        services.AddScoped<CdnStatisticsAggregation>();
 
         // Prefer the queue sender to not make operations wait for emails to be sent
         services.AddScoped<IMailSender, MailSender>();
@@ -725,6 +740,9 @@ public class Startup
         AddJobHelper<ScheduleTranslationPublishesJob>(configurationSection["ScheduleTranslationPublishes"]);
         AddJobHelper<MonitorTranslationPullRequestsJob>(configurationSection["MonitorTranslationPullRequests"]);
         AddJobHelper<ReconcileTranslationRepositoriesJob>(configurationSection["ReconcileTranslationRepositories"]);
+        AddJobHelper<FetchCDNLogsJob>(configurationSection["FetchCDNLogs"]);
+        AddJobHelper<AggregateCDNDailyStatsJob>(configurationSection["AggregateCDNDailyStats"]);
+        AddJobHelper<DeleteOldCDNStatisticsJob>(configurationSection["DeleteOldCDNStatistics"]);
 
         BackgroundJob.Enqueue<CreateDefaultFoldersJob>(x => x.Execute(CancellationToken.None));
         BackgroundJob.Enqueue<RecountTranslationSuggestionScoresJob>(x => x.Execute(CancellationToken.None));
