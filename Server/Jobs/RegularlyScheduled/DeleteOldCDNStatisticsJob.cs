@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging;
 using Models;
 using Models.CdnStatistics;
 using Services.CdnStatistics;
+using Shared;
 
 /// <summary>
 ///   Deletes old raw CDN request logs and old daily statistics. Monthly statistics are kept forever.
@@ -44,10 +45,10 @@ public class DeleteOldCDNStatisticsJob : IJob
             .Where(u => u.FirstSeen < rawCutoff && !u.Requests.Any())
             .ExecuteDeleteAsync(cancellationToken);
 
-        var saltCutoff = DateOnly.FromDateTime(now - AppInfoCdn.DeleteVisitorSaltsAfter);
+        var saltCutoff = DateOnly.FromDateTime(now - AppInfo.DeleteCdnVisitorSaltsAfter);
         await database.CdnVisitorSalts.Where(s => s.Date < saltCutoff).ExecuteDeleteAsync(cancellationToken);
 
-        var dailyCutoffTime = now - AppInfoCdn.DeleteDailyStatisticsAfter;
+        var dailyCutoffTime = now - AppInfo.DeleteDailyWebsiteStatisticsAfter;
         var dailyCutoff = DateOnly.FromDateTime(dailyCutoffTime);
 
         var deletedDaily = await database.WebsiteDailyStats.Where(s => s.Date < dailyCutoff)
@@ -57,7 +58,7 @@ public class DeleteOldCDNStatisticsJob : IJob
             .ExecuteDeleteAsync(cancellationToken);
         await database.PageDailyViews.Where(s => s.Date < dailyCutoff).ExecuteDeleteAsync(cancellationToken);
 
-        var alertCutoff = now - AppInfoCdn.DeleteDownloadAbuseAlertsAfter;
+        var alertCutoff = now - AppInfo.DeleteDownloadAbuseAlertsAfter;
         await database.DownloadAbuseAlerts.Where(a => a.CreatedAt < alertCutoff)
             .ExecuteDeleteAsync(cancellationToken);
 

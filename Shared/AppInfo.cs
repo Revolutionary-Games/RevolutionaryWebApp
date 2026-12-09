@@ -230,6 +230,18 @@ public static class AppInfo
     public const int PreviewImageQuality = 92;
     public const bool RemovePreviewAnimations = true;
 
+    public const int MaxCdnPathLength = 1024;
+    public const int MaxCdnReferrerLength = 1024;
+    public const int MaxCdnUserAgentLength = 1024;
+    public const int MaxCdnDimensionKeyLength = 512;
+    public const int MaxCdnLogFetchErrorLength = 1000;
+    public const int MaxCdnNetworkNameLength = 250;
+    public const int MaxCdnCacheStatusLength = 20;
+    public const int MaxCdnJa4Length = 64;
+    public const int MaxCdnIpPrefixLength = 64;
+    public const int CdnTokenHashLength = 32;
+    public const int CdnVisitorHashLength = 16;
+
     // TODO: add support for webm uploads
     // public static readonly string[] MediaFileTypes = [".png", ".jpg", ".jpeg", ".gif", ".webm"];
     public static readonly string[] MediaFileTypes = [".webp", ".png", ".jpg", ".jpeg", ".gif"];
@@ -297,6 +309,24 @@ public static class AppInfo
     public static readonly TimeSpan DeleteBackupRunStatusesAfter = TimeSpan.FromDays(90);
 
     public static readonly TimeSpan DeleteUnusedPrecompiledAfter = TimeSpan.FromDays(500);
+
+    /// <summary>
+    ///   How long daily (and hourly) aggregated website statistics are kept. Monthly statistics are kept forever.
+    /// </summary>
+    public static readonly TimeSpan DeleteDailyWebsiteStatisticsAfter = TimeSpan.FromDays(365 * 2);
+
+    public static readonly TimeSpan DeleteDownloadAbuseAlertsAfter = TimeSpan.FromDays(365 * 2);
+
+    /// <summary>
+    ///   CDN visitor hash salts are deleted quickly after they are no longer needed so that the visitor hashes cannot
+    ///   be linked between days (Bunny keeps logs for 3 days, so late data can't arrive after this).
+    /// </summary>
+    public static readonly TimeSpan DeleteCdnVisitorSaltsAfter = TimeSpan.FromDays(4);
+
+    /// <summary>
+    ///   Bunny only keeps logs for 3 days, we need to stay a bit under that when fetching old data
+    /// </summary>
+    public static readonly TimeSpan MaxCdnLogFetchAge = TimeSpan.FromHours(70);
 
     public static readonly TimeSpan NegativeAuthCacheTimeMax = TimeSpan.FromSeconds(15);
     public static readonly TimeSpan NegativeAuthCacheTime = TimeSpan.FromSeconds(5);
