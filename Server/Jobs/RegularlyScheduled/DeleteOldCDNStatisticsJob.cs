@@ -8,7 +8,6 @@ using Hangfire;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Models;
-using Models.CdnStatistics;
 using Services.CdnStatistics;
 using Shared;
 
