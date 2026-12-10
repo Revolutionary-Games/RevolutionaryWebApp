@@ -328,8 +328,6 @@ public class Startup
             httpClient.Timeout = TimeSpan.FromMinutes(2);
         });
 
-
-
         services.AddSingleton<IRegistrationStatus, RegistrationStatus>();
         services.AddSingleton<ITokenGenerator, TokenGenerator>();
         services.AddSingleton<ITokenVerifier, TokenVerifier>();

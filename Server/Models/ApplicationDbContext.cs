@@ -258,8 +258,6 @@ public class ApplicationDbContext : DbContext
         base.OnModelCreating(modelBuilder);
         TranslationModelConfiguration.Configure(modelBuilder);
 
-
-
         modelBuilder.Entity<UserNotification>(entity =>
         {
             entity.HasKey(notification => new { notification.UserId, notification.Id });
