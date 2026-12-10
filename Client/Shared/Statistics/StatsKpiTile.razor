@@ -1,0 +1,63 @@
+@* A single statistic with a comparison to the previous period *@
+
+<div class="card h-100">
+    <div class="card-body p-2">
+        <div class="text-muted small">@Title</div>
+        <div class="fs-4 fw-semibold">@Value</div>
+        @if (Previous != null)
+        {
+            var change = GetChange();
+            <div class="small @ChangeClass(change)" title="Previous period: @PreviousText">
+                @if (change == null)
+                {
+                    <span>no previous data</span>
+                }
+                else
+                {
+                    <span>@(change >= 0 ? "▲" : "▼") @Math.Abs(change.Value).ToString("P0", CultureInfo.CurrentCulture)</span>
+                }
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    [EditorRequired]
+    public string Title { get; set; } = string.Empty;
+
+    [Parameter]
+    [EditorRequired]
+    public string Value { get; set; } = string.Empty;
+
+    [Parameter]
+    public double Current { get; set; }
+
+    [Parameter]
+    public double? Previous { get; set; }
+
+    [Parameter]
+    public string? PreviousText { get; set; }
+
+    /// <summary>
+    ///   Set to false for values where an increase is bad (for example bounce rate)
+    /// </summary>
+    [Parameter]
+    public bool HigherIsBetter { get; set; } = true;
+
+    private double? GetChange()
+    {
+        if (Previous is null or 0)
+            return null;
+
+        return (Current - Previous.Value) / Previous.Value;
+    }
+
+    private string ChangeClass(double? change)
+    {
+        if (change == null || Math.Abs(change.Value) < 0.005)
+            return "text-muted";
+
+        return change > 0 == HigherIsBetter ? "text-success" : "text-danger";
+    }
+}

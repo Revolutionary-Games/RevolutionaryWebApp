@@ -1,0 +1,16 @@
+.stats-top-table {
+    font-size: 0.875em;
+    table-layout: fixed;
+}
+
+.stats-top-table th:not(:first-child), .stats-top-table td:not(:first-child) {
+    width: 5.5em;
+}
+
+.stats-key {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    background-image: linear-gradient(rgba(13, 110, 253, 0.12), rgba(13, 110, 253, 0.12));
+    background-repeat: no-repeat;
+}

@@ -1,0 +1,132 @@
+@* Top list of a single statistics dimension *@
+@inject HttpClient Http
+@using RevolutionaryWebApp.Shared.Models
+@using RevolutionaryWebApp.Shared.Models.Enums
+@using SharedBase.Utilities
+
+<div class="card h-100">
+    <div class="card-body p-2">
+        <h6 class="card-title">@Title</h6>
+
+        @if (error != null)
+        {
+            <div class="text-danger small">@error</div>
+        }
+        else if (entries == null)
+        {
+            <div class="text-muted small">Loading...</div>
+        }
+        else if (entries.Count < 1)
+        {
+            <div class="text-muted small">No data</div>
+        }
+        else
+        {
+            var max = Math.Max(1, entries.Max(e => e.Count));
+            <table class="table table-sm stats-top-table mb-0">
+                <thead>
+                <tr>
+                    <th>@KeyHeader</th>
+                    <th class="text-end">@CountHeader</th>
+                    @if (ShowVisitors)
+                    {
+                        <th class="text-end">Visitors</th>
+                    }
+                </tr>
+                </thead>
+                <tbody>
+                @foreach (var entry in entries)
+                {
+                    <tr @key="entry.Key">
+                        <td class="stats-key" title="@entry.Key" style="background-size: @BarWidth(entry.Count, max) 100%">
+                            @entry.Key.Truncate(MaxKeyLength)
+                        </td>
+                        <td class="text-end">@entry.Count.ToString("N0", CultureInfo.CurrentCulture)</td>
+                        @if (ShowVisitors)
+                        {
+                            <td class="text-end">@entry.Visitors.ToString("N0", CultureInfo.CurrentCulture)</td>
+                        }
+                    </tr>
+                }
+                </tbody>
+            </table>
+        }
+    </div>
+</div>
+
+@code {
+    private List<WebsiteStatsTopEntryDTO>? entries;
+    private string? error;
+    private string? lastQuery;
+
+    [Parameter]
+    [EditorRequired]
+    public long ZoneId { get; set; }
+
+    [Parameter]
+    [EditorRequired]
+    public WebsiteStatDimension Dimension { get; set; }
+
+    [Parameter]
+    [EditorRequired]
+    public DateOnly From { get; set; }
+
+    [Parameter]
+    [EditorRequired]
+    public DateOnly To { get; set; }
+
+    [Parameter]
+    [EditorRequired]
+    public string Title { get; set; } = string.Empty;
+
+    [Parameter]
+    public string KeyHeader { get; set; } = "Name";
+
+    [Parameter]
+    public string CountHeader { get; set; } = "Views";
+
+    [Parameter]
+    public bool ShowVisitors { get; set; } = true;
+
+    [Parameter]
+    public int Count { get; set; } = 10;
+
+    [Parameter]
+    public int MaxKeyLength { get; set; } = 60;
+
+    private static string BarWidth(long count, long max)
+    {
+        return ((double)count / max * 100).ToString("0.#", CultureInfo.InvariantCulture) + "%";
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await base.OnParametersSetAsync();
+
+        var query = QueryHelpers.AddQueryString($"api/v1/WebsiteStatistics/{ZoneId}/top",
+            new Dictionary<string, string?>
+            {
+                { "dimension", Dimension.ToString() },
+                { "from", From.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) },
+                { "to", To.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) },
+                { "count", Count.ToString(CultureInfo.InvariantCulture) },
+            });
+
+        // Only fetch when something actually changed
+        if (query == lastQuery)
+            return;
+
+        lastQuery = query;
+        entries = null;
+        error = null;
+
+        try
+        {
+            entries = await Http.GetFromJsonAsync<List<WebsiteStatsTopEntryDTO>>(query);
+        }
+        catch (Exception e)
+        {
+            error = $"Failed to load: {e.Message}";
+        }
+    }
+}

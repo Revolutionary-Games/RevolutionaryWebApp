@@ -1,0 +1,545 @@
+@* Shows CDN traffic statistics of a selected zone and time range *@
+@inject HttpClient Http
+@using RevolutionaryWebApp.Shared
+@using RevolutionaryWebApp.Shared.Models
+@using RevolutionaryWebApp.Shared.Models.Enums
+@using SharedBase.Utilities
+
+<StatusMessageShower Message="@error" Type="SiteNoticeType.Danger" OnClosed="@DismissError"/>
+
+@if (zones == null)
+{
+    @if (error == null)
+    {
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Loading...</span>
+        </div>
+    }
+}
+else if (zones.Count < 1)
+{
+    <p>No CDN zones are configured for statistics. Configure them in the server's <code>CDN:Logs</code> settings.</p>
+}
+else
+{
+    <div class="d-flex flex-wrap gap-3 align-items-end mb-3">
+        <div>
+            <label class="form-label" for="statsZoneSelect">Zone</label>
+            <select id="statsZoneSelect" class="form-select" value="@selectedZoneId"
+                    @onchange="@(async e => await ZoneChanged(e))">
+                @foreach (var zone in zones)
+                {
+                    <option value="@zone.PullZoneId">@zone.Name (@zone.ZoneType)</option>
+                }
+            </select>
+        </div>
+        <div>
+            <label class="form-label" for="statsRangeSelect">Time range (UTC)</label>
+            <select id="statsRangeSelect" class="form-select" value="@selectedRange"
+                    @onchange="@(async e => await RangeChanged(e))">
+                @foreach (var (key, name) in Ranges)
+                {
+                    <option value="@key">@name</option>
+                }
+            </select>
+        </div>
+        <div class="text-muted small">
+            @From.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) –
+            @To.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+            (compared to @ComparisonDescription)
+        </div>
+    </div>
+
+    @if (loadingSummary && summary == null)
+    {
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Loading...</span>
+        </div>
+    }
+
+    @if (summary != null && SelectedZone != null)
+    {
+        var current = summary.Current;
+        var previous = summary.Previous;
+
+        @if (summary.IncludesLiveData)
+        {
+            <p class="text-muted small">
+                The latest day(s) are not aggregated yet. Their data is calculated live from the raw logs, is
+                updated every few minutes and is a bit less accurate.
+            </p>
+        }
+
+        @if (summary.DaysWithData < 1)
+        {
+            <p>No data has been collected for this time range.</p>
+        }
+
+        <div class="row row-cols-2 row-cols-md-4 row-cols-xl-8 g-2 mb-3">
+            @if (SelectedZone.ZoneType == CdnZoneType.Website)
+            {
+                <div class="col">
+                    <StatsKpiTile Title="Visitors" Value="@N(current.Visitors)" Current="@current.Visitors"
+                                  Previous="@previous.Visitors" PreviousText="@N(previous.Visitors)"/>
+                </div>
+                <div class="col">
+                    <StatsKpiTile Title="Page views" Value="@N(current.PageViews)" Current="@current.PageViews"
+                                  Previous="@previous.PageViews" PreviousText="@N(previous.PageViews)"/>
+                </div>
+                <div class="col">
+                    <StatsKpiTile Title="Sessions" Value="@N(current.Sessions)" Current="@current.Sessions"
+                                  Previous="@previous.Sessions" PreviousText="@N(previous.Sessions)"/>
+                </div>
+                <div class="col">
+                    <StatsKpiTile Title="Bounce rate" Value="@P(current.BounceRate)" Current="@current.BounceRate"
+                                  Previous="@previous.BounceRate" PreviousText="@P(previous.BounceRate)"
+                                  HigherIsBetter="@false"/>
+                </div>
+                <div class="col">
+                    <StatsKpiTile Title="Avg. session" Value="@Duration(current.AverageSessionSeconds)"
+                                  Current="@current.AverageSessionSeconds"
+                                  Previous="@previous.AverageSessionSeconds"
+                                  PreviousText="@Duration(previous.AverageSessionSeconds)"/>
+                </div>
+                <div class="col">
+                    <StatsKpiTile Title="Feed readers" Value="@N(current.FeedReaders)" Current="@current.FeedReaders"
+                                  Previous="@previous.FeedReaders" PreviousText="@N(previous.FeedReaders)"/>
+                </div>
+            }
+            else
+            {
+                <div class="col">
+                    <StatsKpiTile Title="Full downloads" Value="@N(current.Downloads)" Current="@current.Downloads"
+                                  Previous="@previous.Downloads" PreviousText="@N(previous.Downloads)"/>
+                </div>
+                <div class="col">
+                    <StatsKpiTile Title="Clients" Value="@N(current.Visitors)" Current="@current.Visitors"
+                                  Previous="@previous.Visitors" PreviousText="@N(previous.Visitors)"/>
+                </div>
+                <div class="col">
+                    <StatsKpiTile Title="Requests" Value="@N(current.Requests)" Current="@current.Requests"
+                                  Previous="@previous.Requests" PreviousText="@N(previous.Requests)"/>
+                </div>
+                <div class="col">
+                    <StatsKpiTile Title="Not found" Value="@N(current.NotFoundRequests)"
+                                  Current="@current.NotFoundRequests" Previous="@previous.NotFoundRequests"
+                                  PreviousText="@N(previous.NotFoundRequests)" HigherIsBetter="@false"/>
+                </div>
+            }
+            <div class="col">
+                <StatsKpiTile Title="Bandwidth" Value="@Bytes(current.BytesSent)" Current="@current.BytesSent"
+                              Previous="@previous.BytesSent" PreviousText="@Bytes(previous.BytesSent)"/>
+            </div>
+            <div class="col">
+                <StatsKpiTile Title="Cache hit rate" Value="@P(current.CacheHitRate)" Current="@current.CacheHitRate"
+                              Previous="@previous.CacheHitRate" PreviousText="@P(previous.CacheHitRate)"/>
+            </div>
+            <div class="col">
+                <StatsKpiTile Title="Bot traffic" Value="@P(current.BotShare)" Current="@current.BotShare"
+                              Previous="@previous.BotShare" PreviousText="@P(previous.BotShare)"
+                              HigherIsBetter="@false"/>
+            </div>
+        </div>
+
+        <div class="row g-3 mb-3">
+            @if (SelectedZone.ZoneType == CdnZoneType.Website)
+            {
+                <div class="col-lg-6">
+                    <StatsLineChart Title="Visitors" Values="@Series(p => p.Visitors)"
+                                    PreviousValues="@PreviousSeries(p => p.Visitors)" Labels="@SeriesLabels()"
+                                    CurrentName="Visitors" PreviousName="@ComparisonDescription"/>
+                </div>
+                <div class="col-lg-6">
+                    <StatsLineChart Title="Page views" Values="@Series(p => p.PageViews)"
+                                    PreviousValues="@PreviousSeries(p => p.PageViews)" Labels="@SeriesLabels()"
+                                    CurrentName="Page views" PreviousName="@ComparisonDescription"/>
+                </div>
+            }
+            else
+            {
+                <div class="col-lg-6">
+                    <StatsLineChart Title="Requests" Values="@Series(p => p.Requests)"
+                                    PreviousValues="@PreviousSeries(p => p.Requests)" Labels="@SeriesLabels()"
+                                    CurrentName="Requests" PreviousName="@ComparisonDescription"/>
+                </div>
+            }
+            <div class="col-lg-6">
+                <StatsLineChart Title="Bandwidth (GiB)" Values="@Series(p => p.BytesSent / (double)GiB)"
+                                PreviousValues="@PreviousSeries(p => p.BytesSent / (double)GiB)"
+                                Labels="@SeriesLabels()" CurrentName="Bandwidth" PreviousName="@ComparisonDescription"
+                                Format="@(v => v.ToString("0.##", CultureInfo.CurrentCulture))"/>
+            </div>
+            <div class="col-lg-6">
+                <StatsLineChart Title="Bot requests" Values="@Series(p => p.BotRequests)"
+                                PreviousValues="@PreviousSeries(p => p.BotRequests)" Labels="@SeriesLabels()"
+                                CurrentName="Bot requests" PreviousName="@ComparisonDescription"/>
+            </div>
+        </div>
+
+        <div class="row row-cols-1 row-cols-lg-2 row-cols-xxl-3 g-3 mb-3">
+            @foreach (var list in TopLists)
+            {
+                <div class="col">
+                    <StatsTopList ZoneId="@SelectedZone.PullZoneId" Dimension="@list.Dimension" From="@From"
+                                  To="@To" Title="@list.Title" KeyHeader="@list.KeyHeader"
+                                  CountHeader="@list.CountHeader" ShowVisitors="@list.ShowVisitors"/>
+                </div>
+            }
+        </div>
+
+        @if (SelectedZone.ZoneType == CdnZoneType.Website)
+        {
+            <h5>CMS page views</h5>
+            <p class="text-muted small">
+                Page views matched to CMS pages. This is only calculated after a day is aggregated, so the
+                latest day(s) are not included.
+            </p>
+            @if (pageViews == null)
+            {
+                <div class="text-muted">Loading...</div>
+            }
+            else if (pageViews.Count < 1)
+            {
+                <p>No page view data for this time range.</p>
+            }
+            else
+            {
+                <table class="table table-sm table-striped">
+                    <thead>
+                    <tr>
+                        <th>Page</th>
+                        <th>Type</th>
+                        <th class="text-end">Views</th>
+                        <th class="text-end">Visitors</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    @foreach (var pageView in pageViews)
+                    {
+                        <tr @key="pageView.PageId">
+                            <td>
+                                <NavLink href="@($"{PageLinkBase(pageView.Type)}/{pageView.PageId}")">
+                                    @pageView.Title
+                                </NavLink>
+                                <span class="text-muted small">@pageView.Permalink</span>
+                            </td>
+                            <td>@pageView.Type</td>
+                            <td class="text-end">@N(pageView.Views)</td>
+                            <td class="text-end">@N(pageView.Visitors)</td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            }
+        }
+
+        <h5 class="mt-4">Monthly history</h5>
+        @if (monthly == null)
+        {
+            <div class="text-muted">Loading...</div>
+        }
+        else if (monthly.Count < 1)
+        {
+            <p>No monthly data yet.</p>
+        }
+        else
+        {
+            <p class="text-muted small">
+                Monthly visitors are the sum of daily unique visitors (visitors can't be tracked across days).
+            </p>
+            <div class="table-responsive">
+                <table class="table table-sm table-striped">
+                    <thead>
+                    <tr>
+                        <th>Month</th>
+                        <th class="text-end">Days</th>
+                        <th class="text-end">Visitors</th>
+                        <th class="text-end">Page views</th>
+                        <th class="text-end">Sessions</th>
+                        <th class="text-end">Downloads</th>
+                        <th class="text-end">Requests</th>
+                        <th class="text-end">Bandwidth</th>
+                        <th class="text-end">Bot traffic</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    @foreach (var month in monthly)
+                    {
+                        <tr @key="month.Month">
+                            <td>@month.Month.ToString("yyyy-MM", CultureInfo.InvariantCulture)</td>
+                            <td class="text-end">@month.Days</td>
+                            <td class="text-end">@N(month.Counters.Visitors)</td>
+                            <td class="text-end">@N(month.Counters.PageViews)</td>
+                            <td class="text-end">@N(month.Counters.Sessions)</td>
+                            <td class="text-end">@N(month.Counters.Downloads)</td>
+                            <td class="text-end">@N(month.Counters.Requests)</td>
+                            <td class="text-end">@Bytes(month.Counters.BytesSent)</td>
+                            <td class="text-end">@P(month.Counters.BotShare)</td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+    }
+
+    <h5 class="mt-4">Log collection status</h5>
+    <div class="table-responsive">
+        <table class="table table-sm">
+            <thead>
+            <tr>
+                <th>Zone</th>
+                <th>Type</th>
+                <th>Fetched until</th>
+                <th>Last success</th>
+                <th>Latest aggregated day</th>
+                <th>Stored requests</th>
+                <th>Last error</th>
+            </tr>
+            </thead>
+            <tbody>
+            @foreach (var zone in zones)
+            {
+                <tr @key="zone.PullZoneId">
+                    <td>@zone.Name (@zone.PullZoneId)</td>
+                    <td>@zone.ZoneType</td>
+                    <td>@(zone.FetchedUntil?.ToString("u", CultureInfo.InvariantCulture) ?? "never")</td>
+                    <td>
+                        @if (zone.LastSuccessAt != null)
+                        {
+                            <RecentTimeShortener Time="@zone.LastSuccessAt.Value"/>
+                        }
+                        else
+                        {
+                            <span>never</span>
+                        }
+                    </td>
+                    <td>@(zone.LatestAggregatedDay?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "none")</td>
+                    <td>@N(zone.TotalFetchedRequests)</td>
+                    <td class="@(zone.LastErrorAt > zone.LastSuccessAt ? "text-danger" : "text-muted")">
+                        @if (zone.LastErrorAt != null)
+                        {
+                            <RecentTimeShortener Time="@zone.LastErrorAt.Value"/>
+                            <span>@zone.LastError?.Truncate(120)</span>
+                        }
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private const long GiB = 1024L * 1024 * 1024;
+
+    private static readonly List<(string Key, string Name)> Ranges =
+    [
+        ("today", "Today"),
+        ("yesterday", "Yesterday"),
+        ("7", "Last 7 days"),
+        ("30", "Last 30 days"),
+        ("90", "Last 90 days"),
+        ("365", "Last 365 days"),
+    ];
+
+    private static readonly List<TopListInfo> WebsiteTopLists =
+    [
+        new(WebsiteStatDimension.Page, "Top pages", "Path"),
+        new(WebsiteStatDimension.EntryPage, "Entry pages", "Path", "Sessions"),
+        new(WebsiteStatDimension.ReferrerHost, "Referrers", "Source", "Sessions"),
+        new(WebsiteStatDimension.ReferrerUrl, "Referrer links", "URL", "Sessions"),
+        new(WebsiteStatDimension.ExitPage, "Exit pages", "Path", "Sessions"),
+        new(WebsiteStatDimension.Country, "Countries", "Country"),
+        new(WebsiteStatDimension.Browser, "Browsers", "Browser"),
+        new(WebsiteStatDimension.OperatingSystem, "Operating systems", "OS"),
+        new(WebsiteStatDimension.DeviceType, "Devices", "Device"),
+        new(WebsiteStatDimension.Network, "Networks", "Network"),
+        new(WebsiteStatDimension.FeedClient, "Feed readers", "Client", "Requests"),
+        new(WebsiteStatDimension.NotFoundPath, "Not found (404)", "Path", "Requests", false),
+        new(WebsiteStatDimension.NotFoundReferrer, "Broken links on", "Referrer", "Requests", false),
+        new(WebsiteStatDimension.Bot, "Bots", "Bot", "Requests"),
+    ];
+
+    private static readonly List<TopListInfo> DownloadTopLists =
+    [
+        new(WebsiteStatDimension.Page, "Downloaded files", "File", "Requests"),
+        new(WebsiteStatDimension.Country, "Countries", "Country", "Requests"),
+        new(WebsiteStatDimension.Network, "Networks", "Network", "Requests"),
+        new(WebsiteStatDimension.Browser, "Clients", "Client", "Requests"),
+        new(WebsiteStatDimension.OperatingSystem, "Operating systems", "OS", "Requests"),
+        new(WebsiteStatDimension.NotFoundPath, "Not found (404)", "Path", "Requests", false),
+        new(WebsiteStatDimension.Bot, "Bots", "Bot", "Requests"),
+    ];
+
+    private List<CdnZoneInfoDTO>? zones;
+    private WebsiteStatsSummaryDTO? summary;
+    private List<PageViewStatDTO>? pageViews;
+    private List<WebsiteMonthlyStatsDTO>? monthly;
+
+    private long selectedZoneId;
+    private string selectedRange = "7";
+    private bool loadingSummary;
+    private string? error;
+
+    private CdnZoneInfoDTO? SelectedZone => zones?.FirstOrDefault(z => z.PullZoneId == selectedZoneId);
+
+    private List<TopListInfo> TopLists =>
+        SelectedZone?.ZoneType == CdnZoneType.Download ? DownloadTopLists : WebsiteTopLists;
+
+    private DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
+
+    private DateOnly From => selectedRange switch
+    {
+        "today" => Today,
+        "yesterday" => Today.AddDays(-1),
+        _ => Today.AddDays(-int.Parse(selectedRange, CultureInfo.InvariantCulture) + 1),
+    };
+
+    private DateOnly To => selectedRange == "yesterday" ? Today.AddDays(-1) : Today;
+
+    private string ComparisonDescription => From == To ? "same day last week" : "previous period";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await base.OnInitializedAsync();
+
+        try
+        {
+            zones = await Http.GetFromJsonAsync<List<CdnZoneInfoDTO>>("api/v1/WebsiteStatistics/zones");
+        }
+        catch (Exception e)
+        {
+            error = $"Failed to load statistics zones: {e.Message}";
+            return;
+        }
+
+        if (zones == null || zones.Count < 1)
+            return;
+
+        selectedZoneId = (zones.FirstOrDefault(z => z.ZoneType == CdnZoneType.Website) ?? zones[0]).PullZoneId;
+        await LoadData();
+    }
+
+    private static string N(long value)
+    {
+        return value.ToString("N0", CultureInfo.CurrentCulture);
+    }
+
+    private static string P(double value)
+    {
+        return value.ToString("P1", CultureInfo.CurrentCulture);
+    }
+
+    private static string Bytes(long value)
+    {
+        return value >= GiB ? value.BytesToGiB() : value.BytesToMiB();
+    }
+
+    private static string Duration(double seconds)
+    {
+        var time = TimeSpan.FromSeconds(seconds);
+        return time.TotalHours >= 1 ? time.ToString(@"h\:mm\:ss", CultureInfo.InvariantCulture) :
+            time.ToString(@"m\:ss", CultureInfo.InvariantCulture);
+    }
+
+    private static string PageLinkBase(RevolutionaryWebApp.Shared.Models.Pages.PageType type)
+    {
+        return type switch
+        {
+            RevolutionaryWebApp.Shared.Models.Pages.PageType.Post => "posts",
+            RevolutionaryWebApp.Shared.Models.Pages.PageType.WikiPage => "edit/wiki",
+            _ => "pages",
+        };
+    }
+
+    private List<double> Series(Func<WebsiteStatsPointDTO, double> selector)
+    {
+        return summary?.Series.Select(selector).ToList() ?? new List<double>();
+    }
+
+    private List<double> PreviousSeries(Func<WebsiteStatsPointDTO, double> selector)
+    {
+        return summary?.PreviousSeries.Select(selector).ToList() ?? new List<double>();
+    }
+
+    private List<string> SeriesLabels()
+    {
+        if (summary == null)
+            return new List<string>();
+
+        var format = summary.Hourly ? "HH:mm" : "MM-dd";
+        return summary.Series.Select(p => p.Time.ToString(format, CultureInfo.InvariantCulture)).ToList();
+    }
+
+    private async Task ZoneChanged(ChangeEventArgs e)
+    {
+        if (!long.TryParse(e.Value?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var id))
+            return;
+
+        selectedZoneId = id;
+        await LoadData();
+    }
+
+    private async Task RangeChanged(ChangeEventArgs e)
+    {
+        var value = e.Value?.ToString();
+        if (value == null || Ranges.All(r => r.Key != value))
+            return;
+
+        selectedRange = value;
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        loadingSummary = true;
+        error = null;
+        pageViews = null;
+        monthly = null;
+        await InvokeAsync(StateHasChanged);
+
+        var zone = SelectedZone;
+        if (zone == null)
+            return;
+
+        var range = new Dictionary<string, string?>
+        {
+            { "from", From.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) },
+            { "to", To.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) },
+        };
+
+        try
+        {
+            summary = await Http.GetFromJsonAsync<WebsiteStatsSummaryDTO>(QueryHelpers.AddQueryString(
+                $"api/v1/WebsiteStatistics/{zone.PullZoneId}/summary", range));
+
+            if (zone.ZoneType == CdnZoneType.Website)
+            {
+                pageViews = await Http.GetFromJsonAsync<List<PageViewStatDTO>>(QueryHelpers.AddQueryString(
+                    $"api/v1/WebsiteStatistics/{zone.PullZoneId}/pages", range));
+            }
+
+            monthly = await Http.GetFromJsonAsync<List<WebsiteMonthlyStatsDTO>>(
+                $"api/v1/WebsiteStatistics/{zone.PullZoneId}/monthly");
+        }
+        catch (Exception e)
+        {
+            error = $"Failed to load statistics: {e.Message}";
+        }
+        finally
+        {
+            loadingSummary = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void DismissError()
+    {
+        error = null;
+        StateHasChanged();
+    }
+
+    private record TopListInfo(WebsiteStatDimension Dimension, string Title, string KeyHeader,
+        string CountHeader = "Views", bool ShowVisitors = true);
+}

@@ -1,0 +1,60 @@
+.stats-chart svg {
+    width: 100%;
+    height: auto;
+    overflow: visible;
+}
+
+.stats-chart-title {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5em;
+    margin-bottom: 0.25em;
+}
+
+.stats-chart-legend {
+    font-size: 0.85em;
+    color: #6c757d;
+}
+
+.legend-current, .legend-previous {
+    display: inline-block;
+    width: 18px;
+    height: 0;
+    vertical-align: middle;
+    border-top: 3px solid #0d6efd;
+}
+
+.legend-previous {
+    border-top: 2px dashed #adb5bd;
+}
+
+.grid {
+    stroke: #e9ecef;
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
+}
+
+.line-current {
+    fill: none;
+    stroke: #0d6efd;
+    stroke-width: 2.5;
+    vector-effect: non-scaling-stroke;
+}
+
+.line-previous {
+    fill: none;
+    stroke: #adb5bd;
+    stroke-width: 2;
+    stroke-dasharray: 6 4;
+    vector-effect: non-scaling-stroke;
+}
+
+.point {
+    fill: #0d6efd;
+    opacity: 0;
+}
+
+.point:hover {
+    opacity: 1;
+}

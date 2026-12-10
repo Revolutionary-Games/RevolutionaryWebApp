@@ -1,0 +1,194 @@
+@* Simple dependency-free SVG line chart for statistics with an optional comparison series *@
+
+<div class="stats-chart">
+    @if (Title != null)
+    {
+        <div class="stats-chart-title">
+            <strong>@Title</strong>
+            <span class="stats-chart-legend">
+                <span class="legend-current"></span> @CurrentName
+                @if (HasPrevious)
+                {
+                    <span class="legend-previous ms-2"></span> @PreviousName
+                }
+            </span>
+        </div>
+    }
+
+    @if (Values.Count < 1)
+    {
+        <div class="text-muted">No data</div>
+    }
+    else
+    {
+        <svg viewBox="0 0 @Width @Height" role="img" aria-label="@Title">
+            @for (int i = 0; i <= GridLines; ++i)
+            {
+                var value = maxValue * i / GridLines;
+                var y = ToY(value);
+                <line class="grid" x1="@F(PaddingLeft)" x2="@F(Width - PaddingRight)" y1="@F(y)" y2="@F(y)"/>
+                @SvgText(PaddingLeft - 6, y + 4, "end", FormatValue(value))
+            }
+
+            @foreach (var labelIndex in GetLabelIndices())
+            {
+                @SvgText(ToX(labelIndex), Height - 8, "middle", Labels[labelIndex])
+            }
+
+            @if (HasPrevious)
+            {
+                <polyline class="line-previous" points="@BuildPoints(PreviousValues!)"/>
+            }
+
+            <polyline class="line-current" points="@BuildPoints(Values)"/>
+
+            @for (int i = 0; i < Values.Count; ++i)
+            {
+                var index = i;
+                <circle class="point" cx="@F(ToX(index))" cy="@F(ToY(Values[index]))" r="3">
+                    <title>@TooltipFor(index)</title>
+                </circle>
+            }
+        </svg>
+    }
+</div>
+
+@code {
+    private const int Width = 800;
+    private const int Height = 220;
+    private const int PaddingLeft = 56;
+    private const int PaddingRight = 12;
+    private const int PaddingTop = 10;
+    private const int PaddingBottom = 26;
+    private const int GridLines = 4;
+    private const int MaxLabels = 8;
+
+    private double maxValue = 1;
+
+    [Parameter]
+    public string? Title { get; set; }
+
+    [Parameter]
+    [EditorRequired]
+    public List<double> Values { get; set; } = new();
+
+    /// <summary>
+    ///   Comparison values, drawn as a dashed line. Should be the same length as <see cref="Values"/>.
+    /// </summary>
+    [Parameter]
+    public List<double>? PreviousValues { get; set; }
+
+    [Parameter]
+    [EditorRequired]
+    public List<string> Labels { get; set; } = new();
+
+    [Parameter]
+    public string CurrentName { get; set; } = "Current";
+
+    [Parameter]
+    public string PreviousName { get; set; } = "Previous";
+
+    [Parameter]
+    public Func<double, string>? Format { get; set; }
+
+    private bool HasPrevious => PreviousValues is { Count: > 0 };
+
+    protected override void OnParametersSet()
+    {
+        base.OnParametersSet();
+
+        var max = Values.Count > 0 ? Values.Max() : 0;
+
+        if (HasPrevious)
+            max = Math.Max(max, PreviousValues!.Max());
+
+        maxValue = NiceCeiling(max);
+    }
+
+    /// <summary>
+    ///   Rounds a value up to a "nice" number for the axis (1, 2, 2.5 or 5 times a power of ten)
+    /// </summary>
+    private static double NiceCeiling(double value)
+    {
+        if (value <= 0)
+            return 1;
+
+        var magnitude = Math.Pow(10, Math.Floor(Math.Log10(value)));
+
+        foreach (var step in new[] { 1, 2, 2.5, 5, 10 })
+        {
+            if (step * magnitude >= value)
+                return step * magnitude;
+        }
+
+        return 10 * magnitude;
+    }
+
+    private static string F(double value)
+    {
+        return value.ToString("0.##", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    ///   Razor doesn't allow writing SVG text elements with attributes directly, so they are generated as markup.
+    /// </summary>
+    private static MarkupString SvgText(double x, double y, string anchor, string text)
+    {
+        // Scoped CSS doesn't apply to raw markup, so the style is set inline
+        return new MarkupString($"<text fill=\"#6c757d\" font-size=\"11\" x=\"{F(x)}\" y=\"{F(y)}\" " +
+            $"text-anchor=\"{anchor}\">{System.Net.WebUtility.HtmlEncode(text)}</text>");
+    }
+
+    private string FormatValue(double value)
+    {
+        if (Format != null)
+            return Format(value);
+
+        return value >= 10000 ? $"{value / 1000:0.#}k" : value.ToString("0.##", CultureInfo.CurrentCulture);
+    }
+
+    private double ToX(int index)
+    {
+        var usable = Width - PaddingLeft - PaddingRight;
+
+        if (Values.Count <= 1)
+            return PaddingLeft + usable / 2.0;
+
+        return PaddingLeft + usable * index / (double)(Values.Count - 1);
+    }
+
+    private double ToY(double value)
+    {
+        var usable = Height - PaddingTop - PaddingBottom;
+        return PaddingTop + usable * (1 - value / maxValue);
+    }
+
+    private string BuildPoints(List<double> values)
+    {
+        var count = Math.Min(values.Count, Values.Count);
+        return string.Join(' ', Enumerable.Range(0, count).Select(i => $"{F(ToX(i))},{F(ToY(values[i]))}"));
+    }
+
+    private IEnumerable<int> GetLabelIndices()
+    {
+        var count = Math.Min(Labels.Count, Values.Count);
+        if (count < 1)
+            yield break;
+
+        var step = Math.Max(1, (int)Math.Ceiling(count / (double)MaxLabels));
+
+        for (int i = 0; i < count; i += step)
+            yield return i;
+    }
+
+    private string TooltipFor(int index)
+    {
+        var label = index < Labels.Count ? Labels[index] : string.Empty;
+        var text = $"{label}: {CurrentName} {FormatValue(Values[index])}";
+
+        if (HasPrevious && index < PreviousValues!.Count)
+            text += $", {PreviousName} {FormatValue(PreviousValues[index])}";
+
+        return text;
+    }
+}
