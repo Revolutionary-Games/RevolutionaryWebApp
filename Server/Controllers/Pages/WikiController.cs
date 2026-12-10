@@ -422,7 +422,7 @@ public class WikiController(ApplicationDbContext database, IPageRenderer pageRen
         if (transaction != null)
             await transaction.CommitAsync();
 
-        var model = await MakeViewModel(isPrivate ? "Recent developer edits" : "Recent edits", "recent", isPrivate);
+        var model = await MakeViewModel(isPrivate ? "Recent developer edits" : "Recent Edits", "recent", isPrivate);
         model.RecentEdits = current.Concat(previous).OrderByDescending(e => e.At).ThenByDescending(e => e.Version)
             .Take(RecentEditsCount).ToList();
 
