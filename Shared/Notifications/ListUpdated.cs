@@ -218,6 +218,10 @@ public class PageRedirectListUpdated : ListUpdated<PageRedirectDTO>
 {
 }
 
+public class WikiRedirectListUpdated : ListUpdated<WikiRedirectDTO>
+{
+}
+
 /// <summary>
 ///   To avoid a bunch of notification groups, media folders just in general report that their contents were updated
 /// </summary>

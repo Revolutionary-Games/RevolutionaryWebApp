@@ -42,6 +42,8 @@ public class VersionedPageDTO : ClientSideTimedModel
 
     public bool WikiWebOnly { get; set; }
 
+    public int? WikiCategoryOrder { get; set; }
+
     [MaxLength(80)]
     public string? ThriveopediaInternalName { get; set; }
 
@@ -108,6 +110,7 @@ public class VersionedPageDTO : ClientSideTimedModel
             Deleted = Deleted,
             WikiCategoryId = WikiCategoryId,
             WikiWebOnly = WikiWebOnly,
+            WikiCategoryOrder = WikiCategoryOrder,
             ThriveopediaInternalName = ThriveopediaInternalName,
             ThriveopediaStages = ThriveopediaStages,
             ThriveopediaNotice = ThriveopediaNotice,

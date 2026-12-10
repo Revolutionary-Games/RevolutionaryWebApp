@@ -21,7 +21,7 @@ namespace RevolutionaryWebApp.Server.Migrations
             modelBuilder
                 .UseCollation("en_GB.UTF-8")
                 .HasAnnotation("Npgsql:DatabaseTemplate", "template0")
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -4686,6 +4686,10 @@ namespace RevolutionaryWebApp.Server.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("wiki_category_id");
 
+                    b.Property<int?>("WikiCategoryOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("wiki_category_order");
+
                     b.Property<string>("WikiSearchText")
                         .HasColumnType("text")
                         .HasColumnName("wiki_search_text");
@@ -4806,6 +4810,33 @@ namespace RevolutionaryWebApp.Server.Migrations
                         .HasDatabaseName("ix_wiki_categories_thriveopedia_section");
 
                     b.ToTable("wiki_categories", (string)null);
+                });
+
+            modelBuilder.Entity("RevolutionaryWebApp.Server.Models.Pages.WikiRedirect", b =>
+                {
+                    b.Property<string>("FromSlug")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("from_slug");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Target")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("target");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("FromSlug")
+                        .HasName("pk_wiki_redirects");
+
+                    b.ToTable("wiki_redirects", (string)null);
                 });
 
             modelBuilder.Entity("RevolutionaryWebApp.Server.Models.PatreonSettings", b =>
@@ -7449,6 +7480,11 @@ namespace RevolutionaryWebApp.Server.Migrations
                         {
                             Id = 18,
                             Name = "ContentModerator"
+                        },
+                        new
+                        {
+                            Id = 19,
+                            Name = "WikiRedirectEditor"
                         });
                 });
 
@@ -7584,6 +7620,13 @@ namespace RevolutionaryWebApp.Server.Migrations
                         new
                         {
                             GroupId = 18,
+                            CreatedAt = new DateTime(2023, 4, 2, 16, 4, 31, 355, DateTimeKind.Utc).AddTicks(4672),
+                            CustomDescription = "Inbuilt group, cannot be modified",
+                            UpdatedAt = new DateTime(2023, 4, 2, 16, 4, 31, 355, DateTimeKind.Utc).AddTicks(4672)
+                        },
+                        new
+                        {
+                            GroupId = 19,
                             CreatedAt = new DateTime(2023, 4, 2, 16, 4, 31, 355, DateTimeKind.Utc).AddTicks(4672),
                             CustomDescription = "Inbuilt group, cannot be modified",
                             UpdatedAt = new DateTime(2023, 4, 2, 16, 4, 31, 355, DateTimeKind.Utc).AddTicks(4672)

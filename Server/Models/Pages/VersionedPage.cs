@@ -85,6 +85,13 @@ public class VersionedPage : UpdateableModel, ISoftDeletable, IUpdateNotificatio
     [UpdateFromClientRequest]
     public bool WikiWebOnly { get; set; }
 
+    /// <summary>
+    ///   Overrides the position of this page in its wiki category listing. Pages with a value are listed first
+    ///   (smallest first), followed by the other pages alphabetically.
+    /// </summary>
+    [UpdateFromClientRequest]
+    public int? WikiCategoryOrder { get; set; }
+
     [MaxLength(80)]
     [UpdateFromClientRequest]
     public string? ThriveopediaInternalName { get; set; }
@@ -137,6 +144,7 @@ public class VersionedPage : UpdateableModel, ISoftDeletable, IUpdateNotificatio
             Deleted = Deleted,
             WikiCategoryId = WikiCategoryId,
             WikiWebOnly = WikiWebOnly,
+            WikiCategoryOrder = WikiCategoryOrder,
             ThriveopediaInternalName = ThriveopediaInternalName,
             ThriveopediaStages = ThriveopediaStages,
             ThriveopediaNotice = ThriveopediaNotice,

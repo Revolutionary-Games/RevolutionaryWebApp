@@ -1,4 +1,5 @@
 @using RevolutionaryWebApp.Shared.Models.Pages
+@using RevolutionaryWebApp.Shared.Services
 @model RevolutionaryWebApp.Server.Controllers.Pages.WikiViewModel
 @{
     Layout = "_WikiLayout";
@@ -33,6 +34,10 @@ else if (Model.DisplayedRevision is { } revision)
 @if (Model.Article is { } article)
 {
     <article class="markdown wiki-content" id="main-outlet">
+        @if (ContentNotices.ForPageNotice(Model.Notice) is { } notice)
+        {
+            @Html.Raw(ContentNotices.Render(notice))
+        }
         @Html.Raw(article.RenderedHtml)
     </article>
     @* Article-associated components such as comments can render here. *@

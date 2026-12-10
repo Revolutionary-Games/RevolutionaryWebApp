@@ -104,6 +104,7 @@ public class ApplicationDbContext : DbContext
     public DbSet<MediaFileUsage> MediaFileUsages { get; set; } = null!;
     public DbSet<SiteLayoutPart> SiteLayoutParts { get; set; } = null!;
     public DbSet<PageRedirect> PageRedirects { get; set; } = null!;
+    public DbSet<WikiRedirect> WikiRedirects { get; set; } = null!;
     public DbSet<UserEmailPreferences> UserEmailPreferences { get; set; } = null!;
     public DbSet<DirectEmailPreferences> DirectEmailPreferences { get; set; } = null!;
     public DbSet<Mailbox> Mailboxes { get; set; } = null!;

@@ -82,6 +82,7 @@ public static class AppInfo
 
     public const int MaxPageTitleLength = 120;
     public const int MaxPagePermalinkLength = 80;
+    public const int MaxWikiRedirectTargetLength = 200;
     public const int MaxPageLength = GlobalConstants.MEBIBYTE * 2;
 
     public const int MaxLogEntryExtraInfoLength = GlobalConstants.MEBIBYTE;

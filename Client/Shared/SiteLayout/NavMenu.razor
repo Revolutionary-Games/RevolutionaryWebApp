@@ -74,6 +74,14 @@
                 </NavLink>
             </li>
         </AccessLimited>
+        <AccessLimited RequiredGroup="GroupType.WikiRedirectEditor" OrHasOverride="GroupType.Admin"
+                       AutoRedirectIfNotLoggedIn="false">
+            <li class="nav-item px-3">
+                <NavLink class="nav-link" href="edit/wiki/redirects">
+                    <i class="fa-solid fa-diamond-turn-right nav-icon"></i> Wiki Redirects
+                </NavLink>
+            </li>
+        </AccessLimited>
         <AccessLimited RequiredAccess="GroupType.Developer" OrHasOverride="GroupType.PostEditor"
                        AutoRedirectIfNotLoggedIn="@false">
             <li class="nav-item px-3">

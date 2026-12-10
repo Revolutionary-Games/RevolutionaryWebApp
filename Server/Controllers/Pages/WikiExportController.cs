@@ -27,7 +27,8 @@ public class WikiExportController(ApplicationDbContext database, WikiExportServi
     {
         var categories = await database.WikiCategories.AsNoTracking().OrderBy(c => c.Id).ToListAsync(cancellationToken);
         var articles = await WikiQueries.Articles(database).Where(p => !p.WikiWebOnly && p.WikiCategoryId != null)
-            .OrderBy(p => p.Title).ThenBy(p => p.Id).ToListAsync(cancellationToken);
+            .OrderBy(p => p.WikiCategoryOrder == null).ThenBy(p => p.WikiCategoryOrder).ThenBy(p => p.Title)
+            .ThenBy(p => p.Id).ToListAsync(cancellationToken);
 
         try
         {

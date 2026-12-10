@@ -291,7 +291,21 @@ public class WikiController(ApplicationDbContext database, IPageRenderer pageRen
         {
             page = await pages.FirstOrDefaultAsync(p => p.Permalink == slug);
             if (page == null)
+            {
+                // Pages take precedence over redirects, which are only used for the public wiki
+                var redirect = isPrivate ?
+                    null :
+                    await database.WikiRedirects.AsNoTracking().FirstOrDefaultAsync(r => r.FromSlug == slug);
+
+                if (redirect != null && WikiRoutes.IsValidRedirectTarget(redirect.Target))
+                {
+                    // Cached the same time as missing pages, editing redirects clears the cache
+                    CachePublic(TimeSpan.FromMinutes(5));
+                    return Redirect(content.PublicBase + WikiRoutes.RedirectTargetPath(redirect.Target));
+                }
+
                 return await MissingPage(isPrivate);
+            }
         }
 
         return await ShowArticle(page, isPrivate);
@@ -304,6 +318,7 @@ public class WikiController(ApplicationDbContext database, IPageRenderer pageRen
         var model = await MakeViewModel(preview ? $"Preview of {page.Title}" : page.Title, path, isPrivate, preview);
         model.Slug = page.Permalink;
         model.Category = page.WikiCategory != null ? CategoryLink(page.WikiCategory) : null;
+        model.Notice = page.ThriveopediaNotice;
 
         // The main page keeps linking to the general wiki editor
         if (!IsMainPage(page))
@@ -342,7 +357,8 @@ public class WikiController(ApplicationDbContext database, IPageRenderer pageRen
         var model = await MakeViewModel(title, path, isPrivate);
         var categories = await database.WikiCategories.AsNoTracking().OrderBy(c => c.Name)
             .Select(c => new { c.Id, c.Name, c.Permalink, c.ParentId }).ToListAsync();
-        var articles = await WikiQueries.Articles(database, Visibility(isPrivate)).OrderBy(p => p.Title)
+        var articles = await WikiQueries.Articles(database, Visibility(isPrivate))
+            .OrderBy(p => p.WikiCategoryOrder == null).ThenBy(p => p.WikiCategoryOrder).ThenBy(p => p.Title)
             .Select(p => new { p.Title, p.Permalink, p.WikiCategoryId }).ToListAsync();
         var pagesByCategory = articles.ToLookup(p => p.WikiCategoryId,
             p => new WikiLink(p.Title, WikiRoutes.Article(p.Permalink!)));

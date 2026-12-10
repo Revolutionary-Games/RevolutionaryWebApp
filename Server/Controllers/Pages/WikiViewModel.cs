@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using Models.Pages;
 using Services;
+using Shared.Models.Pages;
 
 public sealed class WikiViewModel
 {
@@ -31,6 +32,12 @@ public sealed class WikiViewModel
         EditorBase;
 
     public WikiLink? Category { get; set; }
+
+    /// <summary>
+    ///   Page-level notice shown above the article
+    /// </summary>
+    public ThriveopediaNotice Notice { get; set; }
+
     public IReadOnlyList<WikiDirectoryNode> Directory { get; set; } = [];
     public IReadOnlyList<WikiLink> DirectoryArticles { get; set; } = [];
     public IReadOnlyList<WikiRevision> Revisions { get; set; } = [];

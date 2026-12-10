@@ -556,6 +556,12 @@ public class NotificationsHub : Hub<INotifications>
                     return true;
 
                 return RequireGroup(GroupType.RedirectEditor, user);
+
+            case NotificationGroups.WikiRedirectListUpdated:
+                if (RequireAccessLevel(GroupType.Admin, user))
+                    return true;
+
+                return RequireGroup(GroupType.WikiRedirectEditor, user);
         }
 
         // Then check prefixes

@@ -48,6 +48,11 @@ public enum GroupType
     DictionaryManager = 17,
     ContentModerator = 18,
 
+    /// <summary>
+    ///   Can manage redirects in the wiki
+    /// </summary>
+    WikiRedirectEditor = 19,
+
     // TODO: add association status (though maybe association status is fine to stay with the old system?)
 
     // All custom groups need to have an ID number above this

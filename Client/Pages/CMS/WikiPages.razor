@@ -23,6 +23,10 @@
         <AccessLimited RequiredAccess="GroupType.Admin" AutoRedirectIfNotLoggedIn="false">
             <span class="ms-3"><NavLink href="/edit/wiki/categories">Manage categories</NavLink></span>
         </AccessLimited>
+        <AccessLimited RequiredGroup="GroupType.WikiRedirectEditor" OrHasOverride="GroupType.Admin"
+                       AutoRedirectIfNotLoggedIn="false">
+            <span class="ms-3"><NavLink href="/edit/wiki/redirects">Redirects</NavLink></span>
+        </AccessLimited>
         <AccessLimited RequiredGroup="GroupType.SiteLayoutEditor" OrHasOverride="GroupType.Admin"
                        AutoRedirectIfNotLoggedIn="false">
             <span class="ms-3"><NavLink href="/layout?wiki=true">Wiki sidebar</NavLink></span>

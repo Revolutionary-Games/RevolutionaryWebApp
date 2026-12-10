@@ -24,6 +24,16 @@
                 <PagePropertiesEditor Data="@article" OnPropertiesChanged="@OnPropertiesChanged"/>
                 <WikiCategoryPicker @bind-CategoryId="@article.WikiCategoryId" @bind-CategoryId:after="OnPropertiesChanged"
                                     Disabled="@processingSave"/>
+                <div class="mb-3">
+                    <label class="form-label" for="wiki-category-order">Position in category (optional)</label>
+                    <input type="number" class="form-control" id="wiki-category-order"
+                           @bind="article.WikiCategoryOrder" @bind:after="OnPropertiesChanged"
+                           disabled="@processingSave"/>
+                    <div class="form-text">
+                        Pages with a position are listed first in their category, smallest number first. Other
+                        pages are listed alphabetically after them.
+                    </div>
+                </div>
                 <EditConflictNoticeShower Show="@versionConflict" OnClosed="@SuppressEditWarning"/>
                 <SimultaneousEditWarningShower UserId="@someoneElseEditId" AtTime="@someoneElseEditTime"/>
 
@@ -46,7 +56,7 @@
                     </div>
                     <WikiStagesPicker @bind-Stages="@article.ThriveopediaStages" @bind-Stages:after="OnPropertiesChanged"/>
                     <div class="mb-3">
-                        <label class="form-label" for="wiki-game-notice">Game notice</label>
+                        <label class="form-label" for="wiki-game-notice">Page notice (shown on the page and in the game)</label>
                         <select class="form-select" id="wiki-game-notice" @bind="article.ThriveopediaNotice"
                                 @bind:after="OnPropertiesChanged">
                             @foreach (var notice in Enum.GetValues<ThriveopediaNotice>())

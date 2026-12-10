@@ -204,6 +204,8 @@ public sealed partial class WikiExportService(WikiContentService content)
                 return $"[code]{children}[/code]";
             case "br":
                 return "\n";
+            case "summary":
+                return $"[b]{children}[/b]\n";
             case "a":
                 return ConvertLink(element.GetAttribute("href"), children, baseUri, namesByUrl);
             case "img":
