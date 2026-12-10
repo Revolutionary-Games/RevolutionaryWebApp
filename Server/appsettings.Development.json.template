@@ -31,6 +31,46 @@
     "StackwalkService": "http://localhost:9090/",
     "StackwalkSymbolFolder": put/a/folder/here
   },
+  "CDN": {
+    "BunnyCDN": {
+      "APIKey": null
+    },
+    "Logs": {
+      "Enabled": false,
+      "Zones": [
+        {
+          "Id": 123456,
+          "Name": "Main website",
+          "Type": "Website",
+          "Hosts": [ "www.revolutionarygamesstudio.com", "revolutionarygamesstudio.com" ],
+          "PageMappings": [
+            {
+              "BasePath": "/",
+              "PageTypes": [ "NormalPage", "Post" ]
+            }
+          ]
+        },
+        {
+          "Id": 123457,
+          "Name": "Wiki",
+          "Type": "Website",
+          "Hosts": [ "wiki.revolutionarygamesstudio.com" ],
+          "PageMappings": [
+            {
+              "BasePath": "/wiki/",
+              "PageTypes": [ "WikiPage" ]
+            }
+          ]
+        },
+        {
+          "Id": 123458,
+          "Name": "Downloads",
+          "Type": "Download"
+        }
+      ],
+      "OwnHosts": []
+    }
+  },
   "Tasks": {
     "CronJobs": {
       "RefreshFeeds": "00/10 * * * ?"

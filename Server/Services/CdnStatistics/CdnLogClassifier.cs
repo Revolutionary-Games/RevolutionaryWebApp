@@ -247,12 +247,22 @@ public partial class CdnLogClassifier
         return path;
     }
 
-    public bool IsOwnHost(string? host, string? requestHost = null)
+    /// <summary>
+    ///   Checks if a (referrer) host is internal, i.e. one of the zone's own hosts or a globally configured own
+    ///   host
+    /// </summary>
+    /// <param name="host">The host to check (lowercase)</param>
+    /// <param name="zoneHosts">The hosts of the zone the request was made to</param>
+    /// <returns>True if internal</returns>
+    public bool IsOwnHost(string? host, IEnumerable<string>? zoneHosts = null)
     {
         if (string.IsNullOrEmpty(host))
             return false;
 
-        return ownHosts.Contains(host) || (requestHost != null && host == requestHost.ToLowerInvariant());
+        if (ownHosts.Contains(host))
+            return true;
+
+        return zoneHosts != null && zoneHosts.Any(h => host.Equals(h.Trim(), StringComparison.OrdinalIgnoreCase));
     }
 
     public CdnRequestKind ClassifyRequest(CdnZoneType zoneType, string path, int statusCode)
@@ -273,6 +283,12 @@ public partial class CdnLogClassifier
         {
             if (path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                 return CdnRequestKind.Asset;
+        }
+
+        foreach (var prefix in settings.NonPagePathPrefixes)
+        {
+            if (path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                return CdnRequestKind.Other;
         }
 
         var lastSegmentStart = path.LastIndexOf('/');

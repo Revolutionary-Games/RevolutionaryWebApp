@@ -76,6 +76,7 @@ public class WebsiteStatisticsController : Controller
             {
                 PullZoneId = z.Id,
                 Name = string.IsNullOrWhiteSpace(z.Name) ? z.Id.ToString() : z.Name,
+                Host = z.DisplayHost,
                 ZoneType = z.Type,
                 FetchedUntil = state?.FetchedUntil,
                 LastSuccessAt = state?.LastSuccessAt,
@@ -87,12 +88,16 @@ public class WebsiteStatisticsController : Controller
         }).ToList();
     }
 
+    /// <summary>
+    ///   Gets the statistics overview of a zone (or with <see cref="CdnZoneInfoDTO.AllWebsiteZonesId"/> all
+    ///   website zones combined)
+    /// </summary>
     [HttpGet("{zoneId:long}/summary")]
     public async Task<ActionResult<WebsiteStatsSummaryDTO>> GetSummary([Required] long zoneId,
         [Required] DateOnly from, [Required] DateOnly to)
     {
-        var zone = settings.GetZone(zoneId);
-        if (zone == null)
+        var zones = ResolveZones(zoneId);
+        if (zones == null)
             return NotFound("Unknown zone");
 
         var rangeError = CheckRange(from, to);
@@ -100,10 +105,7 @@ public class WebsiteStatisticsController : Controller
             return BadRequest(rangeError);
 
         var days = to.DayNumber - from.DayNumber + 1;
-
-        // A single day is compared to the same weekday on the previous week, longer ranges to the previous period
-        var previousFrom = days == 1 ? from.AddDays(-7) : from.AddDays(-days);
-        var previousTo = previousFrom.AddDays(days - 1);
+        var (previousFrom, previousTo) = GetPreviousRange(from, to);
 
         var result = new WebsiteStatsSummaryDTO
         {
@@ -113,28 +115,37 @@ public class WebsiteStatisticsController : Controller
             Hourly = days == 1,
         };
 
-        var (current, currentDays) = await GetDailyData(zone, from, to);
-        var (previous, _) = await GetDailyData(zone, previousFrom, previousTo);
+        var current = CreateEmptyDays(from, to);
+        var previous = CreateEmptyDays(previousFrom, previousTo);
+        List<WebsiteStatsPointDTO>? hourly = null;
+        List<WebsiteStatsPointDTO>? previousHourly = null;
+
+        foreach (var zone in zones)
+        {
+            var (zoneCurrent, zoneLive) = await GetDailyData(zone, from, to);
+            var (zonePrevious, _) = await GetDailyData(zone, previousFrom, previousTo);
+
+            MergeDays(current, zoneCurrent);
+            MergeDays(previous, zonePrevious);
+
+            if (zoneLive.Count > 0)
+                result.IncludesLiveData = true;
+
+            if (days == 1)
+            {
+                hourly = SumSeries(hourly, await GetHourlySeries(zone, from, zoneLive.GetValueOrDefault(from)));
+                previousHourly = SumSeries(previousHourly, await GetHourlySeries(zone, previousFrom, null));
+            }
+        }
 
         result.DaysWithData = current.Count(d => d.Value != null);
-        result.IncludesLiveData = currentDays.Any(d => d.Value != null);
-
-        foreach (var (_, stats) in current)
-        {
-            if (stats != null)
-                result.Current.Add(stats);
-        }
-
-        foreach (var (_, stats) in previous)
-        {
-            if (stats != null)
-                result.Previous.Add(stats);
-        }
+        result.Current = SumDays(current);
+        result.Previous = SumDays(previous);
 
         if (days == 1)
         {
-            result.Series = await GetHourlySeries(zone, from, currentDays.GetValueOrDefault(from));
-            result.PreviousSeries = await GetHourlySeries(zone, previousFrom, null);
+            result.Series = hourly ?? new List<WebsiteStatsPointDTO>();
+            result.PreviousSeries = previousHourly ?? new List<WebsiteStatsPointDTO>();
         }
         else
         {
@@ -145,45 +156,90 @@ public class WebsiteStatisticsController : Controller
         return result;
     }
 
+    /// <summary>
+    ///   Gets the main statistics of each website zone separately so that they can be compared
+    /// </summary>
+    [HttpGet("comparison")]
+    public async Task<ActionResult<List<WebsiteStatsZoneComparisonDTO>>> GetComparison([Required] DateOnly from,
+        [Required] DateOnly to)
+    {
+        var rangeError = CheckRange(from, to);
+        if (rangeError != null)
+            return BadRequest(rangeError);
+
+        var (previousFrom, previousTo) = GetPreviousRange(from, to);
+
+        var result = new List<WebsiteStatsZoneComparisonDTO>();
+
+        foreach (var zone in settings.Zones.Where(z => z.Type == CdnZoneType.Website))
+        {
+            var (current, live) = await GetDailyData(zone, from, to);
+            var (previous, _) = await GetDailyData(zone, previousFrom, previousTo);
+
+            result.Add(new WebsiteStatsZoneComparisonDTO
+            {
+                PullZoneId = zone.Id,
+                Name = string.IsNullOrWhiteSpace(zone.Name) ? zone.DisplayHost : zone.Name,
+                Host = zone.DisplayHost,
+                Current = SumDays(current),
+                Previous = SumDays(previous),
+                IncludesLiveData = live.Count > 0,
+            });
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    ///   Gets a top list. When getting combined statistics of multiple zones, paths are prefixed with the zone
+    ///   host to tell them apart.
+    /// </summary>
     [HttpGet("{zoneId:long}/top")]
     public async Task<ActionResult<List<WebsiteStatsTopEntryDTO>>> GetTop([Required] long zoneId,
         [Required] WebsiteStatDimension dimension, [Required] DateOnly from, [Required] DateOnly to,
         [Range(1, 250)] int count = 20)
     {
-        var zone = settings.GetZone(zoneId);
-        if (zone == null)
+        var zones = ResolveZones(zoneId);
+        if (zones == null)
             return NotFound("Unknown zone");
 
         var rangeError = CheckRange(from, to);
         if (rangeError != null)
             return BadRequest(rangeError);
 
-        var entries = await database.WebsiteDailyDimensionStats.AsNoTracking()
-            .Where(s => s.PullZoneId == zoneId && s.Dimension == dimension && s.Date >= from && s.Date <= to)
-            .GroupBy(s => s.Key)
-            .Select(g => new WebsiteStatsTopEntryDTO
+        bool prefixWithHost = zones.Count > 1 && IsPathDimension(dimension);
+        var zoneIds = zones.Select(z => z.Id).ToList();
+
+        var stored = await database.WebsiteDailyDimensionStats.AsNoTracking()
+            .Where(s => zoneIds.Contains(s.PullZoneId) && s.Dimension == dimension && s.Date >= from &&
+                s.Date <= to)
+            .GroupBy(s => new { s.PullZoneId, s.Key })
+            .Select(g => new
             {
-                Key = g.Key,
+                g.Key.PullZoneId,
+                g.Key.Key,
                 Count = g.Sum(s => s.Count),
                 Visitors = g.Sum(s => s.Visitors),
             })
-            .ToDictionaryAsync(e => e.Key);
+            .ToListAsync();
 
-        foreach (var (_, live) in await GetLiveDays(zone, from, to))
+        var entries = new Dictionary<string, WebsiteStatsTopEntryDTO>();
+
+        foreach (var row in stored)
         {
-            if (!live.Dimensions.TryGetValue(dimension, out var values))
-                continue;
+            var zone = zones.First(z => z.Id == row.PullZoneId);
+            AddTopEntry(entries, prefixWithHost ? zone.DisplayHost + row.Key : row.Key, row.Count, row.Visitors);
+        }
 
-            foreach (var (key, value) in values)
+        foreach (var zone in zones)
+        {
+            foreach (var (_, live) in await GetLiveDays(zone, from, to))
             {
-                if (!entries.TryGetValue(key, out var entry))
-                {
-                    entry = new WebsiteStatsTopEntryDTO { Key = key };
-                    entries[key] = entry;
-                }
+                if (!live.Dimensions.TryGetValue(dimension, out var values))
+                    continue;
 
-                entry.Count += value.Count;
-                entry.Visitors += value.Visitors;
+                foreach (var (key, value) in values)
+                    AddTopEntry(entries, prefixWithHost ? zone.DisplayHost + key : key, value.Count, value.Visitors);
             }
         }
 
@@ -198,16 +254,18 @@ public class WebsiteStatisticsController : Controller
     public async Task<ActionResult<List<PageViewStatDTO>>> GetPageViews([Required] long zoneId,
         [Required] DateOnly from, [Required] DateOnly to, [Range(1, 500)] int count = 50)
     {
-        var zone = settings.GetZone(zoneId);
-        if (zone == null)
+        var zones = ResolveZones(zoneId);
+        if (zones == null)
             return NotFound("Unknown zone");
 
         var rangeError = CheckRange(from, to);
         if (rangeError != null)
             return BadRequest(rangeError);
 
+        var zoneIds = zones.Select(z => z.Id).ToList();
+
         var views = await database.PageDailyViews.AsNoTracking()
-            .Where(v => v.PullZoneId == zoneId && v.Date >= from && v.Date <= to)
+            .Where(v => zoneIds.Contains(v.PullZoneId) && v.Date >= from && v.Date <= to)
             .GroupBy(v => v.VersionedPageId)
             .Select(g => new
             {
@@ -242,21 +300,26 @@ public class WebsiteStatisticsController : Controller
     [HttpGet("{zoneId:long}/monthly")]
     public async Task<ActionResult<List<WebsiteMonthlyStatsDTO>>> GetMonthly([Required] long zoneId)
     {
-        if (settings.GetZone(zoneId) == null)
+        var zones = ResolveZones(zoneId);
+        if (zones == null)
             return NotFound("Unknown zone");
 
-        var months = await database.WebsiteMonthlyStats.AsNoTracking().Where(m => m.PullZoneId == zoneId)
-            .OrderByDescending(m => m.Month).ToListAsync();
+        var zoneIds = zones.Select(z => z.Id).ToList();
 
-        return months.Select(m =>
+        var months = await database.WebsiteMonthlyStats.AsNoTracking().Where(m => zoneIds.Contains(m.PullZoneId))
+            .ToListAsync();
+
+        return months.GroupBy(m => m.Month).OrderByDescending(g => g.Key).Select(g =>
         {
             var dto = new WebsiteMonthlyStatsDTO
             {
-                Month = m.Month,
-                Days = m.Days,
+                Month = g.Key,
+                Days = g.Max(m => m.Days),
             };
 
-            m.CopyCountersTo(dto.Counters);
+            foreach (var month in g)
+                dto.Counters.Add(ToDTO(month));
+
             return dto;
         }).ToList();
     }
@@ -270,6 +333,95 @@ public class WebsiteStatisticsController : Controller
             return $"Range is too long, max is {MaxRangeDays} days";
 
         return null;
+    }
+
+    /// <summary>
+    ///   A single day is compared to the same weekday on the previous week, longer ranges to the previous period
+    /// </summary>
+    private static (DateOnly From, DateOnly To) GetPreviousRange(DateOnly from, DateOnly to)
+    {
+        var days = to.DayNumber - from.DayNumber + 1;
+        var previousFrom = days == 1 ? from.AddDays(-7) : from.AddDays(-days);
+        return (previousFrom, previousFrom.AddDays(days - 1));
+    }
+
+    private static bool IsPathDimension(WebsiteStatDimension dimension)
+    {
+        return dimension is WebsiteStatDimension.Page or WebsiteStatDimension.EntryPage or
+            WebsiteStatDimension.ExitPage or WebsiteStatDimension.NotFoundPath;
+    }
+
+    private static void AddTopEntry(Dictionary<string, WebsiteStatsTopEntryDTO> entries, string key, long count,
+        long visitors)
+    {
+        if (!entries.TryGetValue(key, out var entry))
+        {
+            entry = new WebsiteStatsTopEntryDTO { Key = key };
+            entries[key] = entry;
+        }
+
+        entry.Count += count;
+        entry.Visitors += visitors;
+    }
+
+    private static SortedDictionary<DateOnly, WebsiteStatsCountersDTO?> CreateEmptyDays(DateOnly from, DateOnly to)
+    {
+        var result = new SortedDictionary<DateOnly, WebsiteStatsCountersDTO?>();
+
+        for (var day = from; day <= to; day = day.AddDays(1))
+            result[day] = null;
+
+        return result;
+    }
+
+    private static void MergeDays(SortedDictionary<DateOnly, WebsiteStatsCountersDTO?> target,
+        SortedDictionary<DateOnly, WebsiteStatsCountersDTO?> source)
+    {
+        foreach (var (day, stats) in source)
+        {
+            if (stats == null)
+                continue;
+
+            var existing = target.GetValueOrDefault(day);
+            if (existing == null)
+            {
+                existing = new WebsiteStatsCountersDTO();
+                target[day] = existing;
+            }
+
+            existing.Add(stats);
+        }
+    }
+
+    private static WebsiteStatsCountersDTO SumDays(SortedDictionary<DateOnly, WebsiteStatsCountersDTO?> days)
+    {
+        var result = new WebsiteStatsCountersDTO();
+
+        foreach (var (_, stats) in days)
+        {
+            if (stats != null)
+                result.Add(stats);
+        }
+
+        return result;
+    }
+
+    private static List<WebsiteStatsPointDTO> SumSeries(List<WebsiteStatsPointDTO>? target,
+        List<WebsiteStatsPointDTO> source)
+    {
+        if (target == null)
+            return source;
+
+        for (int i = 0; i < target.Count && i < source.Count; ++i)
+        {
+            target[i].PageViews += source[i].PageViews;
+            target[i].Visitors += source[i].Visitors;
+            target[i].Requests += source[i].Requests;
+            target[i].BytesSent += source[i].BytesSent;
+            target[i].BotRequests += source[i].BotRequests;
+        }
+
+        return target;
     }
 
     private static WebsiteStatsPointDTO ToPoint(DateOnly day, WebsiteStatsCountersDTO? stats)
@@ -293,17 +445,30 @@ public class WebsiteStatisticsController : Controller
     }
 
     /// <summary>
+    ///   Gets the zones to show statistics for
+    /// </summary>
+    /// <returns>The zones or null if the ID is not valid</returns>
+    private List<CdnZoneSettings>? ResolveZones(long zoneId)
+    {
+        if (zoneId == CdnZoneInfoDTO.AllWebsiteZonesId)
+        {
+            var websites = settings.Zones.Where(z => z.Type == CdnZoneType.Website).ToList();
+            return websites.Count > 0 ? websites : null;
+        }
+
+        var zone = settings.GetZone(zoneId);
+        return zone == null ? null : [zone];
+    }
+
+    /// <summary>
     ///   Gets per day counters for a range. Days that are not aggregated yet are calculated live.
     /// </summary>
     /// <returns>Data for each day (null if no data) and the live calculated days</returns>
     private async Task<(SortedDictionary<DateOnly, WebsiteStatsCountersDTO?> Days,
-        Dictionary<DateOnly, CdnAggregationResult?> Live)> GetDailyData(CdnZoneSettings zone, DateOnly from,
+        Dictionary<DateOnly, CdnAggregationResult> Live)> GetDailyData(CdnZoneSettings zone, DateOnly from,
         DateOnly to)
     {
-        var result = new SortedDictionary<DateOnly, WebsiteStatsCountersDTO?>();
-
-        for (var day = from; day <= to; day = day.AddDays(1))
-            result[day] = null;
+        var result = CreateEmptyDays(from, to);
 
         var stored = await database.WebsiteDailyStats.AsNoTracking()
             .Where(s => s.PullZoneId == zone.Id && s.Date >= from && s.Date <= to).ToListAsync();
@@ -316,7 +481,7 @@ public class WebsiteStatisticsController : Controller
         foreach (var (day, data) in live)
             result[day] = ToDTO(data.Counters);
 
-        return (result, live.ToDictionary(p => p.Key, p => (CdnAggregationResult?)p.Value));
+        return (result, live);
     }
 
     private async Task<List<WebsiteStatsPointDTO>> GetHourlySeries(CdnZoneSettings zone, DateOnly day,
@@ -387,8 +552,7 @@ public class WebsiteStatisticsController : Controller
                 var start = day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
                 logger.LogDebug("Calculating live CDN statistics for zone {ZoneId} for {Day}", zone.Id, day);
 
-                return await aggregation.AggregateRange(zone.Id, zone.Type, start, start.AddDays(1),
-                    CancellationToken.None);
+                return await aggregation.AggregateRange(zone, start, start.AddDays(1), CancellationToken.None);
             });
 
             if (data != null)

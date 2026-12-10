@@ -20,7 +20,7 @@ public class CdnDayAggregator
     private readonly CdnLogClassifier classifier;
     private readonly CdnLogSettings settings;
     private readonly CdnZoneType zoneType;
-    private readonly string? zoneHost;
+    private readonly IReadOnlyCollection<string> zoneHosts;
     private readonly IReadOnlyDictionary<long, CdnUserAgent> userAgents;
     private readonly IReadOnlyDictionary<int, string> networks;
     private readonly IReadOnlySet<string> suspiciousFingerprints;
@@ -37,20 +37,20 @@ public class CdnDayAggregator
     /// <param name="classifier">Classifier for checking hosts and browsers</param>
     /// <param name="settings">Configuration</param>
     /// <param name="zoneType">Type of the zone the data is from</param>
-    /// <param name="zoneHost">Primary host of the zone (for detecting internal referrers)</param>
+    /// <param name="zoneHosts">Hosts of the zone (for detecting internal referrers)</param>
     /// <param name="userAgents">Info about all user agents referenced by the rows</param>
     /// <param name="networks">ASN names</param>
     /// <param name="suspiciousFingerprints">
-    ///   TLS fingerprints that are seen with so many user agents that they are considered to be bots
+    ///   TLS fingerprints that are used by clients pretending to be different browsers, these are considered bots
     /// </param>
     public CdnDayAggregator(CdnLogClassifier classifier, CdnLogSettings settings, CdnZoneType zoneType,
-        string? zoneHost, IReadOnlyDictionary<long, CdnUserAgent> userAgents, IReadOnlyDictionary<int, string> networks,
-        IReadOnlySet<string> suspiciousFingerprints)
+        IReadOnlyCollection<string> zoneHosts, IReadOnlyDictionary<long, CdnUserAgent> userAgents,
+        IReadOnlyDictionary<int, string> networks, IReadOnlySet<string> suspiciousFingerprints)
     {
         this.classifier = classifier;
         this.settings = settings;
         this.zoneType = zoneType;
-        this.zoneHost = zoneHost;
+        this.zoneHosts = zoneHosts;
         this.userAgents = userAgents;
         this.networks = networks;
         this.suspiciousFingerprints = suspiciousFingerprints;
@@ -356,7 +356,7 @@ public class CdnDayAggregator
         {
             result.AddDimension(WebsiteStatDimension.ReferrerHost, CdnLogClassifier.DirectReferrer, 1, 1);
         }
-        else if (classifier.IsOwnHost(referrerHost, zoneHost))
+        else if (classifier.IsOwnHost(referrerHost, zoneHosts))
         {
             result.AddDimension(WebsiteStatDimension.ReferrerHost, CdnLogClassifier.InternalReferrer, 1, 1);
         }

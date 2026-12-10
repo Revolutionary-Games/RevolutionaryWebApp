@@ -1,6 +1,7 @@
 namespace RevolutionaryWebApp.Server.Services.CdnStatistics;
 
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using Microsoft.Extensions.Configuration;
 using Shared.Models.Enums;
@@ -42,7 +43,9 @@ public class CdnLogSettings
     public int SessionTimeoutMinutes { get; set; } = 30;
 
     /// <summary>
-    ///   Our own hosts. Referrers from these are counted as internal navigation.
+    ///   Extra hosts that are counted as internal navigation for all zones (for example an apex domain that
+    ///   redirects to www). Each zone's own <see cref="CdnZoneSettings.Hosts"/> are always internal. Hosts of our
+    ///   other sites (like the forums or the other zones) should not be put here so that they show up as referrers.
     /// </summary>
     public List<string> OwnHosts { get; set; } = new();
 
@@ -50,6 +53,12 @@ public class CdnLogSettings
     ///   Path prefixes that are always static assets and not pages
     /// </summary>
     public List<string> AssetPathPrefixes { get; set; } = new();
+
+    /// <summary>
+    ///   Path prefixes of non-page requests that don't have a file extension, like API calls done from JavaScript
+    ///   (for example wiki search suggestions). These are not counted as page views.
+    /// </summary>
+    public List<string> NonPagePathPrefixes { get; set; } = new();
 
     /// <summary>
     ///   Paths (prefixes) that are RSS / Atom feeds
@@ -113,12 +122,41 @@ public class CdnZoneSettings
     public CdnZoneType Type { get; set; }
 
     /// <summary>
-    ///   If set, page views are matched to CMS pages with permalinks under this path (for example "/" or "/wiki/")
+    ///   Hosts served by this zone, the first one is the primary one. Referrers from these are counted as internal
+    ///   navigation. The primary host is also used to tell apart paths of different zones in combined statistics.
     /// </summary>
-    public string? PageBasePath { get; set; }
+    public List<string> Hosts { get; set; } = new();
 
     /// <summary>
-    ///   Types of CMS pages served by this zone
+    ///   How page view paths are matched to CMS pages. For example the main site has pages and posts directly
+    ///   under "/" and the wiki has wiki pages under "/wiki/".
+    /// </summary>
+    public List<CdnPageMapping> PageMappings { get; set; } = new();
+
+    /// <summary>
+    ///   Name used to identify this zone in combined statistics
+    /// </summary>
+    public string DisplayHost
+    {
+        get
+        {
+            if (Hosts.Count > 0)
+                return Hosts[0];
+
+            return string.IsNullOrWhiteSpace(Name) ? Id.ToString(CultureInfo.InvariantCulture) : Name;
+        }
+    }
+}
+
+public class CdnPageMapping
+{
+    /// <summary>
+    ///   Path under which the pages are, for example "/" or "/wiki/"
+    /// </summary>
+    public string BasePath { get; set; } = "/";
+
+    /// <summary>
+    ///   Types of CMS pages served under <see cref="BasePath"/>
     /// </summary>
     public List<PageType> PageTypes { get; set; } = new();
 }

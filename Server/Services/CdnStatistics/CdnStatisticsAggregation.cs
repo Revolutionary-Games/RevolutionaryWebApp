@@ -29,15 +29,16 @@ public class CdnStatisticsAggregation
     /// <summary>
     ///   Aggregates all request logs of a zone in a time range
     /// </summary>
-    /// <param name="pullZoneId">Zone to aggregate</param>
-    /// <param name="zoneType">Type of the zone</param>
+    /// <param name="zone">Zone to aggregate</param>
     /// <param name="from">Start time (inclusive)</param>
     /// <param name="to">End time (exclusive)</param>
     /// <param name="cancellationToken">Cancellation</param>
     /// <returns>The aggregated statistics</returns>
-    public async Task<CdnAggregationResult> AggregateRange(long pullZoneId, CdnZoneType zoneType, DateTime from,
-        DateTime to, CancellationToken cancellationToken)
+    public async Task<CdnAggregationResult> AggregateRange(CdnZoneSettings zone, DateTime from, DateTime to,
+        CancellationToken cancellationToken)
     {
+        var pullZoneId = zone.Id;
+
         var rows = database.CdnRequestLogs.AsNoTracking()
             .Where(r => r.PullZoneId == pullZoneId && r.Timestamp >= from && r.Timestamp < to);
 
@@ -63,7 +64,7 @@ public class CdnStatisticsAggregation
         var networks = await database.CdnNetworks.AsNoTracking().Where(n => asns.Contains(n.Asn))
             .ToDictionaryAsync(n => n.Asn, n => n.Name, cancellationToken);
 
-        var aggregator = new CdnDayAggregator(classifier, settings, zoneType, null, userAgents, networks,
+        var aggregator = new CdnDayAggregator(classifier, settings, zone.Type, zone.Hosts, userAgents, networks,
             suspiciousFingerprints);
 
         var stream = rows.OrderBy(r => r.VisitorHash).ThenBy(r => r.Timestamp)

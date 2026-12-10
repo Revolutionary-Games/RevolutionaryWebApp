@@ -61,7 +61,8 @@ public class AggregateCDNDailyStatsJob : IJob
 
         var result = new Dictionary<string, long>(StringComparer.Ordinal);
 
-        foreach (var (id, permalink) in pages)
+        // The index page is preferred for the base path as that is what is shown there (if it exists)
+        foreach (var (id, permalink) in pages.OrderByDescending(p => p.Permalink == AppInfo.IndexPermalinkName))
         {
             result.TryAdd(CdnLogClassifier.NormalizePagePath(basePath + permalink).ToLowerInvariant(), id);
 
@@ -106,7 +107,7 @@ public class AggregateCDNDailyStatsJob : IJob
         var dayStart = day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
         var dayEnd = dayStart.AddDays(1);
 
-        var result = await aggregation.AggregateRange(zone.Id, zone.Type, dayStart, dayEnd, cancellationToken);
+        var result = await aggregation.AggregateRange(zone, dayStart, dayEnd, cancellationToken);
 
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
 
@@ -215,20 +216,28 @@ public class AggregateCDNDailyStatsJob : IJob
     private async Task AddPageViews(CdnZoneSettings zone, DateOnly day, CdnAggregationResult result,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrEmpty(zone.PageBasePath) || zone.PageTypes.Count < 1 ||
-            !result.Dimensions.TryGetValue(WebsiteStatDimension.Page, out var pageCounts))
-        {
-            return;
-        }
+        var mappings = zone.PageMappings.Where(m => m.PageTypes.Count > 0).ToList();
 
-        var types = zone.PageTypes;
+        if (mappings.Count < 1 || !result.Dimensions.TryGetValue(WebsiteStatDimension.Page, out var pageCounts))
+            return;
+
+        var types = mappings.SelectMany(m => m.PageTypes).Distinct().ToList();
 
         // Only a single query is needed to map all the paths to pages
         var pages = await database.VersionedPages.AsNoTracking()
             .Where(p => !p.Deleted && p.Permalink != null && types.Contains(p.Type))
-            .Select(p => new { p.Id, p.Permalink }).ToListAsync(cancellationToken);
+            .Select(p => new { p.Id, p.Permalink, p.Type }).ToListAsync(cancellationToken);
 
-        var lookup = BuildPagePathLookup(zone.PageBasePath, pages.Select(p => (p.Id, p.Permalink!)));
+        var lookup = new Dictionary<string, long>(StringComparer.Ordinal);
+
+        foreach (var mapping in mappings)
+        {
+            var mappingLookup = BuildPagePathLookup(mapping.BasePath,
+                pages.Where(p => mapping.PageTypes.Contains(p.Type)).Select(p => (p.Id, p.Permalink!)));
+
+            foreach (var (path, id) in mappingLookup)
+                lookup.TryAdd(path, id);
+        }
 
         var views = new Dictionary<long, PageDailyViews>();
 

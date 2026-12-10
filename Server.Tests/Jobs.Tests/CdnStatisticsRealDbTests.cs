@@ -21,6 +21,7 @@ using Server.Models.Pages;
 using Server.Services;
 using Server.Services.CdnStatistics;
 using Services.Tests;
+using Shared.Models;
 using Shared.Models.Enums;
 using Shared.Models.Pages;
 using TestUtilities.Utilities;
@@ -34,6 +35,7 @@ public sealed class CdnStatisticsRealDbTests : IClassFixture<RealUnitTestDatabas
 {
     private const long WebsiteZoneId = 2054886;
     private const long DownloadZoneId = 146721;
+    private const long WikiZoneId = 3000001;
 
     private const string ChromeAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
         "(KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36";
@@ -81,8 +83,11 @@ public sealed class CdnStatisticsRealDbTests : IClassFixture<RealUnitTestDatabas
                 Id = WebsiteZoneId,
                 Name = "www",
                 Type = CdnZoneType.Website,
-                PageBasePath = "/",
-                PageTypes = [PageType.NormalPage, PageType.Post],
+                Hosts = ["www.revolutionarygamesstudio.com"],
+                PageMappings =
+                [
+                    new CdnPageMapping { BasePath = "/", PageTypes = [PageType.NormalPage, PageType.Post] },
+                ],
             });
             var classifier = new CdnLogClassifier(settings);
 
@@ -235,6 +240,268 @@ public sealed class CdnStatisticsRealDbTests : IClassFixture<RealUnitTestDatabas
             await database.PageDailyViews.Where(v => v.VersionedPageId == newsPage.Id || v.VersionedPageId == post.Id)
                 .ExecuteDeleteAsync();
             await database.VersionedPages.Where(p => p.Id == newsPage.Id || p.Id == post.Id).ExecuteDeleteAsync();
+            await ClearCdnData(database);
+        }
+    }
+
+    /// <summary>
+    ///   Many people can share the same (partially anonymized) address because of carrier grade NAT. Clients with
+    ///   different user agents must be counted as separate visitors with separate sessions.
+    /// </summary>
+    [Fact]
+    public async Task SharedAddress_DifferentUserAgents_AreSeparateVisitors()
+    {
+        var database = fixture.Database;
+        await ClearCdnData(database);
+
+        try
+        {
+            var settings = CreateSettings(new CdnZoneSettings
+            {
+                Id = WebsiteZoneId,
+                Name = "www",
+                Type = CdnZoneType.Website,
+                Hosts = ["www.revolutionarygamesstudio.com"],
+            });
+            var classifier = new CdnLogClassifier(settings);
+
+            var day = DateTime.UtcNow.Date.AddDays(-1);
+            var time = day.AddHours(12);
+
+            // A carrier grade NAT address shared by multiple people
+            const string sharedAddress = "100.64.12.34";
+            const string olderChrome = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36";
+
+            var entries = new List<BunnyLogEntry>();
+
+            // The requests are interleaved in time like they would be in reality
+            for (int i = 0; i < 3; ++i)
+            {
+                var offset = TimeSpan.FromMinutes(i * 2);
+                entries.Add(Entry(WebsiteZoneId, time + offset, i == 0 ? "/" : $"/page{i}", ChromeAgent,
+                    sharedAddress, "-"));
+                entries.Add(Entry(WebsiteZoneId, time + offset + TimeSpan.FromSeconds(10), "/fontawesome/a.woff2",
+                    ChromeAgent, sharedAddress, "-"));
+                entries.Add(Entry(WebsiteZoneId, time + offset + TimeSpan.FromSeconds(20), "/", FirefoxAgent,
+                    sharedAddress, "https://www.google.com/"));
+                entries.Add(Entry(WebsiteZoneId, time + offset + TimeSpan.FromSeconds(21), "/fontawesome/a.woff2",
+                    FirefoxAgent, sharedAddress, "-"));
+            }
+
+            entries.Add(Entry(WebsiteZoneId, time.AddMinutes(1), "/", olderChrome, sharedAddress, "-"));
+            entries.Add(Entry(WebsiteZoneId, time.AddMinutes(1).AddSeconds(1), "/fontawesome/a.woff2", olderChrome,
+                sharedAddress, "-"));
+
+            await CreateFetchJob(database, settings, classifier, entries).Execute(CancellationToken.None);
+
+            var distinctVisitors = await database.CdnRequestLogs.Select(r => r.VisitorHash).Distinct().CountAsync();
+            Assert.Equal(3, distinctVisitors);
+
+            var aggregation = new CdnStatisticsAggregation(database, settings, classifier);
+            await new AggregateCDNDailyStatsJob(new XunitLogger<AggregateCDNDailyStatsJob>(output), database,
+                settings, aggregation, Substitute.For<IBackgroundJobClient>()).Execute(CancellationToken.None);
+
+            var date = DateOnly.FromDateTime(day);
+            var daily = await database.WebsiteDailyStats.AsNoTracking()
+                .FirstAsync(s => s.PullZoneId == WebsiteZoneId && s.Date == date);
+
+            Assert.Equal(3, daily.Visitors);
+            Assert.Equal(7, daily.PageViews);
+            Assert.Equal(3, daily.Sessions);
+
+            // Only the older Chrome had a single page view, the Firefox user reloaded the front page a few times
+            Assert.Equal(1, daily.BouncedSessions);
+            Assert.Equal(0, daily.BotVisitors);
+
+            var front = await database.WebsiteDailyDimensionStats.AsNoTracking().FirstAsync(d =>
+                d.PullZoneId == WebsiteZoneId && d.Dimension == WebsiteStatDimension.Page && d.Key == "/");
+            Assert.Equal(5, front.Count);
+            Assert.Equal(3, front.Visitors);
+
+            // The Firefox user's session has its own referrer
+            var google = await database.WebsiteDailyDimensionStats.AsNoTracking().FirstAsync(d =>
+                d.PullZoneId == WebsiteZoneId && d.Dimension == WebsiteStatDimension.ReferrerHost &&
+                d.Key == "www.google.com");
+            Assert.Equal(1, google.Count);
+        }
+        finally
+        {
+            database.ChangeTracker.Clear();
+            await ClearCdnData(database);
+        }
+    }
+
+    [Fact]
+    public async Task WikiAndMainSite_AreCountedSeparatelyAndCombined()
+    {
+        var database = fixture.Database;
+        await ClearCdnData(database);
+
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+        var mainPage = new VersionedPage($"Main {suffix}")
+        {
+            Type = PageType.NormalPage,
+            Visibility = PageVisibility.Public,
+            Permalink = $"about-{suffix}",
+        };
+        var wikiPage = new VersionedPage($"Wiki {suffix}")
+        {
+            Type = PageType.WikiPage,
+            Visibility = PageVisibility.Public,
+            Permalink = $"Organelle_{suffix}",
+        };
+
+        // A normal page with a same permalink as the wiki page must not be matched to wiki paths
+        var conflictingPage = new VersionedPage($"Conflicting {suffix}")
+        {
+            Type = PageType.NormalPage,
+            Visibility = PageVisibility.Public,
+            Permalink = $"Organelle_{suffix}",
+        };
+        await database.VersionedPages.AddRangeAsync(mainPage, wikiPage, conflictingPage);
+        await database.SaveChangesAsync();
+
+        try
+        {
+            var mainZone = new CdnZoneSettings
+            {
+                Id = WebsiteZoneId,
+                Name = "Main website",
+                Type = CdnZoneType.Website,
+                Hosts = ["www.revolutionarygamesstudio.com"],
+                PageMappings =
+                [
+                    new CdnPageMapping { BasePath = "/", PageTypes = [PageType.NormalPage, PageType.Post] },
+                ],
+            };
+            var wikiZone = new CdnZoneSettings
+            {
+                Id = WikiZoneId,
+                Name = "Wiki",
+                Type = CdnZoneType.Website,
+                Hosts = ["wiki.revolutionarygamesstudio.com"],
+                PageMappings = [new CdnPageMapping { BasePath = "/wiki/", PageTypes = [PageType.WikiPage] }],
+            };
+
+            var settings = CreateSettings(mainZone, wikiZone);
+            var classifier = new CdnLogClassifier(settings);
+
+            var day = DateTime.UtcNow.Date.AddDays(-1);
+            var time = day.AddHours(9);
+
+            var mainEntries = new List<BunnyLogEntry>
+            {
+                Entry(WebsiteZoneId, time, $"/about-{suffix}", ChromeAgent, "81.2.3.4", "-"),
+                Entry(WebsiteZoneId, time.AddSeconds(1), "/fontawesome/a.woff2", ChromeAgent, "81.2.3.4", "-"),
+            };
+
+            var wikiEntries = new List<BunnyLogEntry>
+            {
+                // The same person continues from the main site to the wiki
+                Entry(WikiZoneId, time.AddSeconds(30), $"/wiki/Organelle_{suffix}", ChromeAgent, "81.2.3.4",
+                    $"https://www.revolutionarygamesstudio.com/about-{suffix}"),
+                Entry(WikiZoneId, time.AddSeconds(31), "/wiki.css", ChromeAgent, "81.2.3.4", "-"),
+
+                // Search suggestions while typing are not page views
+                Entry(WikiZoneId, time.AddSeconds(40), "/wiki/search/suggestions?q=nuc", ChromeAgent, "81.2.3.4",
+                    $"https://wiki.revolutionarygamesstudio.com/wiki/Organelle_{suffix}"),
+                Entry(WikiZoneId, time.AddSeconds(41), "/wiki/search/suggestions?q=nucl", ChromeAgent, "81.2.3.4",
+                    $"https://wiki.revolutionarygamesstudio.com/wiki/Organelle_{suffix}"),
+                Entry(WikiZoneId, time.AddSeconds(50), "/wiki/search?q=nucleus", ChromeAgent, "81.2.3.4",
+                    $"https://wiki.revolutionarygamesstudio.com/wiki/Organelle_{suffix}"),
+
+                // Another wiki only visitor
+                Entry(WikiZoneId, time.AddMinutes(5), $"/wiki/Organelle_{suffix}/", FirefoxAgent, "82.2.3.4",
+                    "https://www.google.com/"),
+                Entry(WikiZoneId, time.AddMinutes(5).AddSeconds(1), "/wiki.css", FirefoxAgent, "82.2.3.4", "-"),
+            };
+
+            await CreateFetchJob(database, settings, classifier, mainEntries, WebsiteZoneId)
+                .Execute(CancellationToken.None);
+            await CreateFetchJob(database, settings, classifier, wikiEntries, WikiZoneId)
+                .Execute(CancellationToken.None);
+
+            var aggregation = new CdnStatisticsAggregation(database, settings, classifier);
+            await new AggregateCDNDailyStatsJob(new XunitLogger<AggregateCDNDailyStatsJob>(output), database,
+                settings, aggregation, Substitute.For<IBackgroundJobClient>()).Execute(CancellationToken.None);
+
+            var date = DateOnly.FromDateTime(day);
+
+            var mainDaily = await database.WebsiteDailyStats.AsNoTracking()
+                .FirstAsync(s => s.PullZoneId == WebsiteZoneId && s.Date == date);
+            var wikiDaily = await database.WebsiteDailyStats.AsNoTracking()
+                .FirstAsync(s => s.PullZoneId == WikiZoneId && s.Date == date);
+
+            Assert.Equal(1, mainDaily.Visitors);
+            Assert.Equal(1, mainDaily.PageViews);
+            Assert.Equal(2, wikiDaily.Visitors);
+            Assert.Equal(3, wikiDaily.PageViews);
+
+            // Wiki page views are matched to the wiki page and main site views to the main site page
+            Assert.Equal(2, (await database.PageDailyViews.AsNoTracking()
+                .FirstAsync(v => v.VersionedPageId == wikiPage.Id && v.PullZoneId == WikiZoneId)).Views);
+            Assert.Equal(1, (await database.PageDailyViews.AsNoTracking()
+                .FirstAsync(v => v.VersionedPageId == mainPage.Id && v.PullZoneId == WebsiteZoneId)).Views);
+            Assert.False(await database.PageDailyViews.AnyAsync(v => v.VersionedPageId == conflictingPage.Id));
+
+            // Main site is shown as a referrer of the wiki as it is a different site
+            Assert.True(await database.WebsiteDailyDimensionStats.AnyAsync(d =>
+                d.PullZoneId == WikiZoneId && d.Dimension == WebsiteStatDimension.ReferrerHost &&
+                d.Key == "www.revolutionarygamesstudio.com"));
+
+            using var cache = new MemoryCache(new MemoryCacheOptions());
+            var controller = new WebsiteStatisticsController(
+                new XunitLogger<WebsiteStatisticsController>(output), database, settings, aggregation, cache);
+
+            // Separate comparison
+            var comparison = (await controller.GetComparison(date, date)).Value;
+            Assert.NotNull(comparison);
+            Assert.Equal(2, comparison.Count);
+            Assert.Equal(1, comparison.First(c => c.PullZoneId == WebsiteZoneId).Current.Visitors);
+            Assert.Equal(2, comparison.First(c => c.PullZoneId == WikiZoneId).Current.Visitors);
+            Assert.Equal("wiki.revolutionarygamesstudio.com",
+                comparison.First(c => c.PullZoneId == WikiZoneId).Host);
+
+            // Combined statistics
+            var combined = (await controller.GetSummary(CdnZoneInfoDTO.AllWebsiteZonesId, date, date)).Value;
+            Assert.NotNull(combined);
+            Assert.Equal(3, combined.Current.Visitors);
+            Assert.Equal(4, combined.Current.PageViews);
+            Assert.Equal(4, combined.Series.Sum(p => p.PageViews));
+
+            var combinedPages = (await controller.GetTop(CdnZoneInfoDTO.AllWebsiteZonesId,
+                WebsiteStatDimension.Page, date, date)).Value;
+            Assert.NotNull(combinedPages);
+            Assert.Contains(combinedPages, p => p.Key == $"wiki.revolutionarygamesstudio.com/wiki/Organelle_{suffix}");
+            Assert.Contains(combinedPages, p => p.Key == $"www.revolutionarygamesstudio.com/about-{suffix}");
+
+            // Non-path lists are merged without prefixes
+            var browsers = (await controller.GetTop(CdnZoneInfoDTO.AllWebsiteZonesId,
+                WebsiteStatDimension.Browser, date, date)).Value;
+            Assert.NotNull(browsers);
+            Assert.Equal(2, browsers.First(b => b.Key == "Chrome").Visitors);
+
+            var cmsPages = (await controller.GetPageViews(CdnZoneInfoDTO.AllWebsiteZonesId, date, date)).Value;
+            Assert.NotNull(cmsPages);
+            Assert.Contains(cmsPages, p => p.PageId == wikiPage.Id);
+            Assert.Contains(cmsPages, p => p.PageId == mainPage.Id);
+
+            var monthly = (await controller.GetMonthly(CdnZoneInfoDTO.AllWebsiteZonesId)).Value;
+            Assert.NotNull(monthly);
+            Assert.Equal(3, Assert.Single(monthly).Counters.Visitors);
+
+            // The single zone views only contain their own data
+            var wikiOnly = (await controller.GetSummary(WikiZoneId, date, date)).Value;
+            Assert.NotNull(wikiOnly);
+            Assert.Equal(2, wikiOnly.Current.Visitors);
+        }
+        finally
+        {
+            database.ChangeTracker.Clear();
+            var ids = new[] { mainPage.Id, wikiPage.Id, conflictingPage.Id };
+            await database.PageDailyViews.Where(v => ids.Contains(v.VersionedPageId)).ExecuteDeleteAsync();
+            await database.VersionedPages.Where(p => ids.Contains(p.Id)).ExecuteDeleteAsync();
             await ClearCdnData(database);
         }
     }
@@ -486,7 +753,7 @@ public sealed class CdnStatisticsRealDbTests : IClassFixture<RealUnitTestDatabas
     }
 
     private FetchCDNLogsJob CreateFetchJob(ApplicationDbContext database, CdnLogSettings settings,
-        CdnLogClassifier classifier, List<BunnyLogEntry> entries)
+        CdnLogClassifier classifier, List<BunnyLogEntry> entries, long? onlyZone = null)
     {
         var api = Substitute.For<IBunnyLogAPI>();
         api.Configured.Returns(true);
@@ -494,9 +761,9 @@ public sealed class CdnStatisticsRealDbTests : IClassFixture<RealUnitTestDatabas
         // Return everything only once per job to simulate the time windows
         bool returned = false;
         api.GetLogs(Arg.Any<long>(), Arg.Any<DateTime>(), Arg.Any<DateTime>(), Arg.Any<int>(),
-            Arg.Any<CancellationToken>()).Returns(_ =>
+            Arg.Any<CancellationToken>()).Returns(call =>
         {
-            if (returned)
+            if (returned || (onlyZone != null && call.ArgAt<long>(0) != onlyZone))
                 return new List<BunnyLogEntry>();
 
             returned = true;

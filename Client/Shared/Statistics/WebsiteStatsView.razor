@@ -24,12 +24,14 @@ else
 {
     <div class="d-flex flex-wrap gap-3 align-items-end mb-3">
         <div>
-            <label class="form-label" for="statsZoneSelect">Zone</label>
+            <label class="form-label" for="statsZoneSelect">Site</label>
             <select id="statsZoneSelect" class="form-select" value="@selectedZoneId"
                     @onchange="@(async e => await ZoneChanged(e))">
-                @foreach (var zone in zones)
+                @foreach (var zone in SelectableZones)
                 {
-                    <option value="@zone.PullZoneId">@zone.Name (@zone.ZoneType)</option>
+                    <option value="@zone.PullZoneId">
+                        @(zone.PullZoneId == CdnZoneInfoDTO.AllWebsiteZonesId ? zone.Name : $"{zone.Name} ({zone.ZoneType})")
+                    </option>
                 }
             </select>
         </div>
@@ -68,6 +70,64 @@ else
                 The latest day(s) are not aggregated yet. Their data is calculated live from the raw logs, is
                 updated every few minutes and is a bit less accurate.
             </p>
+        }
+
+        @if (IsCombined)
+        {
+            <p class="text-muted small">
+                Combined statistics add up the numbers of all websites. A visitor of multiple sites is counted
+                once per site, and in path lists the paths are prefixed with the site's host.
+            </p>
+        }
+
+        @if (comparison is { Count: > 1 })
+        {
+            <h5>Site comparison</h5>
+            <div class="table-responsive mb-3">
+                <table class="table table-sm">
+                    <thead>
+                    <tr>
+                        <th>Site</th>
+                        <th class="text-end">Visitors</th>
+                        <th class="text-end">Page views</th>
+                        <th class="text-end">Sessions</th>
+                        <th class="text-end">Bounce rate</th>
+                        <th class="text-end">Avg. session</th>
+                        <th class="text-end">Pages / session</th>
+                        <th class="text-end">Bandwidth</th>
+                        <th class="text-end">Bot traffic</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    @foreach (var site in comparison)
+                    {
+                        var c = site.Current;
+                        var p = site.Previous;
+                        <tr @key="site.PullZoneId"
+                            class="@(site.PullZoneId == selectedZoneId ? "table-active" : string.Empty)">
+                            <td>
+                                @site.Name
+                                <div class="text-muted small">@site.Host</div>
+                            </td>
+                            <td class="text-end">@N(c.Visitors) @Change(c.Visitors, p.Visitors)</td>
+                            <td class="text-end">@N(c.PageViews) @Change(c.PageViews, p.PageViews)</td>
+                            <td class="text-end">@N(c.Sessions) @Change(c.Sessions, p.Sessions)</td>
+                            <td class="text-end">@P(c.BounceRate) @Change(c.BounceRate, p.BounceRate, false)</td>
+                            <td class="text-end">
+                                @Duration(c.AverageSessionSeconds)
+                                @Change(c.AverageSessionSeconds, p.AverageSessionSeconds)
+                            </td>
+                            <td class="text-end">
+                                @c.PageViewsPerSession.ToString("0.0", CultureInfo.CurrentCulture)
+                                @Change(c.PageViewsPerSession, p.PageViewsPerSession)
+                            </td>
+                            <td class="text-end">@Bytes(c.BytesSent) @Change(c.BytesSent, p.BytesSent)</td>
+                            <td class="text-end">@P(c.BotShare) @Change(c.BotShare, p.BotShare, false)</td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
         }
 
         @if (summary.DaysWithData < 1)
@@ -373,7 +433,9 @@ else
     ];
 
     private List<CdnZoneInfoDTO>? zones;
+    private CdnZoneInfoDTO? combinedZone;
     private WebsiteStatsSummaryDTO? summary;
+    private List<WebsiteStatsZoneComparisonDTO>? comparison;
     private List<PageViewStatDTO>? pageViews;
     private List<WebsiteMonthlyStatsDTO>? monthly;
 
@@ -382,7 +444,24 @@ else
     private bool loadingSummary;
     private string? error;
 
-    private CdnZoneInfoDTO? SelectedZone => zones?.FirstOrDefault(z => z.PullZoneId == selectedZoneId);
+    private CdnZoneInfoDTO? SelectedZone => SelectableZones.FirstOrDefault(z => z.PullZoneId == selectedZoneId);
+
+    /// <summary>
+    ///   The configured zones and the combined website option (when there are multiple website zones)
+    /// </summary>
+    private IEnumerable<CdnZoneInfoDTO> SelectableZones
+    {
+        get
+        {
+            if (combinedZone != null)
+                yield return combinedZone;
+
+            foreach (var zone in zones ?? [])
+                yield return zone;
+        }
+    }
+
+    private bool IsCombined => selectedZoneId == CdnZoneInfoDTO.AllWebsiteZonesId;
 
     private List<TopListInfo> TopLists =>
         SelectedZone?.ZoneType == CdnZoneType.Download ? DownloadTopLists : WebsiteTopLists;
@@ -417,7 +496,18 @@ else
         if (zones == null || zones.Count < 1)
             return;
 
-        selectedZoneId = (zones.FirstOrDefault(z => z.ZoneType == CdnZoneType.Website) ?? zones[0]).PullZoneId;
+        if (zones.Count(z => z.ZoneType == CdnZoneType.Website) > 1)
+        {
+            combinedZone = new CdnZoneInfoDTO
+            {
+                PullZoneId = CdnZoneInfoDTO.AllWebsiteZonesId,
+                Name = "All websites (combined)",
+                ZoneType = CdnZoneType.Website,
+            };
+        }
+
+        selectedZoneId = (combinedZone ?? zones.FirstOrDefault(z => z.ZoneType == CdnZoneType.Website) ?? zones[0])
+            .PullZoneId;
         await LoadData();
     }
 
@@ -434,6 +524,36 @@ else
     private static string Bytes(long value)
     {
         return value >= GiB ? value.BytesToGiB() : value.BytesToMiB();
+    }
+
+    /// <summary>
+    ///   Small change indicator compared to the previous period
+    /// </summary>
+    private static RenderFragment Change(double current, double previous, bool higherIsBetter = true)
+    {
+        return builder =>
+        {
+            if (previous == 0)
+                return;
+
+            var change = (current - previous) / previous;
+
+            string cssClass;
+            if (Math.Abs(change) < 0.005)
+            {
+                cssClass = "text-muted";
+            }
+            else
+            {
+                cssClass = change > 0 == higherIsBetter ? "text-success" : "text-danger";
+            }
+
+            builder.OpenElement(0, "span");
+            builder.AddAttribute(1, "class", $"small {cssClass}");
+            builder.AddContent(2,
+                $"({(change >= 0 ? "+" : string.Empty)}{change.ToString("P0", CultureInfo.CurrentCulture)})");
+            builder.CloseElement();
+        };
     }
 
     private static string Duration(double seconds)
@@ -493,15 +613,16 @@ else
 
     private async Task LoadData()
     {
+        var zone = SelectedZone;
+        if (zone == null)
+            return;
+
         loadingSummary = true;
         error = null;
         pageViews = null;
         monthly = null;
+        comparison = null;
         await InvokeAsync(StateHasChanged);
-
-        var zone = SelectedZone;
-        if (zone == null)
-            return;
 
         var range = new Dictionary<string, string?>
         {
@@ -518,6 +639,12 @@ else
             {
                 pageViews = await Http.GetFromJsonAsync<List<PageViewStatDTO>>(QueryHelpers.AddQueryString(
                     $"api/v1/WebsiteStatistics/{zone.PullZoneId}/pages", range));
+
+                if (zones?.Count(z => z.ZoneType == CdnZoneType.Website) > 1)
+                {
+                    comparison = await Http.GetFromJsonAsync<List<WebsiteStatsZoneComparisonDTO>>(
+                        QueryHelpers.AddQueryString("api/v1/WebsiteStatistics/comparison", range));
+                }
             }
 
             monthly = await Http.GetFromJsonAsync<List<WebsiteMonthlyStatsDTO>>(

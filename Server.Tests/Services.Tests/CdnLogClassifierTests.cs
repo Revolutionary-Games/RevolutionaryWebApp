@@ -14,8 +14,9 @@ public class CdnLogClassifierTests
         return new CdnLogSettings
         {
             Enabled = true,
-            OwnHosts = ["www.revolutionarygamesstudio.com", "community.revolutionarygamesstudio.com"],
+            OwnHosts = ["revolutionarygamesstudio.com"],
             AssetPathPrefixes = ["/generated/", "/fontawesome/", "/imageProxy/"],
+            NonPagePathPrefixes = ["/wiki/search/suggestions"],
             FeedPaths = ["/feed"],
             MinimumBrowserVersions = new() { { "Chrome", 100 }, { "Firefox", 100 } },
             CrawlerPageViewsWithoutAssets = 5,
@@ -68,6 +69,11 @@ public class CdnLogClassifierTests
     [InlineData(CdnZoneType.Website, "/news", 304, CdnRequestKind.Page)]
     [InlineData(CdnZoneType.Website, "/page.html", 200, CdnRequestKind.Page)]
     [InlineData(CdnZoneType.Website, "/feed/", 200, CdnRequestKind.Feed)]
+    [InlineData(CdnZoneType.Website, "/wiki/Main_Page", 200, CdnRequestKind.Page)]
+    [InlineData(CdnZoneType.Website, "/wiki/", 200, CdnRequestKind.Page)]
+    [InlineData(CdnZoneType.Website, "/wiki/Category:Organelles", 200, CdnRequestKind.Page)]
+    [InlineData(CdnZoneType.Website, "/wiki/search", 200, CdnRequestKind.Page)]
+    [InlineData(CdnZoneType.Website, "/wiki/search/suggestions", 200, CdnRequestKind.Other)]
     [InlineData(CdnZoneType.Website, "/generated/puBanner/2026-10-03", 200, CdnRequestKind.Asset)]
     [InlineData(CdnZoneType.Website, "/fontawesome/webfonts/fa-solid-900.woff2", 200, CdnRequestKind.Asset)]
     [InlineData(CdnZoneType.Website, "/some/image.png", 200, CdnRequestKind.Asset)]
@@ -95,11 +101,19 @@ public class CdnLogClassifierTests
     [Fact]
     public void IsOwnHost_UsesConfiguredHosts()
     {
-        Assert.True(classifier.IsOwnHost("www.revolutionarygamesstudio.com"));
-        Assert.True(classifier.IsOwnHost("community.revolutionarygamesstudio.com"));
-        Assert.False(classifier.IsOwnHost("www.google.com"));
-        Assert.False(classifier.IsOwnHost(null));
-        Assert.True(classifier.IsOwnHost("cdn.example.com", "CDN.example.com"));
+        string[] mainSite = ["www.revolutionarygamesstudio.com"];
+        string[] wiki = ["wiki.revolutionarygamesstudio.com"];
+
+        // Globally configured own hosts are internal for all zones
+        Assert.True(classifier.IsOwnHost("revolutionarygamesstudio.com", wiki));
+        Assert.True(classifier.IsOwnHost("www.revolutionarygamesstudio.com", mainSite));
+
+        // But the other sites are not internal (so that referrals between them are shown)
+        Assert.False(classifier.IsOwnHost("www.revolutionarygamesstudio.com", wiki));
+        Assert.False(classifier.IsOwnHost("community.revolutionarygamesstudio.com", mainSite));
+        Assert.False(classifier.IsOwnHost("www.google.com", mainSite));
+        Assert.False(classifier.IsOwnHost(null, mainSite));
+        Assert.True(classifier.IsOwnHost("cdn.example.com", ["CDN.example.com"]));
     }
 
     [Fact]

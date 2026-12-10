@@ -82,10 +82,12 @@ public class CdnDayAggregatorTests
         Assert.Equal(1, result.Dimensions[WebsiteStatDimension.EntryPage]["/"].Count);
         Assert.Equal(1, result.Dimensions[WebsiteStatDimension.ExitPage]["/progress-update-12-05-2026"].Count);
 
-        // The community forum is configured as an own host
-        Assert.Equal(1, result.Dimensions[WebsiteStatDimension.ReferrerHost][CdnLogClassifier.InternalReferrer]
+        // Referrals from the forum are shown as they come from a different site
+        Assert.Equal(1, result.Dimensions[WebsiteStatDimension.ReferrerHost]["community.revolutionarygamesstudio.com"]
             .Count);
-        Assert.False(result.Dimensions.ContainsKey(WebsiteStatDimension.ReferrerUrl));
+        Assert.Equal(1,
+            result.Dimensions[WebsiteStatDimension.ReferrerUrl]["https://community.revolutionarygamesstudio.com/"]
+                .Count);
 
         Assert.Equal(3, result.Dimensions[WebsiteStatDimension.Browser]["Chrome"].Count);
         Assert.Equal(1, result.Dimensions[WebsiteStatDimension.Browser]["Chrome"].Visitors);
@@ -123,6 +125,22 @@ public class CdnDayAggregatorTests
             .Count);
 
         Assert.Equal(2, result.Hours.Count);
+    }
+
+    [Fact]
+    public void ReferrerFromOwnHost_IsInternal()
+    {
+        var aggregator = CreateAggregator(CdnZoneType.Website);
+
+        var visitor = Visitor(1);
+        aggregator.Add(Page(visitor, 0, "/", "https://www.revolutionarygamesstudio.com/news"));
+        aggregator.Add(Asset(visitor, 1, "/fontawesome/a.woff2"));
+
+        var result = aggregator.Finish();
+
+        Assert.Equal(1, result.Dimensions[WebsiteStatDimension.ReferrerHost][CdnLogClassifier.InternalReferrer]
+            .Count);
+        Assert.False(result.Dimensions.ContainsKey(WebsiteStatDimension.ReferrerUrl));
     }
 
     [Fact]
@@ -320,7 +338,8 @@ public class CdnDayAggregatorTests
 
     private CdnDayAggregator CreateAggregator(CdnZoneType zoneType, HashSet<string>? suspicious = null)
     {
-        return new CdnDayAggregator(classifier, settings, zoneType, null, userAgents, networks,
+        return new CdnDayAggregator(classifier, settings, zoneType, ["www.revolutionarygamesstudio.com"], userAgents,
+            networks,
             suspicious ?? new HashSet<string>());
     }
 }
