@@ -70,6 +70,124 @@ public class ContentBbCodeTests
         Assert.Contains("[/collapse]", html);
     }
 
+    [Fact]
+    public void Collapse_WorksOnSingleLine()
+    {
+        var html = markdown.MarkdownToHtmlWithAllFeatures(
+            "[collapse=click to show this]This is basic hidden content[/collapse]");
+
+        Assert.Equal("<details class=\"collapsible-section\"><summary>click to show this</summary>" +
+            "<p>This is basic hidden content</p></details>", html.Trim());
+    }
+
+    [Fact]
+    public void Collapse_WorksOnConsecutiveLines()
+    {
+        var html = markdown.MarkdownToHtmlWithAllFeatures(
+            "[collapse=click to show this]\nThis is basic hidden content\n[/collapse]");
+
+        Assert.Equal("<details class=\"collapsible-section\"><summary>click to show this</summary>" +
+            "<p>This is basic hidden content</p></details>", html.Trim());
+    }
+
+    [Fact]
+    public void Collapse_WorksOnConsecutiveLinesAfterOtherContent()
+    {
+        var html = markdown.MarkdownToHtmlWithAllFeatures(
+            "[notice=outdated]\n\nThis is a test of various formatting.\n\n\n" +
+            "[collapse=click to show this]\nThis is basic hidden content\n[/collapse]");
+
+        Assert.Contains("content-notice-outdated", html);
+        Assert.Contains("<p>This is a test of various formatting.</p>", html);
+        Assert.Contains("<details class=\"collapsible-section\"><summary>click to show this</summary>" +
+            "<p>This is basic hidden content</p></details>", html);
+        Assert.DoesNotContain("[collapse", html);
+        Assert.DoesNotContain("[/collapse]", html);
+    }
+
+    [Fact]
+    public void Collapse_SingleLineSupportsDefaultTitleAndFormatting()
+    {
+        var html = markdown.MarkdownToHtmlWithAllFeatures("[collapse]Some **bold** and `code`[/collapse]");
+
+        Assert.Equal("<details class=\"collapsible-section\"><summary>Show more</summary>" +
+            "<p>Some <strong>bold</strong> and <code>code</code></p></details>", html.Trim());
+    }
+
+    [Fact]
+    public void Collapse_SingleLineContentCanHaveMultipleLines()
+    {
+        var html = markdown.MarkdownToHtmlWithAllFeatures("[collapse=Title]\nFirst line\nSecond line\n[/collapse]");
+
+        Assert.Equal("<details class=\"collapsible-section\"><summary>Title</summary>" +
+            "<p>First line\nSecond line</p></details>", html.Trim());
+    }
+
+    [Fact]
+    public void Collapse_StartTagCanShareParagraphWithContent()
+    {
+        var html = markdown.MarkdownToHtmlWithAllFeatures("[collapse=Title]\nFirst\n\nSecond\n\n[/collapse]\n\nAfter");
+
+        Assert.Contains("<details class=\"collapsible-section\"><summary>Title</summary><p>First</p>", html);
+        Assert.Contains("<p>Second</p>\n</details>", html);
+        Assert.Contains("<p>After</p>", html);
+        Assert.DoesNotContain("[/collapse]", html);
+    }
+
+    [Fact]
+    public void Collapse_EndTagCanShareParagraphWithContent()
+    {
+        var html = markdown.MarkdownToHtmlWithAllFeatures("[collapse=Title]\n\nFirst\n\nSecond\n[/collapse]\n\nAfter");
+
+        Assert.Contains("<details class=\"collapsible-section\"><summary>Title</summary>\n<p>First</p>", html);
+        Assert.Contains("<p>Second</p></details>", html);
+        Assert.Contains("<p>After</p>", html);
+        Assert.DoesNotContain("[collapse", html);
+    }
+
+    [Fact]
+    public void Collapse_WorksWithHardLineBreaks()
+    {
+        var html = markdown.MarkdownToHtmlWithAllFeatures("[collapse=Title]  \nHidden  \n[/collapse]");
+
+        Assert.Equal("<details class=\"collapsible-section\"><summary>Title</summary>" +
+            "<p>Hidden</p></details>", html.Trim());
+    }
+
+    [Fact]
+    public void Collapse_MultipleSingleLineSections()
+    {
+        var html = markdown.MarkdownToHtmlWithAllFeatures(
+            "[collapse=A]First[/collapse]\n\n[collapse=B]Second[/collapse]");
+
+        Assert.Contains("<summary>A</summary><p>First</p></details>", html);
+        Assert.Contains("<summary>B</summary><p>Second</p></details>", html);
+        Assert.Equal(2, html.Split("</details>").Length - 1);
+    }
+
+    [Fact]
+    public void Collapse_SingleLineInsideOwnParagraphSection()
+    {
+        var html = markdown.MarkdownToHtmlWithAllFeatures(
+            "[collapse=Outer]\n\n[collapse=Inner]Text[/collapse]\n\n[/collapse]");
+
+        Assert.Contains("<details class=\"collapsible-section\"><summary>Outer</summary>", html);
+        Assert.Contains("<summary>Inner</summary><p>Text</p></details>", html);
+        Assert.Equal(2, html.Split("</details>").Length - 1);
+    }
+
+    [Theory]
+    [InlineData("[collapse=Title]Text without end")]
+    [InlineData("Text before [collapse=Title]Text[/collapse]")]
+    [InlineData("[collapse=Title]Text[/collapse] text after")]
+    public void Collapse_SingleLineInvalidUsesAreLeftAsIs(string source)
+    {
+        var html = markdown.MarkdownToHtmlWithAllFeatures(source);
+
+        Assert.DoesNotContain("<details", html);
+        Assert.Contains("[collapse=Title]", html);
+    }
+
     [Theory]
     [InlineData("`[notice=outdated]`")]
     [InlineData("```\n[notice=outdated]\n\n[collapse=Title]\n\n[/collapse]\n```")]

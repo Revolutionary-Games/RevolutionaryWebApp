@@ -168,6 +168,10 @@
 .wiki-article-header nav { display: flex; gap: .75rem; font-size: .9rem; }
 .wiki-article-header nav a { font-size: .85rem; }
 .wiki-notice { color: var(--wiki-muted); border-left: 2px solid var(--wiki-accent); padding-left: .65rem; }
+.wiki-content .content-notice { color: var(--wiki-text); }
+.wiki-content .collapsible-section { border-color: var(--wiki-line); background: var(--wiki-panel); }
+.wiki-content .collapsible-section[open] > summary { border-bottom-color: var(--wiki-line); }
+.wiki-content .collapsible-section > summary { color: var(--wiki-accent); }
 .wiki-content { display: flow-root; overflow-wrap: anywhere; }
 .wiki-content p { margin-top: 0; }
 .wiki-content img { max-width: 100%; height: auto; }

@@ -1024,3 +1024,37 @@ a:hover.news-feed-item {
     padding-right: 2px;
     margin-right: 5px;
 }
+
+/* Notice boxes inserted with the [notice=type] bbcode */
+.content-notice {
+    margin: 0 0 1rem;
+    padding: .6rem .85rem;
+    border: 1px solid #c9a227;
+    border-left-width: 5px;
+    border-radius: .25rem;
+    background-color: rgba(201, 162, 39, 0.12);
+}
+
+.content-notice-referencesneeded, .content-notice-oldwiki {
+    border-color: #5a8fc2;
+    background-color: rgba(90, 143, 194, 0.12);
+}
+
+/* Collapsible sections inserted with the [collapse=title] bbcode */
+.collapsible-section {
+    margin: 0 0 1rem;
+    border: 1px solid rgba(128, 128, 128, 0.5);
+    border-radius: .25rem;
+    padding: 0 .85rem;
+}
+
+.collapsible-section > summary {
+    cursor: pointer;
+    font-weight: 600;
+    padding: .5rem 0;
+}
+
+.collapsible-section[open] > summary {
+    margin-bottom: .5rem;
+    border-bottom: 1px solid rgba(128, 128, 128, 0.5);
+}

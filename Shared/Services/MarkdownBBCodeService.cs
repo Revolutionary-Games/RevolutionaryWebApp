@@ -42,10 +42,19 @@ public class MarkdownBbCodeService : IMarkdownBbCodeService
             RegexOptions.Compiled | RegexOptions.Singleline, TimeSpan.FromSeconds(1));
 
     /// <summary>
-    ///   Collapsible sections, the start and end tags need to be in their own paragraphs
+    ///   Collapsible sections. The start tag needs to be at the start of a paragraph and the end tag at the end of a
+    ///   paragraph. The tags can be in their own paragraphs (allowing block content inside), or share a paragraph
+    ///   with content, for example when everything is on a single line or on consecutive lines.
     /// </summary>
+    /// <remarks>
+    ///   <para>
+    ///     The "own" groups are set when the tag is alone in its paragraph. Otherwise, the paragraph continues with
+    ///     (or before) other content, and the replacement needs to keep the paragraph element balanced.
+    ///   </para>
+    /// </remarks>
     private readonly Regex collapseRegex =
-        new(@"<p>\s*(?:\[collapse(?:=(?<title>[^\]<\n]{1,150}))?\]|(?<end>\[/collapse\]))\s*</p>",
+        new(@"<p>\s*\[collapse(?:=(?<title>[^\]<\n]{1,150}))?\](?:(?<startOwn>\s*</p>)|\s*(?:<br\s*/?>\s*)?)|" +
+            @"(?<end>(?<endOwn><p>\s*)?(?:<br\s*/?>)?\s*\[/collapse\]\s*</p>)",
             RegexOptions.Compiled, TimeSpan.FromSeconds(1));
 
     private readonly IMediaLinkConverter mediaLinkConverter;
@@ -394,8 +403,14 @@ public class MarkdownBbCodeService : IMarkdownBbCodeService
                 continue;
 
             var start = openTags.Pop();
-            replacements.Add((start, CollapsibleStart(start.Groups["title"].Value)));
-            replacements.Add((match, "</details>"));
+
+            // When a tag shares its paragraph with content, the paragraph element is kept around that content
+            var startReplacement = CollapsibleStart(start.Groups["title"].Value);
+            if (!start.Groups["startOwn"].Success)
+                startReplacement += "<p>";
+
+            replacements.Add((start, startReplacement));
+            replacements.Add((match, match.Groups["endOwn"].Success ? "</details>" : "</p></details>"));
         }
 
         if (replacements.Count < 1)
