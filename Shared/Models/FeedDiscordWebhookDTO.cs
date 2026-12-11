@@ -5,6 +5,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 using DevCenterCommunication.Models;
 using SharedBase.ModelVerifiers;
+using Utilities;
 
 public class FeedDiscordWebhookDTO : IIdentifiable
 {
@@ -21,7 +22,7 @@ public class FeedDiscordWebhookDTO : IIdentifiable
     [JsonIgnore]
     public long Id
     {
-        get => FeedId ^ WebhookUrl.GetHashCode();
+        get => FeedId ^ StableHash.Hash(WebhookUrl);
         set => throw new NotSupportedException();
     }
 }

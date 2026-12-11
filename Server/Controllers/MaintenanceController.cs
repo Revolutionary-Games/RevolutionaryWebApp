@@ -171,6 +171,10 @@ public class MaintenanceController : Controller
             "Remove empty duplicate dictionary entries for equivalent languages; fail if multiple entries contain " +
             "translations or explanations", StartCleanDuplicateDictionaryLanguages);
 
+        yield return ("importMediaWiki",
+            "Import the old MediaWiki wiki pages (from temp/mediawiki-import). Requires the wiki categories to exist",
+            StartMediaWikiImport);
+
         // Not required for now
         // yield return ("importWordPress", "Import WordPress posts (from temp/wordpress-import)",
         //     StartWordPressImportPosts);
@@ -192,6 +196,12 @@ public class MaintenanceController : Controller
     private static void StartWordPressImportPosts(IBackgroundJobClient jobClient, long operationId)
     {
         jobClient.Enqueue<ImportWordPressPosts>(x => x.Execute(operationId, CancellationToken.None));
+    }
+
+    [NonAction]
+    private static void StartMediaWikiImport(IBackgroundJobClient jobClient, long operationId)
+    {
+        jobClient.Enqueue<ImportMediaWikiPages>(x => x.Execute(operationId, CancellationToken.None));
     }
 
     [NonAction]

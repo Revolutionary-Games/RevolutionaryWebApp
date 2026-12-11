@@ -3,6 +3,7 @@ namespace RevolutionaryWebApp.Shared.Models;
 using System.ComponentModel.DataAnnotations;
 using DevCenterCommunication.Models;
 using SharedBase.ModelVerifiers;
+using Utilities;
 
 public class RepoForReleaseStatsDTO : IIdentifiable
 {
@@ -16,5 +17,5 @@ public class RepoForReleaseStatsDTO : IIdentifiable
 
     public bool ShownInAll { get; set; }
 
-    public long Id => QualifiedName.GetHashCode();
+    public long Id => StableHash.Hash(QualifiedName);
 }

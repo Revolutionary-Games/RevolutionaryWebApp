@@ -12,12 +12,10 @@ using System.Threading.Tasks;
 using Hangfire;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
-using MimeKit;
 using Models;
 using Models.Pages;
 using Pages;
 using Services;
-using Shared;
 using Shared.Models.Enums;
 using Shared.Models.Pages;
 using Shared.Utilities;
@@ -287,62 +285,8 @@ public class ImportWordPressPosts : MaintenanceJobBase
 
         Logger.LogInformation("Image {ImageName} not found, importing it", imageName);
 
-        var databaseImage = new MediaFile(imageName, Guid.NewGuid(), parentFolder.Id, null)
-        {
-            MetadataVisibility = GroupType.Developer,
-            ModifyAccess = GroupType.SitePagePublisher,
-            OriginalFileSize = new FileInfo(sourceFile).Length,
-        };
-
-        if (databaseImage.OriginalFileSize < 100)
-            throw new Exception($"Image is very small ({imageName}), will not consider it valid");
-
-        if (await Database.MediaFiles.AnyAsync(m => m.GlobalId == databaseImage.GlobalId))
-            throw new Exception("Conflicting UUID, please retry");
-
-        // Open a stream here to make sure the file is readable
-        await using var uploadStream = File.OpenRead(sourceFile);
-
-        await Database.MediaFiles.AddAsync(databaseImage);
-
-        // We have to save the image here to know for sure what the intermediate processing path will be (as it uses
-        // the image ID)
-        await Database.SaveChangesAsync();
-
-        var savePath = databaseImage.GetIntermediateProcessingPath();
-
-        // Queue a job to make sure failed uploads are deleted
-        jobClient.Schedule<DeleteUploadStorageFileJob>(x => x.Execute(savePath,
-                DeleteUploadStorageFileJob.RelatedRecordType.None, 0, CancellationToken.None),
-            AppInfo.RemoteStorageUploadExpireTime * 4);
-        try
-        {
-            await fileStorage.UploadFile(savePath, uploadStream, MimeTypes.GetMimeType(sourceFile), true,
-                CancellationToken.None);
-
-            var uploadedSize = await fileStorage.GetObjectSize(savePath);
-
-            if (uploadedSize != new FileInfo(sourceFile).Length)
-            {
-                await fileStorage.DeleteObject(savePath);
-                throw new Exception("Size mismatch on image upload");
-            }
-        }
-        catch (Exception e)
-        {
-            Logger.LogError(e, "Failed to upload image {ImageName}, removing from DB", imageName);
-
-            // Don't keep around in the database
-            Database.MediaFiles.Remove(databaseImage);
-            await Database.SaveChangesAsync();
-            throw;
-        }
-
-        // Now that it is uploaded, we can trigger a background job to handle the upload
-        jobClient.Enqueue<ProcessUploadedImageJob>(x =>
-            x.Execute(databaseImage.Id, savePath, CancellationToken.None));
-
-        return databaseImage;
+        return await LocalMediaImport.UploadImage(Database, jobClient, fileStorage, Logger, sourceFile, imageName,
+            parentFolder, GroupType.SitePagePublisher);
     }
 
     private async Task SavePage(string content, string title, DateTime date, string permalink)

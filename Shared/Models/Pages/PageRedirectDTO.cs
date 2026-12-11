@@ -4,6 +4,7 @@ using System;
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 using DevCenterCommunication.Models;
+using Utilities;
 
 public class PageRedirectDTO : IIdentifiable
 {
@@ -20,5 +21,5 @@ public class PageRedirectDTO : IIdentifiable
     public DateTime UpdatedAt { get; set; }
 
     [JsonIgnore]
-    public long Id => FromPath.GetHashCode();
+    public long Id => StableHash.Hash(FromPath);
 }
