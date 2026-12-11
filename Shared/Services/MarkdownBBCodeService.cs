@@ -1,6 +1,7 @@
 namespace RevolutionaryWebApp.Shared.Services;
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -30,6 +31,23 @@ public class MarkdownBbCodeService : IMarkdownBbCodeService
     private readonly Regex itchMarkdownRegex =
         new(@"(<p>\s*)?\[thriveItch\](\s*</p>)?", RegexOptions.Compiled);
 
+    private readonly Regex centerRegex = new(@"\[(?<end>/)?center\]", RegexOptions.Compiled);
+
+    /// <summary>
+    ///   Notice boxes. These need to be in their own paragraph (so that they are not accidentally triggered in code
+    ///   examples). The optional content is shown after the fixed notice text.
+    /// </summary>
+    private readonly Regex noticeRegex =
+        new(@"<p>\s*\[notice=(?<type>[a-zA-Z]{1,40})\](?:(?<content>(?:(?!</p>).)*?)\[/notice\])?\s*</p>",
+            RegexOptions.Compiled | RegexOptions.Singleline, TimeSpan.FromSeconds(1));
+
+    /// <summary>
+    ///   Collapsible sections, the start and end tags need to be in their own paragraphs
+    /// </summary>
+    private readonly Regex collapseRegex =
+        new(@"<p>\s*(?:\[collapse(?:=(?<title>[^\]<\n]{1,150}))?\]|(?<end>\[/collapse\]))\s*</p>",
+            RegexOptions.Compiled, TimeSpan.FromSeconds(1));
+
     private readonly IMediaLinkConverter mediaLinkConverter;
 
     public MarkdownBbCodeService(IMediaLinkConverter mediaLinkConverter)
@@ -57,9 +75,40 @@ public class MarkdownBbCodeService : IMarkdownBbCodeService
             }
         }
 
+        // Custom tags and links inside code are shown as-is
+        var codeRegions = CodeRegions.FindInMarkdown(rawContent);
+        int nextCodeRegion = 0;
+        int rawHtmlCodeEnd = -1;
+
         for (int i = 0; i < rawContent.Length; ++i)
         {
-            if (rawContent[i] == '[')
+            while (nextCodeRegion < codeRegions.Count && codeRegions[nextCodeRegion].End <= i)
+                ++nextCodeRegion;
+
+            if (nextCodeRegion < codeRegions.Count && codeRegions[nextCodeRegion].Start <= i)
+            {
+                var region = codeRegions[nextCodeRegion];
+
+                if (!region.RawHtml)
+                {
+                    // Markdown code is fully escaped by Markdig, so it can be copied without any processing
+                    if (!hasStart)
+                    {
+                        hasStart = true;
+                        startIndex = i;
+                    }
+
+                    i = region.End - 1;
+                    continue;
+                }
+
+                // Raw HTML code elements still need the iframe protection below
+                rawHtmlCodeEnd = region.End;
+            }
+
+            bool inCode = i < rawHtmlCodeEnd;
+
+            if (rawContent[i] == '[' && !inCode)
             {
                 // Clear pending text to not cause issues when a tag is actually detected and processed
                 FlushPending(i);
@@ -88,7 +137,8 @@ public class MarkdownBbCodeService : IMarkdownBbCodeService
                 }
             }
 
-            if (rawContent[i] == '!' && IsMatch(rawContent, i, "!["))
+            // Only the iframe protection above applies inside code
+            if (!inCode && rawContent[i] == '!' && IsMatch(rawContent, i, "!["))
             {
                 // Handle currently pending text
                 FlushPending(i);
@@ -111,7 +161,7 @@ public class MarkdownBbCodeService : IMarkdownBbCodeService
                     continue;
                 }
             }
-            else if (rawContent[i] == '(' && i > 0 && rawContent[i - 1] == ']')
+            else if (!inCode && rawContent[i] == '(' && i > 0 && rawContent[i - 1] == ']')
             {
                 if (IsMatch(rawContent, i + 1, "page:"))
                 {
@@ -171,13 +221,12 @@ public class MarkdownBbCodeService : IMarkdownBbCodeService
 
     public string PostProcessContent(string html)
     {
-        StringBuilder? result = null;
+        // All the handled tags start with a bracket. Tags inside code (examples) are never converted.
+        if (!html.Contains('['))
+            return html;
 
-        // Detect and handle YouTube
-        var matches = youtubeMarkdownRegex.Matches(html);
-        for (int i = 0; i < matches.Count; ++i)
+        html = ReplaceOutsideCode(html, youtubeMarkdownRegex, match =>
         {
-            var match = matches[i];
             var videoId = match.Groups[2].Value;
 
             // ReSharper disable once CommentTypo
@@ -186,56 +235,78 @@ public class MarkdownBbCodeService : IMarkdownBbCodeService
             if (videoId.Contains('.') || videoId.Contains("youtu.be") || videoId.Contains("http") ||
                 videoId.Contains("youtube"))
             {
-                continue;
+                return null;
             }
 
-            // Initialize data conversion if needed
-            result ??= new StringBuilder(html);
-
-            result.Replace(match.Value, GenerateYoutubeEmbedCode(videoId));
-        }
+            return GenerateYoutubeEmbedCode(videoId);
+        });
 
         // Centering tags
-        if (html.Contains("[center]"))
-        {
-            result ??= new StringBuilder(html);
+        html = ReplaceOutsideCode(html, centerRegex,
+            match => match.Groups["end"].Success ? "</span></span>" : "<span class=\"center\"><span>");
 
-            result.Replace("[center]", "<span class=\"center\"><span>");
-            result.Replace("[/center]", "</span></span>");
-        }
+        // Notice boxes
+        html = ReplaceOutsideCode(html, noticeRegex,
+            match => ContentNotices.Render(match.Groups["type"].Value, match.Groups["content"].Value));
+
+        // Collapsible sections
+        html = ReplaceCollapsibleSections(html);
 
         // Handle Steam widgets
-        matches = steamMarkdownRegex.Matches(html);
-        for (int i = 0; i < matches.Count; ++i)
-        {
-            var match = matches[i];
-            var appId = match.Groups[2].Value;
-
-            // Initialize data conversion if needed
-            result ??= new StringBuilder(html);
-
-            result.Replace(match.Value,
-                $"<iframe src=\"https://store.steampowered.com/widget/{appId}/?" +
+        html = ReplaceOutsideCode(html, steamMarkdownRegex,
+            match => $"<iframe src=\"https://store.steampowered.com/widget/{match.Groups[2].Value}/?" +
                 "utm_source=homepage&utm_campaign=mycampaign\" width=\"500\" height=\"200\"></iframe>");
-        }
 
         // Handle itch.io widgets
-        matches = itchMarkdownRegex.Matches(html);
-        for (int i = 0; i < matches.Count; ++i)
-        {
-            var match = matches[i];
-
-            // Initialize data conversion if needed
-            result ??= new StringBuilder(html);
-
-            // As this has quite many customized parts, for now only Thrive can be referred to like this
-            result.Replace(match.Value,
-                "<iframe frameborder=\"0\" src=\"https://itch.io/embed/1217889\" width=\"552\" height=\"167\">" +
+        // As this has quite many customized parts, for now only Thrive can be referred to like this
+        return ReplaceOutsideCode(html, itchMarkdownRegex,
+            _ => "<iframe frameborder=\"0\" src=\"https://itch.io/embed/1217889\" width=\"552\" height=\"167\">" +
                 "<a href=\"https://revolutionarygames.itch.io/thrive\">" +
                 "Thrive by Revolutionary Games Studio</a></iframe>");
+    }
+
+    /// <summary>
+    ///   Replaces regex matches in HTML except ones that start inside code
+    /// </summary>
+    /// <param name="html">The HTML to process</param>
+    /// <param name="regex">What to replace</param>
+    /// <param name="replacement">Generates the replacement, null leaves the match unchanged</param>
+    /// <returns>The processed HTML</returns>
+    private static string ReplaceOutsideCode(string html, Regex regex, Func<Match, string?> replacement)
+    {
+        var matches = regex.Matches(html);
+        if (matches.Count < 1)
+            return html;
+
+        var code = CodeRegions.FindInHtml(html);
+        StringBuilder? result = null;
+        int position = 0;
+
+        foreach (Match match in matches)
+        {
+            if (CodeRegions.Contains(code, match.Index))
+                continue;
+
+            var text = replacement(match);
+            if (text == null)
+                continue;
+
+            result ??= new StringBuilder(html.Length);
+            result.Append(html, position, match.Index - position).Append(text);
+            position = match.Index + match.Length;
         }
 
-        return result?.ToString() ?? html;
+        if (result == null)
+            return html;
+
+        result.Append(html, position, html.Length - position);
+        return result.ToString();
+    }
+
+    private static string CollapsibleStart(string? title)
+    {
+        return "<details class=\"collapsible-section\"><summary>" +
+            (string.IsNullOrWhiteSpace(title) ? "Show more" : title.Trim()) + "</summary>";
     }
 
     private static bool IsMatch(string input, int index, string pattern)
@@ -293,6 +364,56 @@ public class MarkdownBbCodeService : IMarkdownBbCodeService
 
         attributes.AddPropertyIfNotExist("style",
             width > 0 && height > 0 ? "max-width:100%;height:auto" : "max-width:100%");
+    }
+
+    /// <summary>
+    ///   Converts the matching pairs of collapse tags to collapsible elements. Unmatched tags are left as-is.
+    /// </summary>
+    private string ReplaceCollapsibleSections(string html)
+    {
+        var matches = collapseRegex.Matches(html);
+        if (matches.Count < 1)
+            return html;
+
+        var code = CodeRegions.FindInHtml(html);
+        var openTags = new Stack<Match>();
+        var replacements = new List<(Match Match, string Replacement)>();
+
+        foreach (Match match in matches)
+        {
+            if (CodeRegions.Contains(code, match.Index))
+                continue;
+
+            if (!match.Groups["end"].Success)
+            {
+                openTags.Push(match);
+                continue;
+            }
+
+            if (openTags.Count < 1)
+                continue;
+
+            var start = openTags.Pop();
+            replacements.Add((start, CollapsibleStart(start.Groups["title"].Value)));
+            replacements.Add((match, "</details>"));
+        }
+
+        if (replacements.Count < 1)
+            return html;
+
+        replacements.Sort((a, b) => a.Match.Index.CompareTo(b.Match.Index));
+
+        var result = new StringBuilder(html.Length + replacements.Count * 30);
+        int position = 0;
+        foreach (var (match, replacement) in replacements)
+        {
+            result.Append(html, position, match.Index - position);
+            result.Append(replacement);
+            position = match.Index + match.Length;
+        }
+
+        result.Append(html, position, html.Length - position);
+        return result.ToString();
     }
 
     private string TranslateMediaImage(MediaLink image)
