@@ -90,8 +90,8 @@ public sealed class ImportMediaWikiPagesRealDbTests : IClassFixture<RealUnitTest
         Assert.Contains("[thrive:compound type=\"glucose\"]Glucose[/thrive:compound]", organelle.LatestContent);
         Assert.Contains("Glucose", organelle.WikiSearchText);
 
-        // Redirects are resolved to their targets
-        Assert.Contains($"[old name](wiki:{Organelle})", organelle.LatestContent);
+        // Links to redirects keep using the redirect, which is imported as a wiki redirect
+        Assert.Contains($"[old name](wiki:Old_{token})", organelle.LatestContent);
         Assert.False(await database.VersionedPages.AnyAsync(p => p.Title == $"Old {token}"));
         var redirect = await database.WikiRedirects.SingleAsync(r => r.FromSlug == $"Old_{token}");
         Assert.Equal(Organelle, redirect.Target);
