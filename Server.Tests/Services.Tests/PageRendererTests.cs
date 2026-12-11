@@ -198,6 +198,42 @@ public class PageRendererTests
         Assert.DoesNotContain("heading-permalink", feedContent.Content.Text);
     }
 
+    [Fact]
+    public async Task PageRenderer_LivePageCollapsibleSectionWorksWithoutScripts()
+    {
+        var renderer = CreateRenderer(Substitute.For<IMediaLinkConverter>());
+        var page = new VersionedPage("FAQ")
+        {
+            Permalink = "faq",
+            Type = PageType.NormalPage,
+            Visibility = PageVisibility.Public,
+            LatestContent = "[collapse=How do I play?]\n\nDownload **the game**.\n\n[/collapse]",
+        };
+
+        await using var database = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        await database.VersionedPages.AddAsync(page);
+        await database.SaveChangesAsync();
+
+        var cache = new CustomMemoryCache();
+        using var memoryCache = cache.Cache;
+        var controller = new LiveController(emptyConfiguration, database, renderer, cache)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+        };
+        controller.Request.Scheme = "https";
+        controller.Request.Host = new HostString("example.com");
+
+        var view = Assert.IsType<ViewResult>(await controller.GetPage("faq"));
+        using var document = new HtmlParser().ParseDocument(Assert.IsType<RenderedPage>(view.Model).RenderedHtml);
+
+        // Native details elements open and close without any scripts, and the content is in the page HTML
+        var section = Assert.Single(document.QuerySelectorAll("details.collapsible-section"));
+        Assert.Equal("How do I play?", section.QuerySelector("summary")?.TextContent);
+        Assert.Equal("the game", section.QuerySelector("p > strong")?.TextContent);
+        Assert.Empty(document.QuerySelectorAll("script"));
+    }
+
     [Theory]
     [InlineData("png", "png")]
     [InlineData("webp", "png")]

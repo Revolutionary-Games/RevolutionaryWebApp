@@ -299,6 +299,34 @@ public class MarkdownBbCodeServiceTests
         Assert.Equal("c815f12d-604c-4e2d-a8ce-6b03992d0046", imageGlobalId);
     }
 
+    [Fact]
+    public void BbCode_CodeIsNotPreProcessed()
+    {
+        var linkConverter = Substitute.For<IMediaLinkConverter>();
+        linkConverter.TranslateImageLink(".png", "c815f12d-604c-4e2d-a8ce-6b03992d0046", Arg.Any<MediaFileSize>())
+            .Returns("https://example.com/image.png");
+        linkConverter.GetGeneratedAndProxyImagePrefix().Returns("https://example.com");
+        linkConverter.GetInternalPageLinkPrefix().Returns("https://example.com/live");
+
+        var bbCodeService = new MarkdownBbCodeService(linkConverter);
+
+        const string raw = "`![a](media:png:c815f12d-604c-4e2d-a8ce-6b03992d0046)` and " +
+            "`[puImage]2025-01-01[/puImage]`" +
+            "\n\n```\n[link](page:example)\n```\n\n![a](media:png:c815f12d-604c-4e2d-a8ce-6b03992d0046)";
+
+        Assert.Equal("`![a](media:png:c815f12d-604c-4e2d-a8ce-6b03992d0046)` and `[puImage]2025-01-01[/puImage]`" +
+            "\n\n```\n[link](page:example)\n```\n\n![a](https://example.com/image.png)",
+            bbCodeService.PreParseContent(raw));
+    }
+
+    [Fact]
+    public void BbCode_RawHtmlCodeKeepsIframeProtection()
+    {
+        var bbCodeService = new MarkdownBbCodeService(Substitute.For<IMediaLinkConverter>());
+
+        Assert.Equal("<code>&lt;iframe&gt;</code>", bbCodeService.PreParseContent("<code><iframe></code>"));
+    }
+
     private class DummyConverter : IMediaLinkConverter
     {
         public string TranslateImageLink(string imageType, string globalId, MediaFileSize size)
