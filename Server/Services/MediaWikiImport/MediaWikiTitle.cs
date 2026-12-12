@@ -90,6 +90,20 @@ public static partial class MediaWikiTitle
         return (MainNamespace, ToDbKey(target));
     }
 
+    /// <summary>
+    ///   Splits a link or redirect target like <c>Foo#Section</c> into the title and the fragment part. Both are
+    ///   trimmed and an empty fragment is returned as null.
+    /// </summary>
+    public static (string Title, string? Fragment) SplitFragment(string target)
+    {
+        var hash = target.IndexOf('#');
+        if (hash < 0)
+            return (target.Trim(), null);
+
+        var fragment = target[(hash + 1)..].Trim();
+        return (target[..hash].Trim(), fragment.Length > 0 ? fragment : null);
+    }
+
     [GeneratedRegex("_+")]
     private static partial Regex RepeatedUnderscores();
 }

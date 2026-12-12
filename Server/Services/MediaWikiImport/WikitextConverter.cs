@@ -1823,18 +1823,7 @@ public sealed partial class WikitextConverter
 
         var parts = SplitTopLevel(inner, "|", 2);
         var written = parts[0].Trim();
-        var target = written.TrimStart(':').Trim();
-        string? fragment = null;
-
-        var hash = target.IndexOf('#');
-        if (hash >= 0)
-        {
-            fragment = target[(hash + 1)..].Trim();
-            target = target[..hash].Trim();
-
-            if (fragment.Length == 0)
-                fragment = null;
-        }
+        var (target, fragment) = MediaWikiTitle.SplitFragment(written.TrimStart(':'));
 
         string label;
         if (parts.Count > 1)

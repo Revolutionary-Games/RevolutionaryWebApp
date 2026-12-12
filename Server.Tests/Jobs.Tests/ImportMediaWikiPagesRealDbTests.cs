@@ -132,19 +132,6 @@ public sealed class ImportMediaWikiPagesRealDbTests : IClassFixture<RealUnitTest
         return Enumerable.Range(0, 256).Select(i => (byte)i).ToArray();
     }
 
-    private static string Sha1Base36(byte[] data)
-    {
-        var value = new System.Numerics.BigInteger(SHA1.HashData(data), isUnsigned: true, isBigEndian: true);
-        var builder = new StringBuilder();
-        while (value > 0)
-        {
-            builder.Insert(0, "0123456789abcdefghijklmnopqrstuvwxyz"[(int)(value % 36)]);
-            value /= 36;
-        }
-
-        return builder.ToString().PadLeft(31, '0');
-    }
-
     private static string Escape(string text)
     {
         return text.Replace("\\", "\\\\").Replace("\n", "\\n").Replace("\t", "\\t");
@@ -188,7 +175,7 @@ public sealed class ImportMediaWikiPagesRealDbTests : IClassFixture<RealUnitTest
     private void WriteImportData()
     {
         var folder = Path.Combine(tempFolder, "mediawiki-import");
-        var image = new MediaWikiImage(ImageName, 400, 200, Sha1Base36(ImageData()));
+        var image = new MediaWikiImage(ImageName, 400, 200, MediaWikiImage.ToSha1Base36(SHA1.HashData(ImageData())));
         var imagePath = Path.Combine(folder, "images", image.GetRelativePath());
         Directory.CreateDirectory(Path.GetDirectoryName(imagePath)!);
         File.WriteAllBytes(imagePath, ImageData());

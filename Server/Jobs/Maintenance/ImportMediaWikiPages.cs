@@ -442,14 +442,10 @@ public class ImportMediaWikiPages : MaintenanceJobBase
             if (redirectTarget == null)
                 return null;
 
-            var hash = redirectTarget.IndexOf('#');
-            if (hash >= 0)
-            {
-                fragment ??= redirectTarget[(hash + 1)..];
-                redirectTarget = redirectTarget[..hash];
-            }
+            var (targetTitle, targetFragment) = MediaWikiTitle.SplitFragment(redirectTarget);
+            fragment ??= targetFragment;
 
-            (ns, key) = MediaWikiTitle.Parse(redirectTarget);
+            (ns, key) = MediaWikiTitle.Parse(targetTitle);
         }
 
         return null;

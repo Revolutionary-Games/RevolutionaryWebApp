@@ -179,6 +179,24 @@ public record MediaWikiRedirect(int Namespace, string Title, string? Fragment, s
 public record MediaWikiImage(string Name, int Width, int Height, string Sha1Base36)
 {
     /// <summary>
+    ///   Converts a raw SHA-1 hash into the zero-padded base 36 format MediaWiki stores in <c>img_sha1</c>
+    /// </summary>
+    public static string ToSha1Base36(byte[] sha1)
+    {
+        var value = new BigInteger(sha1, isUnsigned: true, isBigEndian: true);
+
+        const string digits = "0123456789abcdefghijklmnopqrstuvwxyz";
+        var builder = new StringBuilder();
+        while (value > 0)
+        {
+            builder.Insert(0, digits[(int)(value % 36)]);
+            value /= 36;
+        }
+
+        return builder.ToString().PadLeft(31, '0');
+    }
+
+    /// <summary>
     ///   Gets the relative path of the original file within the MediaWiki <c>images</c> folder. MediaWiki uses
     ///   by default (<c>$wgHashedUploadDirectory</c>) a two-level folder structure based on the MD5 of the name.
     /// </summary>
@@ -197,16 +215,6 @@ public record MediaWikiImage(string Name, int Width, int Height, string Sha1Base
         if (string.IsNullOrEmpty(Sha1Base36))
             return true;
 
-        var value = new BigInteger(sha1, isUnsigned: true, isBigEndian: true);
-
-        const string digits = "0123456789abcdefghijklmnopqrstuvwxyz";
-        var builder = new StringBuilder();
-        while (value > 0)
-        {
-            builder.Insert(0, digits[(int)(value % 36)]);
-            value /= 36;
-        }
-
-        return builder.ToString().PadLeft(31, '0') == Sha1Base36;
+        return ToSha1Base36(sha1) == Sha1Base36;
     }
 }
