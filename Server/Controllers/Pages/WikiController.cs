@@ -230,7 +230,7 @@ public class WikiController(ApplicationDbContext database, IPageRenderer pageRen
     }
 
     [HttpGet("~/edit/wiki/preview/{id:long}")]
-    [AuthorizeGroupMemberFilter(RequiredGroup = GroupType.WikiEditor, AllowAdmin = true)]
+    [AuthorizeGroupMemberFilter(RequiredGroup = GroupType.WikiEditor, AllowDevelopers = true)]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> Preview(long id)
     {

@@ -64,7 +64,7 @@ public class EditNotificationsController : Controller
         {
             const AuthenticationScopeRestriction restriction = AuthenticationScopeRestriction.None;
             if (!HttpContext.HasAuthenticatedUserWithGroup(GroupType.WikiEditor, restriction) &&
-                !HttpContext.HasAuthenticatedUserWithGroup(GroupType.Admin, restriction))
+                !HttpContext.HasAuthenticatedUserWithGroup(GroupType.Developer, restriction))
             {
                 return Forbid();
             }

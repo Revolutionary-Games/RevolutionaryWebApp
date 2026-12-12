@@ -531,10 +531,10 @@ public class NotificationsHub : Hub<INotifications>
             case NotificationGroups.PageEditNotice:
                 return RequireAccessLevel(GroupType.User, user);
             case NotificationGroups.PrivateWikiEditNotice:
-                return RequireAccessLevel(GroupType.Developer, user) &&
-                    (RequireAccessLevel(GroupType.Admin, user) || RequireGroup(GroupType.WikiEditor, user));
+                // Developers can always edit the wiki and private wiki pages are only visible to developers
+                return RequireAccessLevel(GroupType.Developer, user);
             case NotificationGroups.WikiCategoriesUpdated:
-                return RequireAccessLevel(GroupType.Admin, user) || RequireGroup(GroupType.WikiEditor, user);
+                return RequireAccessLevel(GroupType.Developer, user) || RequireGroup(GroupType.WikiEditor, user);
             case NotificationGroups.LFSListUpdated:
             case NotificationGroups.CIProjectListUpdated:
             case NotificationGroups.CrashReportListUpdatedPublic:
@@ -954,7 +954,7 @@ public class NotificationsHub : Hub<INotifications>
         if (groupName == NotificationGroups.WikiPageListUpdated ||
             groupName.StartsWith(NotificationGroups.WikiPageUpdatedPrefix))
         {
-            if (RequireAccessLevel(GroupType.Admin, user))
+            if (RequireAccessLevel(GroupType.Developer, user))
                 return true;
 
             return RequireGroup(GroupType.WikiEditor, user);
@@ -963,8 +963,8 @@ public class NotificationsHub : Hub<INotifications>
         if (groupName == NotificationGroups.PrivateWikiPageListUpdated ||
             groupName.StartsWith(NotificationGroups.PrivateWikiPageUpdatedPrefix))
         {
-            return RequireAccessLevel(GroupType.Developer, user) &&
-                (RequireAccessLevel(GroupType.Admin, user) || RequireGroup(GroupType.WikiEditor, user));
+            // Developers can always edit the wiki and private wiki pages are only visible to developers
+            return RequireAccessLevel(GroupType.Developer, user);
         }
 
         if (groupName.StartsWith(NotificationGroups.FeedUpdatedPrefix) ||

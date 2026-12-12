@@ -22,7 +22,7 @@ using Utilities;
 
 [ApiController]
 [Route("api/v1/[controller]")]
-[AuthorizeGroupMemberFilter(RequiredGroup = GroupType.WikiEditor, AllowAdmin = true)]
+[AuthorizeGroupMemberFilter(RequiredGroup = GroupType.WikiEditor, AllowDevelopers = true)]
 public class WikiCategoriesController(NotificationsEnabledDb database, IBackgroundJobClient jobs,
     ILogger<WikiCategoriesController> logger) : Controller
 {

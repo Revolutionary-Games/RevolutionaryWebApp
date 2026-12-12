@@ -9,7 +9,7 @@
 @inject NotificationHandler Notifications
 @inject CurrentUserInfo CurrentUser
 
-<AccessLimited RequiredGroup="GroupType.WikiEditor" OrHasOverride="GroupType.Admin">
+<AccessLimited RequiredGroup="GroupType.WikiEditor" OrHasOverride="GroupType.Developer">
     <HeadContent><link rel="stylesheet" href="/css/wiki.css"/></HeadContent>
     <p><NavLink href="/edit/wiki">Wiki pages</NavLink></p>
     <SingleResourceDisplayer Error="@Error" Loading="@Loading" HasData="@(Data != null)">

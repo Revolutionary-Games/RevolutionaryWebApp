@@ -21,7 +21,7 @@ using Utilities;
 [APIKeyScope(APIKeyScope.Wiki)]
 [ApiController]
 [Route("api/v1/[controller]")]
-[AuthorizeGroupMemberFilter(RequiredGroup = GroupType.WikiEditor, AllowAdmin = true)]
+[AuthorizeGroupMemberFilter(RequiredGroup = GroupType.WikiEditor, AllowDevelopers = true)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class WikiPagesController(ILogger<WikiPagesController> logger, NotificationsEnabledDb database,
     IBackgroundJobClient jobs, IHubContext<NotificationsHub, INotifications> notifications,
@@ -30,7 +30,7 @@ public class WikiPagesController(ILogger<WikiPagesController> logger, Notificati
     protected override ILogger Logger => logger;
     protected override PageType HandledPageType => PageType.WikiPage;
     protected override GroupType PrimaryPublisherGroupType => GroupType.WikiEditor;
-    protected override GroupType ExtraAccessGroup => GroupType.Admin;
+    protected override GroupType ExtraAccessGroup => GroupType.Developer;
 
     protected override IQueryable<VersionedPage> EditablePages => CanReadPrivate ? base.EditablePages :
         base.EditablePages.Where(p => p.Visibility != PageVisibility.VisibleToDevelopers);
