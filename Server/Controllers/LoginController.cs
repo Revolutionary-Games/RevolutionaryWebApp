@@ -554,7 +554,7 @@ public class LoginController : SSOLoginController
         session.PendingTwoFactorKeyVersion = user.TwoFactorAuthentication!.KeyVersion;
         session.PendingTwoFactorExpiresAt = twoFactor.UtcNow + TwoFactorService.ChallengeLifetime;
         session.PendingTwoFactorReturnUrl = returnUrl;
-        session.LastUsed = twoFactor.UtcNow;
+        session.LastUsed = DateTime.UtcNow;
         session.LastUsedFrom = HttpContext.Connection.RemoteIpAddress;
         ClearSSOParametersFromSession(session);
         session.SsoNonce = null;
