@@ -582,8 +582,9 @@ public class ImportMediaWikiPages : MaintenanceJobBase
         var result = new Dictionary<string, MediaWikiImageTarget>(StringComparer.Ordinal);
         int uploaded = 0;
 
+        // Deleted files must be included here as they still reserve their name in the folder until they are purged
         var existing = await Database.MediaFiles.AsNoTracking()
-            .Where(m => m.FolderId == mediaFolder.Id && !m.Deleted).ToListAsync(cancellationToken);
+            .Where(m => m.FolderId == mediaFolder.Id).ToListAsync(cancellationToken);
 
         foreach (var imageName in neededImages.Order(StringComparer.Ordinal))
         {
@@ -595,6 +596,13 @@ public class ImportMediaWikiPages : MaintenanceJobBase
             var existingFile = existing.FirstOrDefault(m => m.Name == name);
             if (existingFile != null)
             {
+                if (existingFile.Deleted)
+                {
+                    Logger.LogWarning("Image {Name} exists in the import media folder but is deleted, not " +
+                        "re-uploading it. Restore or purge the deleted media file to import it", imageName);
+                    continue;
+                }
+
                 result[imageName] = new MediaWikiImageTarget(name, existingFile.GlobalId, image.Width, image.Height);
                 continue;
             }
