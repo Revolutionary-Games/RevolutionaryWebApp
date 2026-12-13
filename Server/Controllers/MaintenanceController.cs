@@ -171,10 +171,14 @@ public class MaintenanceController : Controller
             "Remove empty duplicate dictionary entries for equivalent languages; fail if multiple entries contain " +
             "translations or explanations", StartCleanDuplicateDictionaryLanguages);
 
+        yield return ("refreshWikiSearchText",
+            "Regenerate the full-text search text of all wiki pages (needed after search text extraction changes)",
+            StartRefreshWikiSearchText);
+
         // Import jobs turned off until we need them again (not yet)
         // yield return ("importMediaWiki",
-        //     "Import the old MediaWiki wiki pages (from temp/mediawiki-import). Requires the wiki categories to exist",
-        //     StartMediaWikiImport);
+        //     "Import the old MediaWiki wiki pages (from temp/mediawiki-import). Requires the wiki " +
+        //     "categories to exist", StartMediaWikiImport);
 
         // Not required for now
         // yield return ("importWordPress", "Import WordPress posts (from temp/wordpress-import)",
@@ -239,5 +243,11 @@ public class MaintenanceController : Controller
     private static void StartCleanDuplicateDictionaryLanguages(IBackgroundJobClient jobClient, long operationId)
     {
         jobClient.Enqueue<CleanDuplicateDictionaryLanguagesJob>(x => x.Execute(operationId, CancellationToken.None));
+    }
+
+    [NonAction]
+    private static void StartRefreshWikiSearchText(IBackgroundJobClient jobClient, long operationId)
+    {
+        jobClient.Enqueue<RefreshWikiSearchTextJob>(x => x.Execute(operationId, CancellationToken.None));
     }
 }
