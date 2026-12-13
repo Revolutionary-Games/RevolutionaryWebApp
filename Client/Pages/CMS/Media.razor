@@ -460,6 +460,13 @@
                         {
                             <MediaFolderEditor Data="@parsedFolderInfo"/>
                         }
+
+                        @if (folderIsModifiable)
+                        {
+                            <MediaFolderAccessRulesEditor FolderId="@parsedFolderInfo.Id"
+                                                          FolderUpdatedAt="@parsedFolderInfo.UpdatedAt"
+                                                          CanEdit="@CurrentUserInfo.HasGroup(GroupType.Admin)"/>
+                        }
                     }
                 }
 
@@ -514,6 +521,17 @@
                             </div>
                         </div>
 
+                        @if (parsedFolderId != null && CurrentUserInfo.HasGroup(GroupType.Admin))
+                        {
+                            <div class="form-check mb-3">
+                                <input class="form-check-input" type="checkbox" id="newFolderInheritAccessRules"
+                                       @bind="newFolderInheritAccessRules">
+                                <label class="form-check-label" for="newFolderInheritAccessRules">
+                                    Inherit extra access rules from the parent folder
+                                </label>
+                            </div>
+                        }
+
                         <StatusMessageShower Message="@createMessage" Type="@createMessageType"/>
                         <Button class="my-1" Enabled="@(!processingNewForm && !string.IsNullOrEmpty(newFolderName))"
                                 OnPressed="@CreateNew" Spinner="@processingNewForm">
@@ -564,6 +582,9 @@
     private long? parsedFolderId;
     private MediaFolderDTO? parsedFolderInfo;
 
+    private MediaFolderPermissions currentFolderPermissions;
+    private MediaFolderPermissions currentFolderRuleAllowedPermissions;
+    private MediaFolderPermissions currentFolderRuleDeniedPermissions;
     private bool folderContentsAreWritable;
     private bool folderIsModifiable;
     private bool subfoldersAreModifiable;
@@ -581,6 +602,7 @@
     private GroupType newFolderWriteAccess;
     private GroupType newFolderSubFolderAccess;
     private GroupType newFolderModifyAccess;
+    private bool newFolderInheritAccessRules = true;
 
     private string? statusMessage;
     private SiteNoticeType statusMessageType;
@@ -661,6 +683,9 @@
         {
             parsedFolderInfo = notification.Item;
             StateHasChanged();
+
+            // Folder access (or access rules) may have changed, so the current user's permissions need refreshing
+            return RefreshFolderPermissions();
         }
 
         return Task.CompletedTask;
@@ -809,6 +834,9 @@
         parsedPath = NonNullPath;
         folderPathParsed = false;
         parsedFolderInfo = null;
+        currentFolderPermissions = MediaFolderPermissions.None;
+        currentFolderRuleAllowedPermissions = MediaFolderPermissions.None;
+        currentFolderRuleDeniedPermissions = MediaFolderPermissions.None;
         folderIsModifiable = false;
         folderContentsAreWritable = false;
         subfoldersAreModifiable = false;
@@ -858,6 +886,9 @@
                 folderPathParsed = true;
 
                 parsedFolderInfo = parsedResult.ParentFolder;
+                currentFolderPermissions = parsedResult.CurrentUserPermissions;
+                currentFolderRuleAllowedPermissions = parsedResult.CurrentUserRuleAllowedPermissions;
+                currentFolderRuleDeniedPermissions = parsedResult.CurrentUserRuleDeniedPermissions;
 
                 parsedFolderId = parsedFolderInfo?.Id;
 
@@ -876,22 +907,53 @@
 
     private async Task DetectWriteAccessToFolder()
     {
+        // The server calculates the effective permissions as they depend on the folder access rules
         if (parsedFolderId == null)
         {
             // Only admins can write to the root folder (but even they cannot add items to the root folder)
             folderContentsAreWritable = false;
             folderIsModifiable = false;
-            subfoldersAreModifiable = CurrentUserInfo.HasGroup(GroupType.Admin);
         }
         else
         {
-            bool admin = CurrentUserInfo.HasGroup(GroupType.Admin);
-            folderContentsAreWritable = CurrentUserInfo.HasGroup(parsedFolderInfo!.ContentWriteAccess) || admin;
-            folderIsModifiable = CurrentUserInfo.HasGroup(parsedFolderInfo!.FolderModifyAccess) || admin;
-            subfoldersAreModifiable = CurrentUserInfo.HasGroup(parsedFolderInfo!.SubFolderModifyAccess) || admin;
+            folderContentsAreWritable = currentFolderPermissions.HasFlag(MediaFolderPermissions.WriteContent);
+            folderIsModifiable = currentFolderPermissions.HasFlag(MediaFolderPermissions.ModifyFolder);
         }
 
+        subfoldersAreModifiable = currentFolderPermissions.HasFlag(MediaFolderPermissions.ModifySubFolders);
+
         await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task RefreshFolderPermissions()
+    {
+        var pathAtStart = parsedPath;
+
+        try
+        {
+            var result = await Http.GetFromJsonAsync<MediaPathParseResult>(
+                QueryHelpers.AddQueryString("api/v1/MediaFolder/parsePath", "path", NonNullPath));
+
+            // Ignore the result if the user navigated elsewhere in the meantime
+            if (result == null || pathAtStart != parsedPath || result.ParentFolder?.Id != parsedFolderId)
+                return;
+
+            currentFolderPermissions = result.CurrentUserPermissions;
+            currentFolderRuleAllowedPermissions = result.CurrentUserRuleAllowedPermissions;
+            currentFolderRuleDeniedPermissions = result.CurrentUserRuleDeniedPermissions;
+        }
+        catch (Exception e)
+        {
+            // Access to the folder may have been lost entirely
+            statusMessage = $"Failed to refresh your permissions for this folder (you may have lost access to it): " +
+                e.Message;
+            statusMessageType = SiteNoticeType.Danger;
+            currentFolderPermissions = MediaFolderPermissions.None;
+            currentFolderRuleAllowedPermissions = MediaFolderPermissions.None;
+            currentFolderRuleDeniedPermissions = MediaFolderPermissions.None;
+        }
+
+        await DetectWriteAccessToFolder();
     }
 
     private void ToggleNewFolderCreate()
@@ -907,6 +969,7 @@
 
             // Reset form status
             newFolderName = null;
+            newFolderInheritAccessRules = true;
 
             // By default, use the parent folder access (unless at the root folder)
             if (parsedFolderInfo != null)
@@ -943,7 +1006,10 @@
 
         try
         {
-            result = await Http.PostAsJsonAsync("api/v1/MediaFolder/folders", new MediaFolderDTO
+            var url = QueryHelpers.AddQueryString("api/v1/MediaFolder/folders", "ignoreInheritedAccessRules",
+                (!newFolderInheritAccessRules).ToString());
+
+            result = await Http.PostAsJsonAsync(url, new MediaFolderDTO
             {
                 Name = newFolderName!,
                 ParentFolderId = parsedFolderId,
@@ -1261,9 +1327,8 @@
 
     private bool CanModifyMedia(MediaBrowserEntry item)
     {
-        var userId = CurrentUserInfo.CurrentUserIdIfExists;
-        return item.UploadedById == userId || item.LastModifiedById == userId ||
-            (CurrentUserInfo.HasGroup(item.MetadataVisibility) && CurrentUserInfo.HasGroup(item.ModifyAccess));
+        return MediaFileAccess.CanModify(item, CurrentUserInfo.LoggedIn ? CurrentUserInfo.CurrentUserIdIfExists : null,
+            CurrentUserInfo.Groups, currentFolderRuleAllowedPermissions, currentFolderRuleDeniedPermissions);
     }
 
     private async Task ChangeMediaState(MediaBrowserEntry item, MediaAction action)

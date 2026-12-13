@@ -4361,7 +4361,7 @@ namespace RevolutionaryWebApp.Server.Migrations
                         {
                             Id = 4L,
                             ContentReadAccess = 3,
-                            ContentWriteAccess = 7,
+                            ContentWriteAccess = 3,
                             CreatedAt = new DateTime(2024, 8, 4, 19, 0, 0, 0, DateTimeKind.Utc),
                             DeleteIfEmpty = false,
                             FolderModifyAccess = 5,
@@ -4392,6 +4392,69 @@ namespace RevolutionaryWebApp.Server.Migrations
                             Name = "User Uploads",
                             SubFolderModifyAccess = 5,
                             UpdatedAt = new DateTime(2024, 8, 4, 19, 0, 0, 0, DateTimeKind.Utc)
+                        });
+                });
+
+            modelBuilder.Entity("RevolutionaryWebApp.Server.Models.Pages.MediaFolderAccessRule", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+                    NpgsqlPropertyBuilderExtensions.HasIdentityOptions(b.Property<long>("Id"), 1000L, null, null, null, null, null);
+
+                    b.Property<long>("FolderId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("folder_id");
+
+                    b.Property<int?>("Group")
+                        .HasColumnType("integer")
+                        .HasColumnName("group");
+
+                    b.Property<int>("Permissions")
+                        .HasColumnType("integer")
+                        .HasColumnName("permissions");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("integer")
+                        .HasColumnName("type");
+
+                    b.Property<long?>("UserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_media_folder_access_rules");
+
+                    b.HasIndex("FolderId")
+                        .HasDatabaseName("ix_media_folder_access_rules_folder_id");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_media_folder_access_rules_user_id");
+
+                    b.ToTable("media_folder_access_rules", null, t =>
+                        {
+                            t.HasCheckConstraint("single_target_check", "(\"group\" IS NULL) <> (user_id IS NULL)");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1L,
+                            FolderId = 4L,
+                            Group = 11,
+                            Permissions = 19,
+                            Type = 0
+                        },
+                        new
+                        {
+                            Id = 2L,
+                            FolderId = 4L,
+                            Group = 3,
+                            Permissions = 19,
+                            Type = 0
                         });
                 });
 
@@ -8677,6 +8740,26 @@ namespace RevolutionaryWebApp.Server.Migrations
                     b.Navigation("ParentFolder");
                 });
 
+            modelBuilder.Entity("RevolutionaryWebApp.Server.Models.Pages.MediaFolderAccessRule", b =>
+                {
+                    b.HasOne("RevolutionaryWebApp.Server.Models.Pages.MediaFolder", "Folder")
+                        .WithMany("AccessRules")
+                        .HasForeignKey("FolderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_media_folder_access_rules_media_folders_folder_id");
+
+                    b.HasOne("RevolutionaryWebApp.Server.Models.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_media_folder_access_rules_users_user_id");
+
+                    b.Navigation("Folder");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("RevolutionaryWebApp.Server.Models.Pages.PageEditSuggestion", b =>
                 {
                     b.HasOne("RevolutionaryWebApp.Server.Models.Pages.VersionedPage", "Page")
@@ -9553,6 +9636,8 @@ namespace RevolutionaryWebApp.Server.Migrations
 
             modelBuilder.Entity("RevolutionaryWebApp.Server.Models.Pages.MediaFolder", b =>
                 {
+                    b.Navigation("AccessRules");
+
                     b.Navigation("FolderItems");
 
                     b.Navigation("SubFolders");

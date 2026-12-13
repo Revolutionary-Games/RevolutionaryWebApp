@@ -20,7 +20,7 @@ using Utilities;
 /// </summary>
 [Index(nameof(GlobalId), IsUnique = true)]
 [Index(nameof(Name), nameof(FolderId), IsUnique = true)]
-public class MediaFile : UpdateableModel, IMediaFileInfo, ISoftDeletable, IUpdateNotifications
+public class MediaFile : UpdateableModel, IMediaFileInfo, IMediaFileAccessData, ISoftDeletable, IUpdateNotifications
 {
     public MediaFile(string name, Guid globalId, long folderId, long? uploadedById)
     {
@@ -113,6 +113,43 @@ public class MediaFile : UpdateableModel, IMediaFileInfo, ISoftDeletable, IUpdat
     /// </summary>
     public ICollection<MediaFileUsage> Usages { get; set; } = new HashSet<MediaFileUsage>();
 
+    /// <summary>
+    ///   Checks if a user can see this file's metadata (for example in folder listings)
+    /// </summary>
+    /// <param name="user">The user to check, null if not logged in</param>
+    /// <param name="folder">
+    ///   The folder of this file with its access rules loaded. Only the rules of the folder apply to files, not the
+    ///   basic folder access groups.
+    /// </param>
+    /// <returns>True if visible</returns>
+    public bool IsVisibleTo(User? user, MediaFolder folder)
+    {
+        CheckIsParentFolder(folder);
+
+        if (user == null)
+        {
+            return MediaFileAccess.CanView(this, null, null, MediaFolderPermissions.None,
+                MediaFolderPermissions.None);
+        }
+
+        var (allowed, denied) = folder.ComputeRulePermissions(user);
+        return MediaFileAccess.CanView(this, user.Id, user.AccessCachedGroupsOrThrow(), allowed, denied);
+    }
+
+    /// <summary>
+    ///   Checks if a user can modify (or delete / restore) this file
+    /// </summary>
+    /// <param name="user">The user to check</param>
+    /// <param name="folder">The folder of this file with its access rules loaded</param>
+    /// <returns>True if the user can modify this</returns>
+    public bool CanBeModifiedBy(User user, MediaFolder folder)
+    {
+        CheckIsParentFolder(folder);
+
+        var (allowed, denied) = folder.ComputeRulePermissions(user);
+        return MediaFileAccess.CanModify(this, user.Id, user.AccessCachedGroupsOrThrow(), allowed, denied);
+    }
+
     public void MarkDeleted()
     {
         Deleted = true;
@@ -199,5 +236,11 @@ public class MediaFile : UpdateableModel, IMediaFileInfo, ISoftDeletable, IUpdat
                 FolderId = FolderId,
             },
             NotificationGroups.MediaFolderContentsUpdatedPrefix + FolderId);
+    }
+
+    private void CheckIsParentFolder(MediaFolder folder)
+    {
+        if (folder.Id != FolderId)
+            throw new ArgumentException("Wrong folder given for media file permission check");
     }
 }

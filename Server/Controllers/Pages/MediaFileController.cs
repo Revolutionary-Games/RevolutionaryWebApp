@@ -95,10 +95,8 @@ public class MediaFileController : Controller
             return NotFound();
 
         var user = HttpContext.AuthenticatedUserOrThrow();
-        var groups = user.AccessCachedGroupsOrThrow();
 
-        if (user.Id != mediaFile.UploadedById && user.Id != mediaFile.LastModifiedById &&
-            !groups.HasGroup(mediaFile.MetadataVisibility) && !groups.HasGroup(mediaFile.ModifyAccess))
+        if (!mediaFile.IsVisibleTo(user, await LoadFolderWithRules(mediaFile)))
         {
             // Can't see this item
             return NotFound();
@@ -122,21 +120,8 @@ public class MediaFileController : Controller
         // Full-size links rendered on pages include the exact filename and can be used without metadata access.
         if (!string.Equals(name, mediaFile.Name, StringComparison.Ordinal))
         {
-            if (user == null)
-            {
-                if (mediaFile.MetadataVisibility != GroupType.NotLoggedIn)
-                    return NotFound();
-            }
-            else
-            {
-                var groups = user.AccessCachedGroupsOrThrow();
-
-                if (user.Id != mediaFile.UploadedById && user.Id != mediaFile.LastModifiedById &&
-                    !groups.HasGroup(mediaFile.MetadataVisibility) && !groups.HasGroup(mediaFile.ModifyAccess))
-                {
-                    return NotFound();
-                }
-            }
+            if (!mediaFile.IsVisibleTo(user, await LoadFolderWithRules(mediaFile)))
+                return NotFound();
         }
 
         if (mediaFile.Deleted)
@@ -175,21 +160,10 @@ public class MediaFileController : Controller
 
         var user = HttpContext.AuthenticatedUser();
 
-        if (user == null)
+        if (!mediaFile.IsVisibleTo(user, await LoadFolderWithRules(mediaFile)))
         {
-            if (mediaFile.MetadataVisibility != GroupType.NotLoggedIn)
-                return NotFound();
-        }
-        else
-        {
-            var groups = user.AccessCachedGroupsOrThrow();
-
-            if (user.Id != mediaFile.UploadedById && user.Id != mediaFile.LastModifiedById &&
-                !groups.HasGroup(mediaFile.MetadataVisibility) && !groups.HasGroup(mediaFile.ModifyAccess))
-            {
-                // Can't see this item
-                return NotFound();
-            }
+            // Can't see this item
+            return NotFound();
         }
 
         List<string> reversePath = new();
@@ -253,7 +227,6 @@ public class MediaFileController : Controller
             return BadRequest("File name is a reserved special name. Please rename the file and try again.");
 
         var user = HttpContext.AuthenticatedUserOrThrow();
-        var groups = user.AccessCachedGroupsOrThrow();
 
         var quota = GetUploadQuotaForUser(user);
 
@@ -266,20 +239,20 @@ public class MediaFileController : Controller
         if (await database.MediaFiles.AnyAsync(m => m.GlobalId == request.MediaFileId))
             return BadRequest("Conflicting UUID, please retry");
 
-        var folder = await database.MediaFolders.FindAsync(request.Folder);
+        var folder = await database.MediaFolders.Include(f => f.AccessRules)
+            .FirstOrDefaultAsync(f => f.Id == request.Folder);
 
         if (folder == null)
             return BadRequest("Specified parent folder doesn't exist (or you don't have access to it)");
 
+        var folderPermissions = folder.ComputePermissions(user);
+
         // Check for no write access
-        if (user.Id != folder.LastModifiedById && user.Id != folder.OwnedById &&
-            !groups.HasGroup(folder.ContentWriteAccess) && !groups.HasAccessLevel(GroupType.Admin))
+        if (!folderPermissions.HasFlag(MediaFolderPermissions.WriteContent))
         {
             // If the user is allowed info about the folder, we can at least show a more specific error
-            if (groups.HasGroup(folder.ContentReadAccess) || groups.HasGroup(folder.FolderModifyAccess))
-            {
+            if (folderPermissions.HasFlag(MediaFolderPermissions.Read))
                 return BadRequest("You do not have write access to the specified media folder");
-            }
 
             return BadRequest("Specified parent folder doesn't exist (or you don't have access to it)");
         }
@@ -447,7 +420,7 @@ public class MediaFileController : Controller
 
         var user = HttpContext.AuthenticatedUserOrThrow();
 
-        if (!CanModify(mediaFile, user))
+        if (!await CanModify(mediaFile, user))
             return NotFound("File does not exist or you don't have write access to it");
 
         if (mediaFile.Deleted)
@@ -493,7 +466,7 @@ public class MediaFileController : Controller
 
         var user = HttpContext.AuthenticatedUserOrThrow();
 
-        if (!CanModify(mediaFile, user))
+        if (!await CanModify(mediaFile, user))
             return NotFound("File does not exist or you don't have write access to it");
 
         if (!mediaFile.Deleted)
@@ -563,7 +536,7 @@ public class MediaFileController : Controller
         await using var transaction = await MediaFileLifecycle.BeginTransaction(database);
         var file = await MediaFileLifecycle.FindForUpdate(database, id);
         var user = HttpContext.AuthenticatedUserOrThrow();
-        if (file == null || !CanModify(file, user))
+        if (file == null || !await CanModify(file, user))
             return NotFound("File does not exist or you don't have write access to it");
 
         if (file.Deleted || !file.Processed || !file.AllowLossyWebpPreviews ||
@@ -587,21 +560,16 @@ public class MediaFileController : Controller
         return Accepted();
     }
 
-    private bool CanModify(MediaFile mediaFile, User user)
+    private async Task<bool> CanModify(MediaFile mediaFile, User user)
     {
-        var groups = user.AccessCachedGroupsOrThrow();
+        return mediaFile.CanBeModifiedBy(user, await LoadFolderWithRules(mediaFile));
+    }
 
-        if (user.Id == mediaFile.UploadedById || user.Id == mediaFile.LastModifiedById)
-        {
-            return true;
-        }
-
-        if (groups.HasGroup(mediaFile.MetadataVisibility) && groups.HasGroup(mediaFile.ModifyAccess))
-        {
-            return true;
-        }
-
-        return false;
+    private async Task<MediaFolder> LoadFolderWithRules(MediaFile mediaFile)
+    {
+        return await database.MediaFolders.AsNoTracking().Include(f => f.AccessRules)
+                .FirstOrDefaultAsync(f => f.Id == mediaFile.FolderId) ??
+            throw new InvalidOperationException("Media file's folder doesn't exist");
     }
 
     public class UploadVerifyToken

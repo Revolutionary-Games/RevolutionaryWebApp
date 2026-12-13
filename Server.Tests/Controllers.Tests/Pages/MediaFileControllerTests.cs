@@ -75,6 +75,7 @@ public sealed class MediaFileControllerTests : IDisposable
         bool expectRedirect)
     {
         await using var db = CreateDatabase(nameof(MediaFile_RedirectToViewAcceptsExactNameOrMetadataAccess));
+        await AddFolderForFiles(db);
         var file = new MediaFile("photo #1.png", Guid.NewGuid(), folderId: 1, uploadedById: 2)
         {
             Processed = true,
@@ -128,6 +129,7 @@ public sealed class MediaFileControllerTests : IDisposable
         await using var db =
             CreateDatabase(nameof(MediaFile_DeleteChecksCurrentReferencesAndBlocksOriginalDownloadUntilRestored));
         var user = CreateUser(4, GroupType.User);
+        await AddFolderForFiles(db);
         var file = new MediaFile("example.png", Guid.NewGuid(), folderId: 1, uploadedById: user.Id)
         {
             Processed = true,
@@ -194,6 +196,7 @@ public sealed class MediaFileControllerTests : IDisposable
         await using var db = CreateDatabase(nameof(MediaFile_MakeLosslessRequiresWriteAccessAndOnlyQueuesOnce));
         var uploader = CreateUser(4, GroupType.Developer);
         var otherUser = CreateUser(5, GroupType.User);
+        await AddFolderForFiles(db);
         var file = new MediaFile("example.png", Guid.NewGuid(), folderId: 1, uploadedById: uploader.Id)
         {
             MetadataVisibility = GroupType.User,
@@ -561,6 +564,24 @@ public sealed class MediaFileControllerTests : IDisposable
     public void Dispose()
     {
         logger.Dispose();
+    }
+
+    /// <summary>
+    ///   Adds folder 1 (if missing) that files can be placed in, as file permission checks need the parent folder
+    /// </summary>
+    private static async Task AddFolderForFiles(NotificationsEnabledDb db)
+    {
+        // Some theory tests share the same in-memory database
+        if (await db.MediaFolders.AnyAsync(f => f.Id == 1))
+            return;
+
+        await db.MediaFolders.AddAsync(new MediaFolder("Files")
+        {
+            Id = 1,
+            ContentReadAccess = GroupType.Developer,
+            ContentWriteAccess = GroupType.Developer,
+        });
+        await db.SaveChangesAsync();
     }
 
     private static NotificationsEnabledDb CreateDatabase(string name)

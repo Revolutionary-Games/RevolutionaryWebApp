@@ -49,9 +49,9 @@
         <ul class="mb-2">
             @foreach (var entry in usersToPickFrom.OrderBy(t => t.Value, StringComparer.CurrentCulture))
             {
-                <input type="radio" checked="@(Selected == entry.Key)" class="me-1"
+                <input type="radio" checked="@(Selected == entry.Key)" class=""
                        @onchange="async e => await OnRadioButtonPressed(e, entry.Key)" />
-                <span @onclick="async _ => await OnUserPicked(entry.Key)" class="clickable">
+                <span @onclick="async _ => await OnUserPicked(entry.Key)" class="clickable me-2">
                     @entry.Value
                 </span>
             }

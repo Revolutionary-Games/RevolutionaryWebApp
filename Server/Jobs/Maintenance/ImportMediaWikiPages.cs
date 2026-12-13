@@ -550,8 +550,8 @@ public class ImportMediaWikiPages : MaintenanceJobBase
         if (folder != null)
             return folder;
 
-        var parent = await Database.MediaFolders.FirstOrDefaultAsync(f => f.Id == MediaFolder.WikiImagesId,
-                cancellationToken) ??
+        var parent = await Database.MediaFolders.Include(f => f.AccessRules)
+                .FirstOrDefaultAsync(f => f.Id == MediaFolder.WikiImagesId, cancellationToken) ??
             throw new Exception("The wiki media folder doesn't exist");
 
         folder = new MediaFolder(ImportMediaFolderName)
@@ -562,6 +562,11 @@ public class ImportMediaWikiPages : MaintenanceJobBase
             SubFolderModifyAccess = parent.SubFolderModifyAccess,
             FolderModifyAccess = parent.SubFolderModifyAccess,
         };
+
+        foreach (var rule in parent.AccessRules)
+        {
+            folder.AccessRules.Add(rule.CloneWithoutFolder());
+        }
 
         await Database.MediaFolders.AddAsync(folder, cancellationToken);
         await Database.SaveChangesAsync(cancellationToken);

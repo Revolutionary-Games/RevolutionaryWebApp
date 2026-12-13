@@ -100,6 +100,7 @@ public class ApplicationDbContext : DbContext
     public DbSet<PageVersion> PageVersions { get; set; } = null!;
     public DbSet<PageEditSuggestion> PageEditSuggestions { get; set; } = null!;
     public DbSet<MediaFolder> MediaFolders { get; set; } = null!;
+    public DbSet<MediaFolderAccessRule> MediaFolderAccessRules { get; set; } = null!;
     public DbSet<MediaFile> MediaFiles { get; set; } = null!;
     public DbSet<MediaFileUsage> MediaFileUsages { get; set; } = null!;
     public DbSet<SiteLayoutPart> SiteLayoutParts { get; set; } = null!;
@@ -999,7 +1000,7 @@ public class ApplicationDbContext : DbContext
                 {
                     Id = MediaFolder.WikiImagesId,
                     ContentReadAccess = GroupType.Developer,
-                    ContentWriteAccess = GroupType.SiteLayoutEditor,
+                    ContentWriteAccess = GroupType.Developer,
                     SubFolderModifyAccess = GroupType.Admin,
                     FolderModifyAccess = GroupType.SystemOnly,
                     CreatedAt = new DateTime(2024, 8, 4, 19, 0, 0, DateTimeKind.Utc),
@@ -1024,6 +1025,40 @@ public class ApplicationDbContext : DbContext
                     FolderModifyAccess = GroupType.SystemOnly,
                     CreatedAt = new DateTime(2024, 8, 4, 19, 0, 0, DateTimeKind.Utc),
                     UpdatedAt = new DateTime(2024, 8, 4, 19, 0, 0, DateTimeKind.Utc),
+                });
+        });
+
+        modelBuilder.Entity<MediaFolderAccessRule>(entity =>
+        {
+            entity.HasOne(d => d.Folder).WithMany(p => p.AccessRules).HasForeignKey(d => d.FolderId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(d => d.User).WithMany().HasForeignKey(d => d.UserId).OnDelete(DeleteBehavior.Cascade);
+
+            entity.ToTable(t => t.HasCheckConstraint("single_target_check",
+                "(\"group\" IS NULL) <> (user_id IS NULL)"));
+
+            // Leave space for seeded rules
+            entity.Property(e => e.Id).HasIdentityOptions(startValue: 1000);
+
+            // Developers and wiki editors can equally upload and edit all wiki media
+            const MediaFolderPermissions wikiEditPermissions = MediaFolderPermissions.Read |
+                MediaFolderPermissions.WriteContent | MediaFolderPermissions.ModifyContent;
+
+            entity.HasData(new MediaFolderAccessRule
+                {
+                    Id = 1,
+                    FolderId = MediaFolder.WikiImagesId,
+                    Group = GroupType.WikiEditor,
+                    Permissions = wikiEditPermissions,
+                    Type = AccessRuleType.Allow,
+                },
+                new MediaFolderAccessRule
+                {
+                    Id = 2,
+                    FolderId = MediaFolder.WikiImagesId,
+                    Group = GroupType.Developer,
+                    Permissions = wikiEditPermissions,
+                    Type = AccessRuleType.Allow,
                 });
         });
 

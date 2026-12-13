@@ -104,6 +104,11 @@ public static class AppInfo
     public const long MaxMediaFileSize = 5 * GlobalConstants.MEBIBYTE;
     public const int MaxMediaImageDimension = 10000;
 
+    /// <summary>
+    ///   Maximum number of extra access rules a single media folder can have
+    /// </summary>
+    public const int MaxMediaFolderAccessRules = 50;
+
     public const long FileSizeBeforeMultipartUpload = 70 * GlobalConstants.MEBIBYTE;
     public const long MultipartUploadChunkSize = 50 * GlobalConstants.MEBIBYTE;
     public const long MultipartUploadChunkSizeLarge = 100 * GlobalConstants.MEBIBYTE;

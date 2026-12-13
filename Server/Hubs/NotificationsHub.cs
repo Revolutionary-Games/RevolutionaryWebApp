@@ -717,21 +717,9 @@ public class NotificationsHub : Hub<INotifications>
             if (!GetTargetModelFromGroup(groupName, database.MediaFolders, out var item))
                 return false;
 
-            if (RequireAccessLevel(GroupType.Admin, user))
-                return true;
+            database.Entry(item!).Collection(f => f.AccessRules).Load();
 
-            // Write access allows also read
-            if (RequireAccessLevel(item!.ContentWriteAccess, user))
-                return true;
-
-            // Owner or last modifier can read
-            if (user != null)
-            {
-                if (item.LastModifiedById == user.Id || item.OwnedById == user.Id)
-                    return true;
-            }
-
-            return RequireAccessLevel(item.ContentReadAccess, user);
+            return item!.IsReadableBy(user);
         }
 
         if (groupName.StartsWith(NotificationGroups.MediaFileUpdatedPrefix))
@@ -739,21 +727,10 @@ public class NotificationsHub : Hub<INotifications>
             if (!GetTargetModelFromGroup(groupName, database.MediaFiles, out var item))
                 return false;
 
-            if (RequireAccessLevel(GroupType.Admin, user))
-                return true;
+            var folder = database.MediaFolders.AsNoTracking().Include(f => f.AccessRules)
+                .FirstOrDefault(f => f.Id == item!.FolderId);
 
-            // Write access allows also read
-            if (RequireAccessLevel(item!.ModifyAccess, user))
-                return true;
-
-            // Uploader or last modifier can read
-            if (user != null)
-            {
-                if (item.LastModifiedById == user.Id || item.UploadedById == user.Id)
-                    return true;
-            }
-
-            return RequireAccessLevel(item.MetadataVisibility, user);
+            return folder != null && item!.IsVisibleTo(user, folder);
         }
 
         if (groupName.StartsWith(NotificationGroups.PrecompiledObjectUpdatedPrefix))

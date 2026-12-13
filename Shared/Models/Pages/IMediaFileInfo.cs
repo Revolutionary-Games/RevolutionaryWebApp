@@ -37,7 +37,7 @@ public class MediaFileInfo : ClientSideTimedModel, IMediaFileInfo
 /// <summary>
 ///   Unified model for both folders and media files
 /// </summary>
-public class MediaBrowserEntry : ClientSideTimedModel
+public class MediaBrowserEntry : ClientSideTimedModel, IMediaFileAccessData
 {
     public MediaBrowserEntry(MediaFileInfo file)
     {

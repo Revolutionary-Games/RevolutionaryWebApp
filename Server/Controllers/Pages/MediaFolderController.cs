@@ -29,6 +29,8 @@ using Utilities;
 [Route("api/v1/[controller]")]
 public class MediaFolderController : Controller
 {
+    private const string FolderNotFoundMessage = "Not found or you don't have access to the folder";
+
     private readonly ILogger<MediaFolderController> logger;
     private readonly NotificationsEnabledDb database;
 
@@ -48,15 +50,15 @@ public class MediaFolderController : Controller
     public async Task<ActionResult<List<MediaFolderInfo>>> ListFolderSubFolders([Required] string sortColumn,
         [Required] SortDirection sortDirection, long? parentFolder = null)
     {
-        if ((await CheckFolderAccess(parentFolder)).HasAccess == false)
-            return NotFound("Not found or you don't have access to the folder");
+        if (!(await LoadFolderWithPermissions(parentFolder)).Permissions.HasFlag(MediaFolderPermissions.Read))
+            return NotFound(FolderNotFoundMessage);
 
         IQueryable<MediaFolder> query;
 
         try
         {
-            query = database.MediaFolders.AsNoTracking().Where(f => f.ParentFolderId == parentFolder)
-                .OrderBy(sortColumn, sortDirection);
+            query = database.MediaFolders.AsNoTracking().Include(f => f.AccessRules)
+                .Where(f => f.ParentFolderId == parentFolder).OrderBy(sortColumn, sortDirection);
         }
         catch (ArgumentException e)
         {
@@ -65,18 +67,10 @@ public class MediaFolderController : Controller
         }
 
         var user = HttpContext.AuthenticatedUser();
-        var userId = user?.Id;
-        var groups = user?.AccessCachedGroupsOrThrow();
 
         // TODO: see if there is some more optimal way to do this
-        var all = query.AsEnumerable();
-
         // Filter out non-readable items
-        all = all.Where(f => f.OwnedById == userId || f.LastModifiedById == userId || (groups != null &&
-            (groups.HasGroup(GroupType.Admin) || groups.HasGroup(f.FolderModifyAccess) ||
-                groups.HasGroup(f.ContentReadAccess))));
-
-        return all.Select(i => i.GetInfo()).ToList();
+        return query.AsEnumerable().Where(f => f.IsReadableBy(user)).Select(i => i.GetInfo()).ToList();
     }
 
     [HttpGet("items")]
@@ -88,8 +82,8 @@ public class MediaFolderController : Controller
         if (parentFolder == null)
             return BadRequest("Root folder cannot have media items in it");
 
-        if ((await CheckFolderAccess(parentFolder)).HasAccess == false)
-            return NotFound("Not found or you don't have access to the folder");
+        if (await LoadReadableFolder(parentFolder.Value) is not var (_, folder))
+            return NotFound(FolderNotFoundMessage);
 
         IQueryable<MediaFile> query;
 
@@ -105,14 +99,9 @@ public class MediaFolderController : Controller
         }
 
         var user = HttpContext.AuthenticatedUser();
-        var userId = user?.Id;
-        var groups = user?.AccessCachedGroupsOrThrow();
 
         // Apply filtering, due to it being complex, it sadly needs to be performed on the client side instead of the DB
-        query = query.AsEnumerable().Where(f =>
-            f.UploadedById == userId || f.LastModifiedById == userId || (groups != null &&
-                (groups.HasGroup(f.MetadataVisibility) || groups.HasGroup(f.ModifyAccess) ||
-                    groups.HasGroup(GroupType.Admin)))).AsQueryable();
+        query = query.AsEnumerable().Where(f => f.IsVisibleTo(user, folder)).AsQueryable();
 
         // Use non-async variant as this is client-side calculated already
         var objects = query.ToPagedResult(page, pageSize);
@@ -136,6 +125,7 @@ public class MediaFolderController : Controller
             return new MediaPathParseResult
             {
                 ParentFolder = null,
+                CurrentUserPermissions = GetRootFolderPermissions(user),
             };
         }
 
@@ -154,7 +144,7 @@ public class MediaFolderController : Controller
 
             var currentId = currentItem?.Id;
             var nextItem =
-                await database.MediaFolders.AsNoTracking()
+                await database.MediaFolders.AsNoTracking().Include(f => f.AccessRules)
                     .FirstOrDefaultAsync(i => i.ParentFolderId == currentId && i.Name == part);
 
             if (nextItem == null || !nextItem.IsReadableBy(user))
@@ -167,20 +157,30 @@ public class MediaFolderController : Controller
             currentItem = nextItem;
         }
 
-        return new MediaPathParseResult
+        var result = new MediaPathParseResult
         {
             ParentFolder = currentItem?.GetDTO(),
+            CurrentUserPermissions = currentItem?.ComputePermissions(user) ?? GetRootFolderPermissions(user),
         };
+
+        if (user != null && currentItem != null)
+        {
+            (result.CurrentUserRuleAllowedPermissions, result.CurrentUserRuleDeniedPermissions) =
+                currentItem.ComputeRulePermissions(user);
+        }
+
+        return result;
     }
 
     [HttpPost("folders")]
     [AuthorizeGroupMemberFilter(RequiredGroup = GroupType.User)]
-    public async Task<IActionResult> CreateSubFolder([Required] [FromBody] MediaFolderDTO request)
+    public async Task<IActionResult> CreateSubFolder([Required] [FromBody] MediaFolderDTO request,
+        [FromQuery] bool ignoreInheritedAccessRules = false)
     {
         var parentFolder = request.ParentFolderId;
 
-        var (hasAccess, folder) = await CheckFolderAccess(parentFolder);
-        if (!hasAccess)
+        var (permissions, folder) = await LoadFolderWithPermissions(parentFolder);
+        if (!permissions.HasFlag(MediaFolderPermissions.Read))
             return NotFound("Not found or you don't have access to parent folder");
 
         if (request.Name.StartsWith('@'))
@@ -213,6 +213,19 @@ public class MediaFolderController : Controller
             OwnedById = user.Id,
         };
 
+        // Access rules are inherited by default like the other access properties. As only admins can edit the
+        // rules, only they can skip inheriting them (otherwise this could be used to get rid of deny rules).
+        if (ignoreInheritedAccessRules && !userGroups.HasAccessLevel(GroupType.Admin))
+            return this.WorkingForbid("Only admins can create folders without the parent folder's access rules");
+
+        if (folder != null && !ignoreInheritedAccessRules)
+        {
+            foreach (var rule in folder.AccessRules)
+            {
+                newFolder.AccessRules.Add(rule.CloneWithoutFolder());
+            }
+        }
+
         if (folder == null)
         {
             // Creating root level folder
@@ -227,7 +240,7 @@ public class MediaFolderController : Controller
         }
         else
         {
-            if (!userGroups.HasGroup(folder.SubFolderModifyAccess) && !userGroups.HasGroup(GroupType.Admin))
+            if (!permissions.HasFlag(MediaFolderPermissions.ModifySubFolders))
                 return this.WorkingForbid("You lack the permission to create subfolders in this folder");
 
             await database.ActionLogEntries.AddAsync(new ActionLogEntry(
@@ -246,8 +259,9 @@ public class MediaFolderController : Controller
         await database.MediaFolders.AddAsync(newFolder);
 
         await database.SaveChangesAsync();
-        logger.LogInformation("New folder {Name} ({Id1}) created as a subfolder in {Id2} by {Email}", newFolder.Name,
-            newFolder.Id, parentFolder, user.Email);
+        logger.LogInformation("New folder {Name} ({Id1}) created as a subfolder in {Id2} by {Email} with " +
+            "{RuleCount} access rules", newFolder.Name, newFolder.Id, parentFolder, user.Email,
+            newFolder.AccessRules.Count);
 
         return Ok("Folder created");
     }
@@ -257,16 +271,15 @@ public class MediaFolderController : Controller
     public async Task<IActionResult> UpdateFolderData([Required] long folderId,
         [Required] [FromBody] MediaFolderDTO request)
     {
-        var (hasAccess, folder) = await CheckFolderAccess(folderId);
-        if (!hasAccess || folder == null)
-            return NotFound("Not found or you don't have access to the folder");
+        if (await LoadReadableFolder(folderId) is not var (permissions, folder))
+            return NotFound(FolderNotFoundMessage);
 
         request.OwnedById ??= folder.OwnedById;
 
         var user = HttpContext.AuthenticatedUserOrThrow();
         var userGroups = user.AccessCachedGroupsOrThrow();
 
-        if (!userGroups.HasGroup(folder.FolderModifyAccess) && !userGroups.HasGroup(GroupType.Admin))
+        if (!permissions.HasFlag(MediaFolderPermissions.ModifyFolder))
             return this.WorkingForbid("You lack permission to edit this folder");
 
         // System folder handling
@@ -323,13 +336,12 @@ public class MediaFolderController : Controller
     [AuthorizeGroupMemberFilter(RequiredGroup = GroupType.User)]
     public async Task<IActionResult> DeleteFolder([Required] long folderId, bool delayedDelete)
     {
-        var (hasAccess, folder) = await CheckFolderAccess(folderId);
-        if (!hasAccess || folder == null)
-            return NotFound("Not found or you don't have access to the folder");
+        if (await LoadReadableFolder(folderId) is not var (permissions, folder))
+            return NotFound(FolderNotFoundMessage);
 
         var user = HttpContext.AuthenticatedUserOrThrow();
 
-        if (!user.AccessCachedGroupsOrThrow().HasGroup(folder.FolderModifyAccess))
+        if (!permissions.HasFlag(MediaFolderPermissions.ModifyFolder))
             return this.WorkingForbid("You lack permission to delete this folder");
 
         if (folder.FolderModifyAccess == GroupType.SystemOnly)
@@ -359,8 +371,115 @@ public class MediaFolderController : Controller
                 PerformedById = user.Id,
             });
 
+        await database.SaveChangesAsync();
+
         logger.LogInformation("Media Folder {Id} ({Name}) deleted by {Email}", folder.Id, folder.Name, user.Email);
         return Ok("Folder deleted");
+    }
+
+    [HttpGet("folders/{folderId:long}/accessRules")]
+    [AuthorizeGroupMemberFilter(RequiredGroup = GroupType.User)]
+    public async Task<ActionResult<List<MediaFolderAccessRuleDTO>>> GetAccessRules([Required] long folderId)
+    {
+        if (await LoadReadableFolder(folderId) is not var (permissions, folder))
+            return NotFound(FolderNotFoundMessage);
+
+        // The rules can reveal which users have been given (or denied) access, so only people who can manage the
+        // folder can see them
+        if (!permissions.HasFlag(MediaFolderPermissions.ModifyFolder))
+            return this.WorkingForbid("You lack permission to view the access rules of this folder");
+
+        return folder.AccessRules.OrderBy(r => r.Id).Select(r => r.GetDTO()).ToList();
+    }
+
+    /// <summary>
+    ///   Replaces all extra access rules of a folder
+    /// </summary>
+    [HttpPut("folders/{folderId:long}/accessRules")]
+    [AuthorizeGroupMemberFilter(RequiredGroup = GroupType.User)]
+    public async Task<IActionResult> UpdateAccessRules([Required] long folderId,
+        [Required] [FromBody] MediaFolderAccessRulesRequest request)
+    {
+        if (await LoadReadableFolder(folderId) is not var (_, folder))
+            return NotFound(FolderNotFoundMessage);
+
+        var user = HttpContext.AuthenticatedUserOrThrow();
+
+        // Rules can grant permissions beyond what the basic folder access allows (and remove deny rules), so editing
+        // them is limited to admins (this also allows admins to edit the rules of system folders)
+        if (!user.AccessCachedGroupsOrThrow().HasAccessLevel(GroupType.Admin))
+            return this.WorkingForbid("Only admins can edit folder access rules");
+
+        // Done here as well as by the model validation to make sure this is always checked
+        var error = request.GetValidationError();
+        if (error != null)
+            return BadRequest(error);
+
+        var referencedUsers = request.Rules.Where(r => r.UserId != null).Select(r => r.UserId!.Value).Distinct()
+            .ToList();
+
+        if (referencedUsers.Count > 0)
+        {
+            var existingUsers = await database.Users.Where(u => referencedUsers.Contains(u.Id)).CountAsync();
+
+            if (existingUsers != referencedUsers.Count)
+                return BadRequest("Access rule references a user that doesn't exist");
+        }
+
+        var oldDescription = DescribeAccessRules(folder.AccessRules);
+        var newRules = request.Rules.Select(r => new MediaFolderAccessRule
+        {
+            Group = r.Group,
+            UserId = r.UserId,
+            Permissions = r.Permissions,
+            Type = r.Type,
+        }).ToList();
+        var newDescription = DescribeAccessRules(newRules);
+
+        if (oldDescription == newDescription)
+            return Ok("No changes done");
+
+        database.MediaFolderAccessRules.RemoveRange(folder.AccessRules);
+
+        foreach (var rule in newRules)
+        {
+            folder.AccessRules.Add(rule);
+        }
+
+        folder.BumpUpdatedAt();
+
+        await database.ActionLogEntries.AddAsync(
+            new ActionLogEntry($"Folder \"{folder.Name.Truncate()}\" ({folder.Id}) access rules edited",
+                $"Old rules: {oldDescription}\nNew rules: {newDescription}")
+            {
+                PerformedById = user.Id,
+            });
+
+        await database.SaveChangesAsync();
+
+        logger.LogInformation("Folder {Name} ({Id}) access rules changed by {Email} to: {Rules}", folder.Name,
+            folder.Id, user.Email, newDescription);
+
+        return Ok();
+    }
+
+    private static MediaFolderPermissions GetRootFolderPermissions(User? user)
+    {
+        // Listing contents of root folder is allowed by all, visibility is checked when returning the items. Only
+        // admins can create top level folders.
+        if (user != null && user.AccessCachedGroupsOrThrow().HasAccessLevel(GroupType.Admin))
+            return MediaFolderPermissions.Read | MediaFolderPermissions.ModifySubFolders;
+
+        return MediaFolderPermissions.Read;
+    }
+
+    private static string DescribeAccessRules(IEnumerable<MediaFolderAccessRule> rules)
+    {
+        var descriptions = rules.Select(r =>
+                $"{r.Type} {r.Permissions} for {(r.UserId != null ? $"user {r.UserId}" : $"group {r.Group}")}")
+            .ToList();
+
+        return descriptions.Count > 0 ? string.Join("; ", descriptions) : "none";
     }
 
     [NonAction]
@@ -382,44 +501,47 @@ public class MediaFolderController : Controller
         }
     }
 
-    private async Task<(bool HasAccess, MediaFolder? Folder)> CheckFolderAccess(long? folderId)
+    /// <summary>
+    ///   Loads an existing folder (with its access rules) that the current user can read
+    /// </summary>
+    /// <param name="folderId">The folder to load</param>
+    /// <returns>The folder and the user's permissions on it, or null if not found or not readable</returns>
+    private async Task<(MediaFolderPermissions Permissions, MediaFolder Folder)?> LoadReadableFolder(long folderId)
+    {
+        var (permissions, folder) = await LoadFolderWithPermissions(folderId);
+
+        if (folder == null || !permissions.HasFlag(MediaFolderPermissions.Read))
+            return null;
+
+        return (permissions, folder);
+    }
+
+    /// <summary>
+    ///   Loads a folder (with its access rules) and computes the current user's permissions on it
+    /// </summary>
+    /// <param name="folderId">The folder to load, null for the root folder</param>
+    /// <returns>
+    ///   The effective permissions and the folder. The folder is null for the root and for folders that don't
+    ///   exist (which get no permissions)
+    /// </returns>
+    private async Task<(MediaFolderPermissions Permissions, MediaFolder? Folder)> LoadFolderWithPermissions(
+        long? folderId)
     {
         var user = HttpContext.AuthenticatedUser();
 
         if (folderId == null)
-        {
-            // Listing contents of root folder is allowed by all, visibility is checked when returning the items
-            return (true, null);
-        }
+            return (GetRootFolderPermissions(user), null);
 
         // No anon access to any folder
         if (user == null)
-            return (false, null);
+            return (MediaFolderPermissions.None, null);
 
-        var groups = user.AccessCachedGroupsOrThrow();
-
-        var folder = await database.MediaFolders.FindAsync(folderId);
+        var folder = await database.MediaFolders.Include(f => f.AccessRules).FirstOrDefaultAsync(f => f.Id == folderId);
 
         // Non-existent folder
         if (folder == null)
-            return (false, null);
+            return (MediaFolderPermissions.None, null);
 
-        if (user.Id == folder.OwnedById || user.Id == folder.LastModifiedById)
-            return (true, folder);
-
-        if (groups.HasGroup(GroupType.Admin))
-            return (true, folder);
-
-        if (groups.HasGroup(folder.ContentReadAccess))
-            return (true, folder);
-
-        // It's probably good that write access implies read as well
-        if (groups.HasGroup(folder.ContentWriteAccess))
-            return (true, folder);
-
-        if (groups.HasGroup(folder.FolderModifyAccess))
-            return (true, folder);
-
-        return (false, folder);
+        return (folder.ComputePermissions(user), folder);
     }
 }

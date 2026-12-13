@@ -1,0 +1,523 @@
+@inject HttpClient Http
+@using System.ComponentModel.DataAnnotations
+@using RevolutionaryWebApp.Shared
+@using RevolutionaryWebApp.Shared.Models.Enums
+@using RevolutionaryWebApp.Shared.Models.Pages
+@using SharedBase.Utilities
+
+<h6 class="mt-3">Extra Access Rules</h6>
+<p class="small text-muted">
+    These rules apply on top of the access groups above. Allow rules give extra permissions, and deny rules remove
+    permissions even if a group or an allow rule gives them. Denying read removes all access to the folder (except
+    from the folder owner). The rules also apply to the files in this folder: read shows all files and "Modify all
+    files" allows editing and deleting files uploaded by anyone. Deny rules don't affect admins. New subfolders copy
+    these rules. Only admins can edit the rules.
+</p>
+
+<StatusMessageShower Message="@fetchError" Type="SiteNoticeType.Danger"/>
+
+@if (rules == null)
+{
+    @if (fetching)
+    {
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Loading...</span>
+        </div>
+    }
+}
+else if (form == null)
+{
+    @if (rules.Count == 0)
+    {
+        <p>No extra access rules</p>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-sm">
+                <thead>
+                <tr>
+                    <th>Type</th>
+                    <th>Applies To</th>
+                    <th>Permissions</th>
+                </tr>
+                </thead>
+                <tbody>
+                @foreach (var rule in rules)
+                {
+                    <tr @key="rule.Id">
+                        <td>@rule.Type</td>
+                        <td>
+                            @if (rule.UserId != null)
+                            {
+                                <span>User: </span>
+                                <UsernameDisplayer UserId="@rule.UserId"/>
+                            }
+                            else
+                            {
+                                <span>Group: @rule.Group</span>
+                            }
+                        </td>
+                        <td>@DescribePermissions(rule.Permissions)</td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    <StatusMessageShower Message="@statusMessage" Type="@statusMessageType" OnClosed="@HideStatusMessage"/>
+
+    @if (CanEdit)
+    {
+        <Button class="mb-2" ButtonStyle="secondary" OnPressed="@StartEditing">Edit Access Rules</Button>
+    }
+}
+else
+{
+    <EditForm EditContext="@editContext" OnValidSubmit="@Save">
+        <DataAnnotationsValidator/>
+
+        @if (form.Rules.Count == 0)
+        {
+            <p>No extra access rules. Use the button below to add one.</p>
+        }
+
+        @for (int i = 0; i < form.Rules.Count; ++i)
+        {
+            var index = i;
+            var rule = form.Rules[index];
+            var idSuffix = $"{FolderId}-{rule.DraftId}";
+
+            <div class="border rounded p-2 mb-2" @key="rule.DraftId">
+                <div class="row">
+                    <div class="mb-2 col-md-2">
+                        <label class="form-label" for="@($"ruleType-{idSuffix}")">Type</label>
+                        <InputSelect class="form-select" id="@($"ruleType-{idSuffix}")" @bind-Value="rule.Type">
+                            @foreach (var type in Enum.GetValues<AccessRuleType>())
+                            {
+                                <option value="@type">@type</option>
+                            }
+                        </InputSelect>
+                    </div>
+                    <div class="mb-2 col-md-2">
+                        <label class="form-label" for="@($"ruleTarget-{idSuffix}")">Applies To</label>
+                        <InputSelect class="form-select" id="@($"ruleTarget-{idSuffix}")"
+                                     @bind-Value="rule.TargetsUser">
+                            <option value="false">Group</option>
+                            <option value="true">User</option>
+                        </InputSelect>
+                    </div>
+                    <div class="mb-2 col-md-4">
+                        @if (rule.TargetsUser)
+                        {
+                            <div class="form-label">User</div>
+                            <div class="mb-1">
+                                @if (rule.UserId != null)
+                                {
+                                    <UsernameDisplayer UserId="@rule.UserId"/>
+                                }
+                                else
+                                {
+                                    <span>No user selected</span>
+                                }
+                            </div>
+                            <Button Small="@true" ButtonStyle="secondary"
+                                    OnPressed="@(() => pickingUserFor = rule)" Enabled="@(!processing)">
+                                Choose User
+                            </Button>
+                        }
+                        else
+                        {
+                            <label class="form-label" for="@($"ruleGroup-{idSuffix}")">Group</label>
+                            <InputSelect class="form-select" id="@($"ruleGroup-{idSuffix}")"
+                                         @bind-Value="rule.Group">
+                                @foreach (var group in AllowedGroups)
+                                {
+                                    <option value="@group">@group</option>
+                                }
+                            </InputSelect>
+                        }
+                    </div>
+                    <div class="mb-2 col-md-4">
+                        <div class="form-label">Permissions</div>
+                        <div class="form-check">
+                            <InputCheckbox class="form-check-input" id="@($"ruleRead-{idSuffix}")"
+                                           @bind-Value="rule.Read"/>
+                            <label class="form-check-label" for="@($"ruleRead-{idSuffix}")">
+                                @DescribePermissions(MediaFolderPermissions.Read)
+                            </label>
+                        </div>
+                        <div class="form-check">
+                            <InputCheckbox class="form-check-input" id="@($"ruleWrite-{idSuffix}")"
+                                           @bind-Value="rule.WriteContent"/>
+                            <label class="form-check-label" for="@($"ruleWrite-{idSuffix}")">
+                                @DescribePermissions(MediaFolderPermissions.WriteContent)
+                            </label>
+                        </div>
+                        <div class="form-check">
+                            <InputCheckbox class="form-check-input" id="@($"ruleModifyContent-{idSuffix}")"
+                                           @bind-Value="rule.ModifyContent"/>
+                            <label class="form-check-label" for="@($"ruleModifyContent-{idSuffix}")">
+                                @DescribePermissions(MediaFolderPermissions.ModifyContent)
+                            </label>
+                        </div>
+                        <div class="form-check">
+                            <InputCheckbox class="form-check-input" id="@($"ruleSubFolders-{idSuffix}")"
+                                           @bind-Value="rule.ModifySubFolders"/>
+                            <label class="form-check-label" for="@($"ruleSubFolders-{idSuffix}")">
+                                @DescribePermissions(MediaFolderPermissions.ModifySubFolders)
+                            </label>
+                        </div>
+                        <div class="form-check">
+                            <InputCheckbox class="form-check-input" id="@($"ruleModifyFolder-{idSuffix}")"
+                                           @bind-Value="rule.ModifyFolder"/>
+                            <label class="form-check-label" for="@($"ruleModifyFolder-{idSuffix}")">
+                                @DescribePermissions(MediaFolderPermissions.ModifyFolder)
+                            </label>
+                        </div>
+                    </div>
+                </div>
+                <Button Small="@true" ButtonStyle="danger" OnPressed="@(() => RemoveRule(index))"
+                        Enabled="@(!processing)">
+                    Remove Rule
+                </Button>
+            </div>
+        }
+
+        @if (form.Rules.Count < AppInfo.MaxMediaFolderAccessRules)
+        {
+            <Button class="mb-2" ButtonStyle="secondary" OnPressed="@AddRule"
+                    Enabled="@(!processing)">
+                Add Rule
+            </Button>
+        }
+
+        <ValidationSummary/>
+
+        <StatusMessageShower Message="@statusMessage" Type="@statusMessageType"/>
+
+        <div>
+            <Button class="my-1 me-1" type="submit" ButtonStyle="primary" Enabled="@(!processing)"
+                    Spinner="@processing">
+                Save Access Rules
+            </Button>
+            <Button ButtonStyle="secondary" OnPressed="@CancelEditing" Enabled="@(!processing)">
+                Cancel
+            </Button>
+        </div>
+    </EditForm>
+
+    @* The user picker has its own form, so it can't be inside the edit form *@
+    @if (pickingUserFor != null && form.Rules.Contains(pickingUserFor))
+    {
+        <div class="border rounded p-2 mt-2">
+            <div class="mb-1">Choose the user for rule @(form.Rules.IndexOf(pickingUserFor) + 1):</div>
+            <UserPicker Selected="@pickingUserFor.UserId" OnSelected="@OnUserPicked"/>
+            <Button Small="@true" ButtonStyle="secondary" OnPressed="@(() => pickingUserFor = null)">
+                Close
+            </Button>
+        </div>
+    }
+}
+
+@code {
+    private static readonly GroupType[] AllowedGroups =
+        Enum.GetValues<GroupType>().Where(g => g.IsValidAccessRuleGroup()).ToArray();
+
+    private List<MediaFolderAccessRuleDTO>? rules;
+
+    private long? fetchedFolderId;
+    private DateTime? fetchedForUpdatedAt;
+
+    private bool fetching;
+    private string? fetchError;
+
+    /// <summary>
+    ///   Not null when editing
+    /// </summary>
+    private AccessRulesForm? form;
+
+    private EditContext editContext = null!;
+    private DraftRule? pickingUserFor;
+
+    private bool processing;
+    private string? statusMessage;
+    private SiteNoticeType statusMessageType = SiteNoticeType.Danger;
+
+    private long nextDraftId;
+
+    [Parameter]
+    [EditorRequired]
+    public long FolderId { get; set; }
+
+    /// <summary>
+    ///   Used to detect when the rules need to be fetched again (access rule changes bump the folder timestamp)
+    /// </summary>
+    [Parameter]
+    public DateTime FolderUpdatedAt { get; set; }
+
+    [Parameter]
+    public bool CanEdit { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await base.OnParametersSetAsync();
+
+        if (fetchedFolderId != FolderId)
+        {
+            // Different folder, so any edits in progress are no longer relevant
+            form = null;
+            pickingUserFor = null;
+            statusMessage = null;
+            rules = null;
+        }
+        else if (fetchedForUpdatedAt == FolderUpdatedAt)
+        {
+            return;
+        }
+
+        fetchedFolderId = FolderId;
+        fetchedForUpdatedAt = FolderUpdatedAt;
+        await FetchRules();
+    }
+
+    private static string DescribePermissions(MediaFolderPermissions permissions)
+    {
+        var parts = new List<string>();
+
+        if (permissions.HasFlag(MediaFolderPermissions.Read))
+            parts.Add("Read");
+
+        if (permissions.HasFlag(MediaFolderPermissions.WriteContent))
+            parts.Add("Upload content");
+
+        if (permissions.HasFlag(MediaFolderPermissions.ModifyContent))
+            parts.Add("Modify all files");
+
+        if (permissions.HasFlag(MediaFolderPermissions.ModifySubFolders))
+            parts.Add("Create subfolders");
+
+        if (permissions.HasFlag(MediaFolderPermissions.ModifyFolder))
+            parts.Add("Modify folder");
+
+        return parts.Count > 0 ? string.Join(", ", parts) : "None";
+    }
+
+    private async Task FetchRules()
+    {
+        var folderId = FolderId;
+        fetching = true;
+        fetchError = null;
+        await InvokeAsync(StateHasChanged);
+
+        try
+        {
+            var result = await Http.GetFromJsonAsync<List<MediaFolderAccessRuleDTO>>(
+                $"api/v1/MediaFolder/folders/{folderId}/accessRules") ?? throw new NullDecodedJsonException();
+
+            // Ignore stale results if the folder changed while fetching
+            if (folderId == FolderId)
+                rules = result;
+        }
+        catch (Exception e)
+        {
+            fetchError = $"Failed to fetch folder access rules: {e.Message}";
+        }
+        finally
+        {
+            fetching = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void StartEditing()
+    {
+        form = new AccessRulesForm();
+
+        foreach (var rule in rules ?? [])
+        {
+            form.Rules.Add(new DraftRule
+            {
+                DraftId = ++nextDraftId,
+                TargetsUser = rule.UserId != null,
+                Group = rule.Group ?? GroupType.Developer,
+                UserId = rule.UserId,
+                Permissions = rule.Permissions,
+                Type = rule.Type,
+            });
+        }
+
+        editContext = new EditContext(form);
+        pickingUserFor = null;
+        statusMessage = null;
+    }
+
+    private void CancelEditing()
+    {
+        form = null;
+        pickingUserFor = null;
+        statusMessage = null;
+    }
+
+    private void HideStatusMessage()
+    {
+        statusMessage = null;
+    }
+
+    private void AddRule()
+    {
+        form?.Rules.Add(new DraftRule
+        {
+            DraftId = ++nextDraftId,
+        });
+    }
+
+    private void RemoveRule(int index)
+    {
+        if (form != null && index >= 0 && index < form.Rules.Count)
+            form.Rules.RemoveAt(index);
+    }
+
+    private void OnUserPicked(long userId)
+    {
+        pickingUserFor?.UserId = userId;
+
+        pickingUserFor = null;
+    }
+
+    private async Task Save()
+    {
+        if (form == null)
+            return;
+
+        processing = true;
+        statusMessage = null;
+        statusMessageType = SiteNoticeType.Danger;
+        await InvokeAsync(StateHasChanged);
+
+        try
+        {
+            var result = await Http.PutAsJsonAsync($"api/v1/MediaFolder/folders/{FolderId}/accessRules",
+                form.ToRequest());
+
+            if (!result.IsSuccessStatusCode)
+            {
+                var content = await result.Content.ReadAsStringAsync();
+                statusMessage = $"Error, server responded with: {content}, {result.StatusCode}";
+            }
+            else
+            {
+                statusMessage = "Access rules saved";
+                statusMessageType = SiteNoticeType.Primary;
+                form = null;
+                pickingUserFor = null;
+
+                // The folder update notification would also trigger this, but this makes sure the latest data is shown
+                await FetchRules();
+            }
+        }
+        catch (Exception e)
+        {
+            statusMessage = $"Request failed: {e.Message}";
+        }
+        finally
+        {
+            processing = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private class AccessRulesForm : IValidatableObject
+    {
+        public List<DraftRule> Rules { get; } = new();
+
+        public MediaFolderAccessRulesRequest ToRequest()
+        {
+            return new MediaFolderAccessRulesRequest
+            {
+                Rules = Rules.Select(r => r.ToDTO()).ToList(),
+            };
+        }
+
+        public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+        {
+            // Check this separately to give a clearer message than the generic validation
+            var missingUser = Rules.FindIndex(r => r.TargetsUser && r.UserId == null);
+            if (missingUser >= 0)
+            {
+                yield return new ValidationResult($"Rule {missingUser + 1}: a user needs to be chosen");
+
+                yield break;
+            }
+
+            // The same validation as the server does
+            var error = ToRequest().GetValidationError();
+            if (error != null)
+                yield return new ValidationResult(error);
+        }
+    }
+
+    private class DraftRule
+    {
+        public long DraftId { get; init; }
+        public bool TargetsUser { get; set; }
+        public GroupType Group { get; set; } = GroupType.Developer;
+        public long? UserId { get; set; }
+        public MediaFolderPermissions Permissions { get; set; } = MediaFolderPermissions.Read;
+        public AccessRuleType Type { get; set; } = AccessRuleType.Allow;
+
+        public bool Read
+        {
+            get => Permissions.HasFlag(MediaFolderPermissions.Read);
+            set => SetPermission(MediaFolderPermissions.Read, value);
+        }
+
+        public bool WriteContent
+        {
+            get => Permissions.HasFlag(MediaFolderPermissions.WriteContent);
+            set => SetPermission(MediaFolderPermissions.WriteContent, value);
+        }
+
+        public bool ModifyContent
+        {
+            get => Permissions.HasFlag(MediaFolderPermissions.ModifyContent);
+            set => SetPermission(MediaFolderPermissions.ModifyContent, value);
+        }
+
+        public bool ModifySubFolders
+        {
+            get => Permissions.HasFlag(MediaFolderPermissions.ModifySubFolders);
+            set => SetPermission(MediaFolderPermissions.ModifySubFolders, value);
+        }
+
+        public bool ModifyFolder
+        {
+            get => Permissions.HasFlag(MediaFolderPermissions.ModifyFolder);
+            set => SetPermission(MediaFolderPermissions.ModifyFolder, value);
+        }
+
+        public MediaFolderAccessRuleDTO ToDTO()
+        {
+            return new MediaFolderAccessRuleDTO
+            {
+                Group = TargetsUser ? null : Group,
+                UserId = TargetsUser ? UserId : null,
+                Permissions = Permissions,
+                Type = Type,
+            };
+        }
+
+        private void SetPermission(MediaFolderPermissions permission, bool enabled)
+        {
+            if (enabled)
+            {
+                Permissions |= permission;
+            }
+            else
+            {
+                Permissions &= ~permission;
+            }
+        }
+    }
+}

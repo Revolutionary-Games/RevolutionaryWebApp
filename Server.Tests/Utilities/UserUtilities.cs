@@ -1,5 +1,6 @@
 namespace RevolutionaryWebApp.Server.Tests.Utilities;
 
+using System.Collections.Generic;
 using Server.Models;
 using Shared.Models;
 using Shared.Models.Enums;
@@ -31,6 +32,26 @@ public static class UserUtilities
         };
 
         user.ForceResolveGroupsForTesting(new CachedUserGroups(GroupType.User));
+
+        return user;
+    }
+
+    /// <summary>
+    ///   Creates a user with exactly the given groups
+    /// </summary>
+    /// <param name="id">The id to set in the user</param>
+    /// <param name="groups">The groups the user has</param>
+    /// <returns>The user object to use in tests</returns>
+    public static User CreateUserWithGroups(long id, params GroupType[] groups)
+    {
+        var user = new User($"user{id}@example.com", $"User{id}")
+        {
+            Id = id,
+            Local = true,
+            Groups = new List<UserGroup>(),
+        };
+
+        user.ForceResolveGroupsForTesting(new CachedUserGroups(groups));
 
         return user;
     }
