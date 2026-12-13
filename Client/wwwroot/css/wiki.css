@@ -222,6 +222,11 @@
 .wiki-contents ul ul, .wiki-category-tree ul { border-left: 1px solid var(--wiki-line); }
 .wiki-category-tree, .wiki-category-tree ul { list-style: none; margin: 0; padding-left: 1rem; }
 .wiki-category-tree li { margin: .15rem 0; }
+.wiki-category-columns { columns: 3 15rem; column-gap: 2rem; }
+.wiki-category-group { break-inside: avoid; }
+.wiki-site .wiki-category-group h3 { margin-block: 0 .25rem; padding-top: .75rem; break-after: avoid; }
+.wiki-category-group ul { margin: 0; padding-left: 1.25rem; }
+.wiki-category-group li { margin: .15rem 0; break-inside: avoid; }
 .wiki-license, .wiki-site-footer, .wiki-revisions time { font-size: .85rem; color: var(--wiki-muted); }
 .wiki-page-end { grid-column: 2; text-align: center; text-shadow: 1px 1px 1px #000, -1px -1px 1px #000, 1px -1px 1px #000, -1px 1px 1px #000; }
 .wiki-license { margin: 0 0 .4rem; }

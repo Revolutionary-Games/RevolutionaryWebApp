@@ -101,6 +101,45 @@ public sealed class WikiRedirectAndOrderTests : IDisposable
 
         Assert.Equal(["Microbe Stage", "Space Stage", "About Stages"],
             Assert.IsType<WikiViewModel>(view.Model).DirectoryArticles.Select(a => a.Title));
+        Assert.Empty(Assert.IsType<WikiViewModel>(view.Model).DirectoryArticleGroups);
+    }
+
+    [Fact]
+    public async Task LargeCategoryIsGroupedByOrderThenLetter()
+    {
+        await database.WikiCategories.AddAsync(new WikiCategory { Id = 2, Name = "Parts", Permalink = "Parts" });
+
+        var first = MakeArticle("Cytoplasm", "Ordered");
+        first.WikiCategoryOrder = 1;
+        var second = MakeArticle("Nucleus", "Ordered");
+        second.WikiCategoryOrder = 2;
+        var alsoSecond = MakeArticle("Mitochondrion", "Ordered");
+        alsoSecond.WikiCategoryOrder = 2;
+        await database.VersionedPages.AddRangeAsync(first, second, alsoSecond, MakeArticle("Agent_Vacuole", "A"),
+            MakeArticle("axon", "A"), MakeArticle("Binding_Agent", "B"), MakeArticle("Chemoplast", "C"),
+            MakeArticle("Flagellum", "F"), MakeArticle("Lysosome", "L"), MakeArticle("3D_Organelles", "Digit"),
+            MakeArticle("Ölkörper", "Ö"));
+        await database.SaveChangesAsync();
+
+        var view = Assert.IsType<ViewResult>(await CreateController().Category("Parts"));
+        var model = Assert.IsType<WikiViewModel>(view.Model);
+
+        Assert.Equal(11, model.DirectoryArticles.Count);
+        Assert.Equal(["1.", "2.", "0–9", "A", "B", "C", "F", "L", "Ö"],
+            model.DirectoryArticleGroups.Select(g => g.Heading));
+        Assert.Equal(["Mitochondrion", "Nucleus"], model.DirectoryArticleGroups[1].Articles.Select(a => a.Title));
+        Assert.Equal(["Agent Vacuole", "axon"], model.DirectoryArticleGroups[3].Articles.Select(a => a.Title));
+        Assert.True(model.DirectoryColumns);
+    }
+
+    [Fact]
+    public void LongTitlesDisableColumns()
+    {
+        Assert.True(WikiCategoryListing.FitsInColumns([new WikiViewModel.WikiLink("Short", "Short")]));
+        Assert.False(WikiCategoryListing.FitsInColumns([
+            new WikiViewModel.WikiLink("Short", "Short"),
+            new WikiViewModel.WikiLink(new string('a', WikiCategoryListing.MaxColumnTitleLength + 1), "Long"),
+        ]));
     }
 
     [Theory]

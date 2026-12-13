@@ -20,7 +20,26 @@
         }
     </ul>
 }
-@if (Model.DirectoryArticles.Count > 0)
+@if (Model.DirectoryArticleGroups.Count > 0)
+{
+    <h2>Pages</h2>
+    <p>There are @Model.DirectoryArticles.Count pages here.</p>
+    <div class="wiki-category-groups@(Model.DirectoryColumns ? " wiki-category-columns" : "")">
+        @foreach (var group in Model.DirectoryArticleGroups)
+        {
+            <div class="wiki-category-group">
+                <h3>@group.Heading</h3>
+                <ul>
+                    @foreach (var article in group.Articles)
+                    {
+                        <li><a href="@(Model.ReadingBase + article.Path)">@article.Title</a></li>
+                    }
+                </ul>
+            </div>
+        }
+    </div>
+}
+else if (Model.DirectoryArticles.Count > 0)
 {
     <h2>Pages</h2>
     <ul class="wiki-category-tree">

@@ -40,6 +40,16 @@ public sealed class WikiViewModel
 
     public IReadOnlyList<WikiDirectoryNode> Directory { get; set; } = [];
     public IReadOnlyList<WikiLink> DirectoryArticles { get; set; } = [];
+
+    /// <summary>
+    ///   When the directory has many articles, they are shown in these sections instead of a single list
+    /// </summary>
+    public IReadOnlyList<WikiArticleGroup> DirectoryArticleGroups { get; set; } = [];
+
+    /// <summary>
+    ///   True when the article titles are short enough to show the article list in multiple columns
+    /// </summary>
+    public bool DirectoryColumns { get; set; }
     public IReadOnlyList<WikiRevision> Revisions { get; set; } = [];
     public int? CurrentRevision { get; set; }
     public int? DisplayedRevision { get; set; }
@@ -52,6 +62,8 @@ public sealed class WikiViewModel
 
     public sealed record WikiDirectoryNode(WikiLink Link, IReadOnlyList<WikiDirectoryNode> Children,
         IReadOnlyList<WikiLink> Articles);
+
+    public sealed record WikiArticleGroup(string Heading, IReadOnlyList<WikiLink> Articles);
 
     public sealed record WikiRevision(int Version, DateTime At, string? Author, string? Comment);
 

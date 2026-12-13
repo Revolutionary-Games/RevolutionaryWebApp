@@ -359,21 +359,25 @@ public class WikiController(ApplicationDbContext database, IPageRenderer pageRen
             .Select(c => new { c.Id, c.Name, c.Permalink, c.ParentId }).ToListAsync();
         var articles = await WikiQueries.Articles(database, Visibility(isPrivate))
             .OrderBy(p => p.WikiCategoryOrder == null).ThenBy(p => p.WikiCategoryOrder).ThenBy(p => p.Title)
-            .Select(p => new { p.Title, p.Permalink, p.WikiCategoryId }).ToListAsync();
+            .Select(p => new { p.Title, p.Permalink, p.WikiCategoryId, p.WikiCategoryOrder }).ToListAsync();
         var pagesByCategory = articles.ToLookup(p => p.WikiCategoryId,
-            p => new WikiLink(p.Title, WikiRoutes.Article(p.Permalink!)));
+            p => (Link: new WikiLink(p.Title, WikiRoutes.Article(p.Permalink!)), Order: p.WikiCategoryOrder));
         var categoriesByParent = categories.ToLookup(c => c.ParentId);
 
         List<WikiDirectoryNode> Nodes(long? parent)
         {
             return categoriesByParent[parent].Select(c => new WikiDirectoryNode(
                     new WikiLink(c.Name, WikiRoutes.Category(c.Permalink)), Nodes(c.Id),
-                    pagesByCategory[c.Id].ToList()))
+                    pagesByCategory[c.Id].Select(p => p.Link).ToList()))
                 .Where(node => !isPrivate || node.Articles.Count > 0 || node.Children.Count > 0).ToList();
         }
 
         model.Directory = Nodes(category?.Id);
-        model.DirectoryArticles = pagesByCategory[category?.Id].ToList();
+        var directoryArticles = pagesByCategory[category?.Id].ToList();
+        model.DirectoryArticles = directoryArticles.Select(p => p.Link).ToList();
+        model.DirectoryArticleGroups = WikiCategoryListing.Group(directoryArticles);
+        model.DirectoryColumns = model.DirectoryArticleGroups.Count > 0 &&
+            WikiCategoryListing.FitsInColumns(model.DirectoryArticles);
         if (category != null)
         {
             var parent = categories.FirstOrDefault(c => c.Id == category.ParentId);
