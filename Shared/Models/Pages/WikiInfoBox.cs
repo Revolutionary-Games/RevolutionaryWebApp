@@ -5,6 +5,11 @@ using System.Text;
 
 public sealed record WikiInfoBox(string ContainerClass, string Heading, IReadOnlyList<string> Fields)
 {
+    /// <summary>
+    ///   CSS class that all rendered infoboxes (the aside elements) have
+    /// </summary>
+    public const string RenderedClass = "wiki-infobox";
+
     public static WikiInfoBox Organelle { get; } = new("wiki-infobox-organelle", "Organelle details",
     [
         "Base Cost (MP)", "Requires Nucleus", "Processes", "Enzymes", "Density", "Size (Hexes)",

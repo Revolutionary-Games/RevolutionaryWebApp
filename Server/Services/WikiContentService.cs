@@ -75,8 +75,9 @@ public sealed partial class WikiContentService
 
         // Infobox fields are put last so that they are searchable but search result snippets prefer the article
         // prose (otherwise for example the organelle internal name field would start the snippet)
-        var orderedBlocks = blocks.Where(b => b.Closest("aside.wiki-infobox") == null)
-            .Concat(blocks.Where(b => b.Closest("aside.wiki-infobox") != null)).Select(b => b.TextContent);
+        const string infoBoxSelector = "aside." + WikiInfoBox.RenderedClass;
+        var orderedBlocks = blocks.Where(b => b.Closest(infoBoxSelector) == null)
+            .Concat(blocks.Where(b => b.Closest(infoBoxSelector) != null)).Select(b => b.TextContent);
 
         var plainText = string.Join(' ', blocks.Length > 0 ? orderedBlocks : [document.Body.TextContent]);
         plainText = Whitespace().Replace(plainText, " ").Trim();

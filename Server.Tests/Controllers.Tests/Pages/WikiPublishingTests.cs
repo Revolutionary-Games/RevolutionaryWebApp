@@ -112,6 +112,20 @@ public class WikiPublishingTests
     }
 
     [Fact]
+    public async Task OpenGraphDescriptionSkipsInfoBox()
+    {
+        var markdown = WikiInfoBox.Organelle.MarkdownTemplate()
+            .Replace("| Base Cost (MP) | |", "| Base Cost (MP) | ![Organelle model](/images/axon.png) 40 |")
+            .Replace("| Internal Name | |", "| Internal Name | axon |") + "\n\nLong extensions of the cell body.";
+
+        var rendered = await renderer.RenderPage(MakeArticle("Axon", markdown), content.PublicBase, [], true, null,
+            Stopwatch.StartNew(), true);
+
+        Assert.Equal("Long extensions of the cell body.", rendered.OpenGraphMetaDescription);
+        Assert.Equal("https://cdn.example/images/axon.png", rendered.PreviewImage);
+    }
+
+    [Fact]
     public async Task PublicHistoryKeepsDeveloperRevisionsPrivateAfterPublication()
     {
         await using var database = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>()

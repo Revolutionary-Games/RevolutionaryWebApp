@@ -90,7 +90,7 @@ internal static class WikiMarkup
             foreach (var container in body.QuerySelectorAll("div." + box.ContainerClass))
             {
                 var aside = document.CreateElement("aside");
-                aside.ClassName = "wiki-infobox " + box.ContainerClass;
+                aside.ClassName = WikiInfoBox.RenderedClass + " " + box.ContainerClass;
                 aside.SetAttribute("aria-label", box.Heading);
                 var heading = document.CreateElement("div");
                 heading.ClassName = "wiki-infobox-heading";

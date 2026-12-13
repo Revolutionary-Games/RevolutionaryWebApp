@@ -4,6 +4,7 @@ using System.Text;
 using System.Threading.Tasks;
 using AngleSharp.Dom;
 using AngleSharp.Html.Dom;
+using Shared.Models.Pages;
 using SharedBase.Utilities;
 
 internal class OpenGraphHtmlFilter : IPageHtmlFilter
@@ -55,6 +56,13 @@ internal class OpenGraphHtmlFilter : IPageHtmlFilter
 
         switch (node)
         {
+            // Wiki infoboxes come before the article introduction but their field values don't make a readable
+            // description. Images in them are still picked as the preview image by the caller.
+            case IElement element when element.ClassList.Contains(WikiInfoBox.RenderedClass):
+            {
+                return true;
+            }
+
             // Elements that we don't want to extract text from
             // TODO: some of the following should probably end the snippet if there's more than half text already
             case IHtmlImageElement:
