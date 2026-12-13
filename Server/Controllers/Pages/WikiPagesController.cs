@@ -1,6 +1,7 @@
 namespace RevolutionaryWebApp.Server.Controllers.Pages;
 
 using System;
+using System.ComponentModel.DataAnnotations;
 using System.Linq;
 using System.Threading.Tasks;
 using Authorization;
@@ -14,6 +15,7 @@ using Microsoft.Extensions.Logging;
 using Models;
 using Models.Pages;
 using Services;
+using Shared.Forms;
 using Shared.Models.Enums;
 using Shared.Models.Pages;
 using Utilities;
@@ -27,6 +29,8 @@ public class WikiPagesController(ILogger<WikiPagesController> logger, Notificati
     IBackgroundJobClient jobs, IHubContext<NotificationsHub, INotifications> notifications,
     IDistributedCache cache, WikiContentService content) : BasePageController(database, jobs, notifications, cache)
 {
+    private const int MaxFullTextSearchResults = 100;
+
     protected override ILogger Logger => logger;
     protected override PageType HandledPageType => PageType.WikiPage;
     protected override GroupType PrimaryPublisherGroupType => GroupType.WikiEditor;
@@ -37,6 +41,48 @@ public class WikiPagesController(ILogger<WikiPagesController> logger, Notificati
 
     private bool CanReadPrivate => HttpContext.HasAuthenticatedUserWithGroup(GroupType.Developer,
         AuthenticationScopeRestriction.None);
+
+    /// <summary>
+    ///   Finds all wiki pages that contain a text (case-insensitively) in their title or latest content. This is
+    ///   a POST request as this scans all page contents and is therefore expensive.
+    /// </summary>
+    [HttpPost("fullTextSearch")]
+    [AuthorizeBasicAccessLevelFilter(RequiredAccess = GroupType.Developer)]
+    public async Task<ActionResult<WikiFullTextSearchResult>> FullTextSearch(
+        [Required] [FromBody] WikiFullTextSearchRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.SearchText))
+            return BadRequest("Search text must not be only whitespace");
+
+        var searchText = request.SearchText.ToLowerInvariant();
+
+        var pages = await EditablePages.AsNoTracking()
+            .Where(p => !p.Deleted && (p.Title.ToLower().Contains(searchText) ||
+                p.LatestContent.ToLower().Contains(searchText)))
+            .OrderBy(p => p.Title).ThenBy(p => p.Id).Take(MaxFullTextSearchResults + 1)
+            .Select(p => new VersionedPageInfo
+            {
+                Id = p.Id,
+                CreatedAt = p.CreatedAt,
+                UpdatedAt = p.UpdatedAt,
+                Title = p.Title,
+                Visibility = p.Visibility,
+                Permalink = p.Permalink,
+                PublishedAt = p.PublishedAt,
+                CreatorId = p.CreatorId,
+                LastEditorId = p.LastEditorId,
+            }).ToListAsync();
+
+        var moreResults = pages.Count > MaxFullTextSearchResults;
+        if (moreResults)
+            pages.RemoveAt(pages.Count - 1);
+
+        return new WikiFullTextSearchResult
+        {
+            Pages = pages,
+            MoreResults = moreResults,
+        };
+    }
 
     [NonAction]
     protected override Task<VersionedPage?> LoadPageForUpdate(long id)

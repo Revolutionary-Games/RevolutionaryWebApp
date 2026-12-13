@@ -62,6 +62,12 @@
         }
     </PaginatedTable>
 
+    <AccessLimited RequiredAccess="GroupType.Developer" AutoRedirectIfNotLoggedIn="false">
+        <div class="mb-3">
+            <WikiFullTextSearch/>
+        </div>
+    </AccessLimited>
+
     <NewPageCreator NewPageEditPathPrefix="/edit/wiki/" CreateAPIEndpoint="api/v1/WikiPages" Wiki="true"/>
     <DeletedResourceViewer ButtonClass="mb-3" FetchListEndpoint="api/v1/WikiPages?deleted=true"
                            RestoreEndpoint="api/v1/WikiPages/{0}/restore"/>

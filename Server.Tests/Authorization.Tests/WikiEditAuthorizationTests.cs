@@ -61,6 +61,36 @@ public class WikiEditAuthorizationTests
             expectedResult);
     }
 
+    [Theory]
+    [InlineData(new[] { GroupType.Admin }, null)]
+    [InlineData(new[] { GroupType.Developer }, null)]
+    [InlineData(new[] { GroupType.Developer, GroupType.WikiEditor }, null)]
+    [InlineData(new[] { GroupType.User, GroupType.WikiEditor }, typeof(ForbidResult))]
+    [InlineData(new[] { GroupType.User }, typeof(ForbidResult))]
+    [InlineData(new GroupType[0], typeof(UnauthorizedResult))]
+    public async Task WikiFullTextSearchIsOnlyAccessibleToDevelopers(GroupType[] groups, Type? expectedResult)
+    {
+        var method = typeof(WikiPagesController).GetMethod(nameof(WikiPagesController.FullTextSearch));
+        Assert.NotNull(method);
+
+        // Class level filters run before the method ones
+        var filters = typeof(WikiPagesController).GetCustomAttributes().OfType<IAsyncAuthorizationFilter>()
+            .Concat(method.GetCustomAttributes().OfType<IAsyncAuthorizationFilter>()).ToList();
+        Assert.Contains(filters, f => f is AuthorizeBasicAccessLevelFilterAttribute);
+
+        await CheckFilters(filters, groups, expectedResult);
+    }
+
+    [Fact]
+    public void WikiFullTextSearchRequiresPost()
+    {
+        var method = typeof(WikiPagesController).GetMethod(nameof(WikiPagesController.FullTextSearch));
+        Assert.NotNull(method);
+
+        Assert.NotNull(method.GetCustomAttribute<HttpPostAttribute>());
+        Assert.Null(method.GetCustomAttribute<HttpGetAttribute>());
+    }
+
     /// <summary>
     ///   Publishing wiki pages checks the primary group (wiki editor) or the extra access group (developer) with
     ///   <see cref="HttpContextAuthorizationExtensions.HasAuthenticatedUserWithGroup"/>. This verifies that the
@@ -97,7 +127,7 @@ public class WikiEditAuthorizationTests
         return http;
     }
 
-    private static async Task CheckFilters(IEnumerable<AuthorizeGroupMemberFilterAttribute> filterSource,
+    private static async Task CheckFilters(IEnumerable<IAsyncAuthorizationFilter> filterSource,
         GroupType[] groups, Type? expectedResult)
     {
         var filters = filterSource.ToList();

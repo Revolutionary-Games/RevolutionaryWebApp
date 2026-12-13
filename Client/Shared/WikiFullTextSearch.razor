@@ -1,0 +1,104 @@
+@using RevolutionaryWebApp.Shared
+@using RevolutionaryWebApp.Shared.Forms
+@using RevolutionaryWebApp.Shared.Models.Pages
+@using SharedBase.Utilities
+@inject HttpClient Http
+
+<h5>Search page contents</h5>
+<p>
+    Finds all wiki pages that contain the text (case-insensitive) in their title or latest content.
+    This is an expensive search, so please don't run it excessively.
+</p>
+
+<EditForm Model="@request" OnValidSubmit="Search">
+    <DataAnnotationsValidator/>
+    <div class="row g-2 mb-2">
+        <div class="col-md-6">
+            <label class="visually-hidden" for="wiki-full-text-search">Search text</label>
+            <CustomInputText id="wiki-full-text-search" class="form-control" @bind-Value="request.SearchText"
+                             placeholder="Text to find (at least 2 characters)" maxlength="200"
+                             disabled="@searching"/>
+            <ValidationMessage For="@(() => request.SearchText)"/>
+        </div>
+        <div class="col-auto">
+            <Button type="submit" ButtonStyle="secondary" Enabled="@(!searching)" Spinner="@searching">
+                Search
+            </Button>
+        </div>
+    </div>
+</EditForm>
+
+<StatusMessageShower Message="@message" Type="@messageType" OnClosed="@ClearMessage"/>
+
+@if (result != null)
+{
+    <p>
+        Found @result.Pages.Count page(s) containing "@searchedText".
+        @if (result.MoreResults)
+        {
+            <span>More pages matched, refine the search to see them.</span>
+        }
+    </p>
+
+    @if (result.Pages.Count > 0)
+    {
+        <ul>
+            @foreach (var wikiPage in result.Pages)
+            {
+                <li @key="wikiPage.Id">
+                    <NavLink href="@($"/edit/wiki/{wikiPage.Id}")">@wikiPage.Title</NavLink>
+                    <span class="text-muted">(@wikiPage.Visibility)</span>
+                </li>
+            }
+        </ul>
+    }
+}
+
+@code {
+    private readonly WikiFullTextSearchRequest request = new();
+
+    private WikiFullTextSearchResult? result;
+    private string? searchedText;
+    private bool searching;
+    private string? message;
+    private SiteNoticeType messageType = SiteNoticeType.Danger;
+
+    private async Task Search()
+    {
+        searching = true;
+        message = null;
+        messageType = SiteNoticeType.Danger;
+        await InvokeAsync(StateHasChanged);
+
+        try
+        {
+            var text = request.SearchText;
+
+            using var response = await Http.PostAsJsonAsync("api/v1/WikiPages/fullTextSearch", request);
+            if (!response.IsSuccessStatusCode)
+            {
+                var content = await response.Content.ReadAsStringAsync();
+                message = $"Search failed: {content}, {response.StatusCode}";
+                return;
+            }
+
+            result = await response.Content.ReadFromJsonAsync<WikiFullTextSearchResult>() ??
+                throw new NullDecodedJsonException();
+            searchedText = text;
+        }
+        catch (Exception e)
+        {
+            message = $"Search failed: {e.Message}";
+        }
+        finally
+        {
+            searching = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void ClearMessage()
+    {
+        message = null;
+    }
+}
