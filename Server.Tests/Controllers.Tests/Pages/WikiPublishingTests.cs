@@ -100,6 +100,18 @@ public class WikiPublishingTests
     }
 
     [Fact]
+    public void SearchTextPutsInfoBoxAfterArticleProse()
+    {
+        var markdown = WikiInfoBox.Organelle.MarkdownTemplate()
+            .Replace("| Internal Name | |", "| Internal Name | axon |") + "\n\nLong extensions of the cell body.";
+
+        var searchText = content.GetSearchText(markdown);
+
+        Assert.StartsWith("Long extensions of the cell body.", searchText);
+        Assert.EndsWith("Internal Name axon", searchText);
+    }
+
+    [Fact]
     public async Task PublicHistoryKeepsDeveloperRevisionsPrivateAfterPublication()
     {
         await using var database = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>()

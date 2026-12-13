@@ -72,8 +72,13 @@ public sealed partial class WikiContentService
     {
         using var document = new HtmlParser().ParseDocument(Render(source));
         var blocks = document.Body!.QuerySelectorAll("p, h1, h2, h3, h4, h5, h6, li, th, td, figcaption");
-        var plainText = string.Join(' ', blocks.Length > 0 ? blocks.Select(b => b.TextContent) :
-            [document.Body.TextContent]);
+
+        // Infobox fields are put last so that they are searchable but search result snippets prefer the article
+        // prose (otherwise for example the organelle internal name field would start the snippet)
+        var orderedBlocks = blocks.Where(b => b.Closest("aside.wiki-infobox") == null)
+            .Concat(blocks.Where(b => b.Closest("aside.wiki-infobox") != null)).Select(b => b.TextContent);
+
+        var plainText = string.Join(' ', blocks.Length > 0 ? orderedBlocks : [document.Body.TextContent]);
         plainText = Whitespace().Replace(plainText, " ").Trim();
         return plainText.Length > MaxIndexedCharacters ? plainText[..MaxIndexedCharacters] : plainText;
     }
