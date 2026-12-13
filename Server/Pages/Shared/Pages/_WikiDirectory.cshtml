@@ -24,7 +24,7 @@
 {
     <h2>Pages</h2>
     <p>There are @Model.DirectoryArticles.Count pages here.</p>
-    <div class="wiki-category-groups@(Model.DirectoryColumns ? " wiki-category-columns" : "")">
+    <div class="wiki-category-columns" style="--wiki-category-column-width: @(Model.DirectoryColumnWidth)ch">
         @foreach (var group in Model.DirectoryArticleGroups)
         {
             <div class="wiki-category-group">

@@ -376,8 +376,7 @@ public class WikiController(ApplicationDbContext database, IPageRenderer pageRen
         var directoryArticles = pagesByCategory[category?.Id].ToList();
         model.DirectoryArticles = directoryArticles.Select(p => p.Link).ToList();
         model.DirectoryArticleGroups = WikiCategoryListing.Group(directoryArticles);
-        model.DirectoryColumns = model.DirectoryArticleGroups.Count > 0 &&
-            WikiCategoryListing.FitsInColumns(model.DirectoryArticles);
+        model.DirectoryColumnWidth = WikiCategoryListing.ColumnWidth(model.DirectoryArticles);
         if (category != null)
         {
             var parent = categories.FirstOrDefault(c => c.Id == category.ParentId);

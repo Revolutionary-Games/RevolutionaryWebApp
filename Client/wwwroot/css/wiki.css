@@ -222,7 +222,8 @@
 .wiki-contents ul ul, .wiki-category-tree ul { border-left: 1px solid var(--wiki-line); }
 .wiki-category-tree, .wiki-category-tree ul { list-style: none; margin: 0; padding-left: 1rem; }
 .wiki-category-tree li { margin: .15rem 0; }
-.wiki-category-columns { columns: 3 15rem; column-gap: 2rem; }
+.wiki-category-columns { columns: 3 var(--wiki-category-column-width, 15rem); column-gap: 2rem; }
+.wiki-category-group a { overflow-wrap: anywhere; }
 .wiki-category-group { break-inside: avoid; }
 .wiki-site .wiki-category-group h3 { margin-block: 0 .25rem; padding-top: .75rem; break-after: avoid; }
 .wiki-category-group ul { margin: 0; padding-left: 1.25rem; }

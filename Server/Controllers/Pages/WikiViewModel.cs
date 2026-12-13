@@ -47,9 +47,10 @@ public sealed class WikiViewModel
     public IReadOnlyList<WikiArticleGroup> DirectoryArticleGroups { get; set; } = [];
 
     /// <summary>
-    ///   True when the article titles are short enough to show the article list in multiple columns
+    ///   Minimum column width (in "ch" units) for the grouped article list, based on the article title lengths
     /// </summary>
-    public bool DirectoryColumns { get; set; }
+    public int DirectoryColumnWidth { get; set; }
+
     public IReadOnlyList<WikiRevision> Revisions { get; set; } = [];
     public int? CurrentRevision { get; set; }
     public int? DisplayedRevision { get; set; }

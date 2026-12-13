@@ -129,16 +129,17 @@ public sealed class WikiRedirectAndOrderTests : IDisposable
             model.DirectoryArticleGroups.Select(g => g.Heading));
         Assert.Equal(["Mitochondrion", "Nucleus"], model.DirectoryArticleGroups[1].Articles.Select(a => a.Title));
         Assert.Equal(["Agent Vacuole", "axon"], model.DirectoryArticleGroups[3].Articles.Select(a => a.Title));
-        Assert.True(model.DirectoryColumns);
+        Assert.Equal("Agent Vacuole".Length + 3, model.DirectoryColumnWidth);
     }
 
     [Fact]
-    public void LongTitlesDisableColumns()
+    public void ColumnWidthIsLimited()
     {
-        Assert.True(WikiCategoryListing.FitsInColumns([new WikiViewModel.WikiLink("Short", "Short")]));
-        Assert.False(WikiCategoryListing.FitsInColumns([
+        Assert.Equal(WikiCategoryListing.MinColumnWidth,
+            WikiCategoryListing.ColumnWidth([new WikiViewModel.WikiLink("Short", "Short")]));
+        Assert.Equal(WikiCategoryListing.MaxColumnWidth, WikiCategoryListing.ColumnWidth([
             new WikiViewModel.WikiLink("Short", "Short"),
-            new WikiViewModel.WikiLink(new string('a', WikiCategoryListing.MaxColumnTitleLength + 1), "Long"),
+            new WikiViewModel.WikiLink(new string('a', 100), "Long"),
         ]));
     }
 

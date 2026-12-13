@@ -17,9 +17,15 @@ public static class WikiCategoryListing
     public const int GroupingThreshold = 10;
 
     /// <summary>
-    ///   Titles longer than this make the listing use a single column, as they would not fit in narrow columns
+    ///   Narrowest column width (in "ch" units) used for the multi-column page listing
     /// </summary>
-    public const int MaxColumnTitleLength = 36;
+    public const int MinColumnWidth = 14;
+
+    /// <summary>
+    ///   Widest column width (in "ch" units). Titles longer than this wrap inside their column instead of making the
+    ///   columns so wide that only one fits.
+    /// </summary>
+    public const int MaxColumnWidth = 32;
 
     /// <summary>
     ///   Heading used for titles that don't start with a letter or a digit
@@ -31,6 +37,11 @@ public static class WikiCategoryListing
     ///   confused with the category order headings.
     /// </summary>
     public const string DigitHeading = "0–9";
+
+    /// <summary>
+    ///   Extra width for the list bullet and indentation
+    /// </summary>
+    private const int ColumnPadding = 3;
 
     public static IReadOnlyList<WikiViewModel.WikiArticleGroup> Group(
         IReadOnlyList<(WikiViewModel.WikiLink Link, int? Order)> articles)
@@ -57,9 +68,14 @@ public static class WikiCategoryListing
         return ordered.Concat(alphabetical).ToList();
     }
 
-    public static bool FitsInColumns(IEnumerable<WikiViewModel.WikiLink> articles)
+    /// <summary>
+    ///   Calculates the minimum column width (in "ch" units) for the listing so that most titles fit on one line.
+    ///   The browser then fits as many columns side by side as the available space allows.
+    /// </summary>
+    public static int ColumnWidth(IEnumerable<WikiViewModel.WikiLink> articles)
     {
-        return articles.All(a => a.Title.Length <= MaxColumnTitleLength);
+        var longest = articles.Select(a => a.Title.Length).DefaultIfEmpty(0).Max();
+        return Math.Clamp(longest + ColumnPadding, MinColumnWidth, MaxColumnWidth);
     }
 
     private static string HeadingFor(string title)
