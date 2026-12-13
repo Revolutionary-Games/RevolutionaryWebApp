@@ -264,6 +264,10 @@
 .wiki-site .wiki-sidebar-edit { display: none; }
 
 @media (max-width: 50rem) {
+    /* The full 4096px tile takes 64 MB of memory once decoded, which makes scrolling lag on phones. The small variant
+       is 1024px and upscaled 2x as tiny stars would otherwise be lost. Only the matching image is downloaded. */
+    .wiki-site { background-image: url("../images/wiki/SpaceSkyStarsSmall.webp"); background-size: 2048px; }
+
     .wiki-shell { grid-template-columns: minmax(0, 1fr); }
     .wiki-page-end { grid-column: 1; }
     .wiki-search { margin-bottom: .45rem; }
