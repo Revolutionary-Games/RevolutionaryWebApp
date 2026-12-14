@@ -203,6 +203,44 @@ public class WikiPublishingTests
     }
 
     [Fact]
+    public async Task RandomArticleRedirectsToPageWithMatchingVisibility()
+    {
+        await using var database = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var mainPage = MakeArticle(AppInfo.WikiMainPagePermalink, "Main page");
+        var privatePage = MakeArticle("Secret", "Developer text");
+        privatePage.Visibility = PageVisibility.VisibleToDevelopers;
+        await database.VersionedPages.AddRangeAsync(mainPage, MakeArticle("Nucleus", "Text"), privatePage);
+        await database.SaveChangesAsync();
+        var cache = new CustomMemoryCache();
+        using var memory = cache.Cache;
+        var controller = new WikiController(database, renderer, content, cache, Substitute.For<IDistributedCache>())
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+        };
+
+        var cdnRedirect = Assert.IsType<RedirectResult>(await controller.RandomArticle());
+        Assert.Equal("https://cdn.example/wiki/random", cdnRedirect.Url);
+
+        controller.Request.Headers["X-Pull"] = "test";
+        for (int i = 0; i < 5; ++i)
+        {
+            var redirect = Assert.IsType<RedirectResult>(await controller.RandomArticle());
+            Assert.Equal("https://cdn.example/wiki/Nucleus", redirect.Url);
+            Assert.False(redirect.Permanent);
+            Assert.Contains("no-store", controller.Response.Headers.CacheControl.ToString());
+
+            var privateRedirect = Assert.IsType<RedirectResult>(await controller.PrivateRandomArticle());
+            Assert.Equal(content.PrivateBase + "Secret", privateRedirect.Url);
+        }
+
+        database.VersionedPages.RemoveRange(await database.VersionedPages.ToListAsync());
+        await database.SaveChangesAsync();
+        var empty = Assert.IsType<RedirectResult>(await controller.RandomArticle());
+        Assert.Equal("https://cdn.example/wiki/", empty.Url);
+    }
+
+    [Fact]
     public async Task CDNRedirectUsesWikiBaseAndPreservesSearchQuery()
     {
         await using var database = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>()

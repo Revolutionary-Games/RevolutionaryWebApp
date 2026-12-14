@@ -85,6 +85,26 @@ public class WikiController(ApplicationDbContext database, IPageRenderer pageRen
         return ShowRecentEdits(true);
     }
 
+    /// <summary>
+    ///   Redirects to a randomly picked wiki article, like the MediaWiki random page feature
+    /// </summary>
+    [HttpGet("random")]
+    public async Task<IActionResult> RandomArticle()
+    {
+        if (RedirectToCDN("random") is { } redirect)
+            return redirect;
+
+        return await RedirectToRandomArticle(false);
+    }
+
+    [HttpGet("~/private/wiki/random")]
+    [AuthorizeBasicAccessLevelFilter(RequiredAccess = GroupType.Developer)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public Task<IActionResult> PrivateRandomArticle()
+    {
+        return RedirectToRandomArticle(true);
+    }
+
     [HttpGet("Category:{slug}")]
     public async Task<IActionResult> Category(string slug)
     {
@@ -452,6 +472,30 @@ public class WikiController(ApplicationDbContext database, IPageRenderer pageRen
         }
 
         return View("Pages/_WikiRecentEdits", model);
+    }
+
+    /// <summary>
+    ///   Redirects to a random article with the given visibility. The main page is skipped as it is linked
+    ///   separately. The redirect is never cached so that each click goes to a new page.
+    /// </summary>
+    private async Task<IActionResult> RedirectToRandomArticle(bool isPrivate)
+    {
+        NoStore();
+        var basePath = isPrivate ? content.PrivateBase : content.PublicBase;
+
+        var articles = WikiQueries.Articles(database, Visibility(isPrivate)).Where(p =>
+            p.Permalink != AppInfo.IndexPermalinkName && p.Permalink != AppInfo.WikiMainPagePermalink);
+
+        var count = await articles.CountAsync();
+        if (count < 1)
+            return Redirect(basePath);
+
+        // Picked by an offset as that works the same with all database providers. If pages were deleted between the
+        // queries, this falls back to the main page.
+        var slug = await articles.OrderBy(p => p.Id).Skip(Random.Shared.Next(count)).Select(p => p.Permalink)
+            .FirstOrDefaultAsync();
+
+        return Redirect(slug != null ? basePath + WikiRoutes.Article(slug) : basePath);
     }
 
     /// <summary>
