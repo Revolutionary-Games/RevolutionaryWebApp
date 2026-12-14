@@ -5,7 +5,7 @@
         <div class="mb-3 col-md-12">
             <label class="form-label me-1" for="@($"editedPage{Data.Id}Visibility")">Update Page Visibility</label>
             <select class="form-select" id="@($"editedPage{Data.Id}Visibility")" @bind="Data.Visibility"
-                    @bind:after="@ReportChanges">
+                    @bind:after="@ReportChanges" disabled="@VisibilityLocked">
                 @foreach (var visibility in Enum.GetValues<PageVisibility>())
                 {
                     if (visibility != PageVisibility.VisibleToDevelopers || AllowPrivate)
@@ -14,6 +14,12 @@
                     }
                 }
             </select>
+            @if (VisibilityLocked)
+            {
+                <div class="form-text">
+                    Only site admins can change the visibility of a page that is visible only to developers.
+                </div>
+            }
         </div>
     </div>
 
@@ -84,6 +90,14 @@
 
     [Parameter]
     public bool AllowPrivate { get; set; } = true;
+
+    /// <summary>
+    ///   When false, a page that is originally visible only to developers cannot have its visibility changed
+    /// </summary>
+    [Parameter]
+    public bool AllowLeavingPrivate { get; set; } = true;
+
+    private bool VisibilityLocked => !AllowLeavingPrivate && originalVisibility == PageVisibility.VisibleToDevelopers;
 
     protected override void OnParametersSet()
     {

@@ -751,6 +751,16 @@ public abstract class BasePageController : Controller
                 failResult = this.WorkingForbid("You lack required permissions to edit visibility");
                 return false;
             }
+
+            // Making a developer-only page visible to others (even as a hidden draft) could leak private content,
+            // so only admins are allowed to do that
+            if (page.Visibility == PageVisibility.VisibleToDevelopers &&
+                !HttpContext.HasAuthenticatedUserWithGroup(GroupType.Admin, AuthenticationScopeRestriction.None))
+            {
+                failResult = this.WorkingForbid(
+                    "Only site admins can change the visibility of a page that is visible only to developers");
+                return false;
+            }
         }
 
         // Published pages need extra permissions to edit

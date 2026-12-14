@@ -69,6 +69,7 @@
 
                 <PagePublishingControls @key="(Id, article.VersionNumber, article.UpdatedAt)" Data="@article"
                                         AllowPrivate="@CurrentUser.HasAccessLevel(GroupType.Developer)"
+                                        AllowLeavingPrivate="@CurrentUser.HasAccessLevel(GroupType.Admin)"
                                         OnPropertiesChanged="@OnPropertiesChanged"/>
 
                 <label class="form-label" for="wiki-edit-comment">Edit comment (optional)</label>
