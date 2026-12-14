@@ -37,6 +37,6 @@ public static class DictionaryWordMatcher
         }
 
         return Regex.Matches(sourceText, @"(?<![\p{L}\p{N}])(?:" + pattern + ")",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
     }
 }
