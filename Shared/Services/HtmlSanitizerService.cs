@@ -1,9 +1,13 @@
 namespace RevolutionaryWebApp.Shared.Services;
 
+using System.Text.RegularExpressions;
 using Ganss.Xss;
 using Models.Pages;
 
-public class HtmlSanitizerService
+/// <summary>
+///   Sanitizes user-provided HTML (mostly rendered Markdown) to only contain safe elements
+/// </summary>
+public partial class HtmlSanitizerService
 {
     private readonly HtmlSanitizer sanitizer = CreateSanitizer();
     private readonly HtmlSanitizer wikiSanitizer = CreateSanitizer(wiki: true);
@@ -17,6 +21,17 @@ public class HtmlSanitizerService
     {
         var sanitizer = new HtmlSanitizer();
         sanitizer.AllowedAttributes.Add("class");
+
+        // Footnote links need their target ids, but other ids are not allowed to avoid clashing with page elements
+        sanitizer.RemovingAttribute += (_, args) =>
+        {
+            if (args.Reason == RemoveReason.NotAllowedAttribute && args.Attribute.Name == "id" &&
+                FootnoteIdRegex().IsMatch(args.Attribute.Value))
+            {
+                args.Cancel = true;
+            }
+        };
+
         sanitizer.AllowedClasses.Add("math");
         sanitizer.AllowedClasses.Add("youtube-cookie-form");
         sanitizer.AllowedClasses.Add("form-option");
@@ -39,4 +54,7 @@ public class HtmlSanitizerService
 
         return sanitizer;
     }
+
+    [GeneratedRegex(@"^fn(?:ref)?:\d{1,9}$", RegexOptions.None, 100)]
+    private static partial Regex FootnoteIdRegex();
 }
