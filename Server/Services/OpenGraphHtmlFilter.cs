@@ -9,6 +9,8 @@ using SharedBase.Utilities;
 
 internal class OpenGraphHtmlFilter : IPageHtmlFilter
 {
+    private const string WikiFloatClass = "wiki-float-right";
+
     public static IHtmlImageElement? FindPreviewImage(INode node)
     {
         if (node is IHtmlImageElement image && !string.IsNullOrEmpty(image.Source))
@@ -56,9 +58,11 @@ internal class OpenGraphHtmlFilter : IPageHtmlFilter
 
         switch (node)
         {
-            // Wiki infoboxes come before the article introduction but their field values don't make a readable
-            // description. Images in them are still picked as the preview image by the caller.
-            case IElement element when element.ClassList.Contains(WikiInfoBox.RenderedClass):
+            // Wiki infoboxes and floats come before the article introduction but they aren't the main content, so
+            // they don't make a readable description. Images in them are still picked as the preview image by the
+            // caller.
+            case IElement element when element.ClassList.Contains(WikiInfoBox.RenderedClass) ||
+                element.ClassList.Contains(WikiFloatClass):
             {
                 return true;
             }

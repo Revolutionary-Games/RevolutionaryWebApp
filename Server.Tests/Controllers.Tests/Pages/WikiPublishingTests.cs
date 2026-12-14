@@ -16,6 +16,7 @@ using Server.Controllers.Pages;
 using Server.Models;
 using Server.Models.Pages;
 using Server.Services;
+using Shared;
 using Shared.Models.Pages;
 using Shared.Services;
 using Xunit;
@@ -123,6 +124,26 @@ public class WikiPublishingTests
 
         Assert.Equal("Long extensions of the cell body.", rendered.OpenGraphMetaDescription);
         Assert.Equal("https://cdn.example/images/axon.png", rendered.PreviewImage);
+    }
+
+    [Fact]
+    public async Task OpenGraphDescriptionSkipsFloat()
+    {
+        const string markdown = """
+            :::wiki-float-right
+            ![Disturbance by Sciocont](/images/disturbance.jpg)
+
+            Disturbance by Sciocont
+            :::
+
+            Welcome to the wiki.
+            """;
+
+        var rendered = await renderer.RenderPage(MakeArticle("Main Page", markdown), content.PublicBase, [], true,
+            null, Stopwatch.StartNew(), true);
+
+        Assert.Equal("Welcome to the wiki.", rendered.OpenGraphMetaDescription);
+        Assert.Equal("https://cdn.example/images/disturbance.jpg", rendered.PreviewImage);
     }
 
     [Fact]
