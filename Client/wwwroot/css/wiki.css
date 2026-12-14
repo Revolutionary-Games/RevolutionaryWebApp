@@ -201,7 +201,10 @@
     color: var(--wiki-text, #f2f5f5);
 }
 
-.wiki-content figure.wiki-float-right p, .wiki-content .wiki-infobox p { margin: 0 0 .45rem; text-align: center; }
+/* Stack floats under earlier right floats (like the infobox) instead of side by side */
+.wiki-content .wiki-float-right { clear: right; }
+
+.wiki-content figure.wiki-float-right p,.wiki-content .wiki-infobox p { margin: 0 0 .45rem; text-align: center; }
 .wiki-caption { font-size: .88rem; color: var(--wiki-muted); }
 .wiki-infobox-heading { font-weight: 700; padding-bottom: .6rem; text-align: center; }
 .wiki-content .wiki-infobox table { width: 100%; margin-bottom: 0; font-size: .9rem; }
