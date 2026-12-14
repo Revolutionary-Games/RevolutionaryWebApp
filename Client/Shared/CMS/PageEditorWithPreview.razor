@@ -13,7 +13,11 @@
 <form class="mt-2">
     <div class="row ms-2">
         <div class="col-12 mb-2">
-        <Button Small="@true" OnPressed="@MakeTitleH1" ButtonStyle="secondary">H1</Button>
+        @if (!Wiki)
+        {
+            @* Razor trims the whitespace after this block, so the margin is needed *@
+            <Button Small="@true" OnPressed="@MakeTitleH1" ButtonStyle="secondary" class="me-1">H1</Button>
+        }
         <Button Small="@true" OnPressed="@MakeTitleH2" ButtonStyle="secondary">H2</Button>
         <Button Small="@true" OnPressed="@MakeTitleH3" ButtonStyle="secondary">H3</Button>
         <Button Small="@true" OnPressed="@MakeTitleH4" ButtonStyle="secondary">H4</Button>
