@@ -390,6 +390,40 @@ public class WikiPublishingTests
         Assert.Equal("[ol]One\nTwo[/ol]", exported.English[organelle.Sections[2].SectionBody]);
     }
 
+    [Fact]
+    public void ExportUsesWikiCDNForPageUrlsAndLinks()
+    {
+        var categories = new[]
+        {
+            new WikiCategory
+            {
+                Id = 2,
+                Name = "Organelles",
+                Permalink = "Organelles",
+                Introduction = "See [Mitochondrion](wiki:Mitochondrion).",
+                ThriveopediaSection = ThriveopediaSection.Organelles,
+            },
+        };
+        var page = MakeArticle("Mitochondrion", "See [Nucleus](wiki:Nucleus) and [Web Only](wiki:Web_Only).");
+        var webOnly = MakeArticle("Web_Only", "Web content");
+        webOnly.WikiWebOnly = true;
+
+        var exported = new WikiExportService(content).Export(categories,
+            [page, MakeArticle("Nucleus", "Nucleus text"), webOnly]);
+
+        // The game expects links to other wiki pages to point at the wiki CDN rather than the main site
+        Assert.Equal("https://cdn.example/wiki/Category:Organelles", exported.Wiki.OrganellesRoot?.Url);
+        Assert.Equal(["https://cdn.example/wiki/Mitochondrion", "https://cdn.example/wiki/Nucleus"],
+            exported.Wiki.Organelles.Select(p => p.Url));
+
+        var text = exported.English[exported.Wiki.Organelles[0].Sections[0].SectionBody];
+        Assert.Contains("[url=thriveopedia:Nucleus]Nucleus[/url]", text);
+        Assert.Contains("[url=https://cdn.example/wiki/Web_Only]Web Only[/url]", text);
+        Assert.Contains("[url=thriveopedia:Mitochondrion]Mitochondrion[/url]",
+            exported.English[exported.Wiki.OrganellesRoot!.Sections[0].SectionBody]);
+        Assert.DoesNotContain(exported.English.Values, value => value.Contains("origin.example"));
+    }
+
     private static VersionedPage MakeArticle(string slug, string markdown)
     {
         return new VersionedPage(slug.Replace('_', ' '))
