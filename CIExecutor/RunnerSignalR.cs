@@ -3,6 +3,7 @@ namespace CIExecutor;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.Logging;
 using RevolutionaryWebApp.Server.Common.Services;
@@ -23,7 +24,14 @@ public class RunnerSignalR : IRunnerSignalService
         var hubUrl = dataService.ServerSignalUrl + $"?key={dataService.ConnectionKey}";
 
         connection = new HubConnectionBuilder()
-            .WithUrl(hubUrl)
+            .WithUrl(hubUrl, options =>
+            {
+                // The server can be multiple machines behind one DNS name without sticky sessions, so negotiation
+                // can't be used (the connection id would only be known by the server that handled the negotiate
+                // request). A direct websocket connection is a single request that any server can accept.
+                options.SkipNegotiation = true;
+                options.Transports = HttpTransportType.WebSockets;
+            })
             .WithAutomaticReconnect(new RunnerReconnectPolicy())
             .Build();
 
