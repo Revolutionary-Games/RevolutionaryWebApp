@@ -184,6 +184,62 @@
 .wiki-site .wiki-content .heading-permalink:hover { color: var(--wiki-accent); }
 .wiki-content table { border-collapse: collapse; margin-bottom: 1rem; }
 .wiki-content table :is(td, th) { border: 1px solid var(--wiki-line, #054944); padding: .3rem .55rem; }
+
+/* Breaking words anywhere would let tables squeeze columns down to single letters, so in tables only long links
+   are broken and wide tables scroll horizontally instead */
+.wiki-content table :is(td, th) { overflow-wrap: break-word; }
+.wiki-content table :is(td, th) a { overflow-wrap: anywhere; }
+.wiki-content .wiki-table { margin-bottom: 1rem; }
+.wiki-content .wiki-table table { margin-bottom: 0; }
+.wiki-content .wiki-table-scroll { overflow-x: auto; }
+.wiki-content .wiki-table-wide :is(td, th) { min-width: 8rem; }
+.wiki-table-toolbar { display: flex; justify-content: flex-end; margin-bottom: .3rem; }
+.wiki-site .wiki-table-toggle {
+    font: .85rem "Jura", "Lato", system-ui, sans-serif;
+    letter-spacing: .03em;
+    padding: .15rem .6rem;
+    color: #fff;
+    background: var(--wiki-button);
+    border: 1px solid var(--wiki-border);
+    border-radius: .3rem;
+    cursor: pointer;
+}
+
+.wiki-site .wiki-table-toggle:hover { background: var(--wiki-button-hover); }
+.wiki-site .wiki-table-toggle:active { background: var(--wiki-button-pressed); }
+
+/* The fallback class is used when the browser doesn't allow fullscreen for elements (for example iPhones) */
+.wiki-content .wiki-table:fullscreen, .wiki-content .wiki-table.wiki-table-fullscreen {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: .75rem;
+    background: var(--wiki-panel);
+    color: var(--wiki-text);
+}
+
+.wiki-content .wiki-table.wiki-table-fullscreen { position: fixed; inset: 0; z-index: 1000; }
+.wiki-table-fullscreen-open { overflow: hidden; }
+
+.wiki-content :is(.wiki-table:fullscreen, .wiki-table-fullscreen) .wiki-table-scroll { flex: 1; min-height: 0; overflow: auto; }
+
+/* Keeps the column names visible while scrolling down a fullscreen table */
+.wiki-content :is(.wiki-table:fullscreen, .wiki-table-fullscreen) thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--wiki-infobox);
+}
+
+/* Collapsed borders belong to the table instead of the cells, so they wouldn't move with the sticky headings.
+   Separate borders are used instead with each cell drawing only its right and bottom border to not double them. */
+.wiki-content :is(.wiki-table:fullscreen, .wiki-table-fullscreen) table { border-collapse: separate; border-spacing: 0; }
+.wiki-content :is(.wiki-table:fullscreen, .wiki-table-fullscreen) table :is(td, th) { border-width: 0 1px 1px 0; }
+.wiki-content :is(.wiki-table:fullscreen, .wiki-table-fullscreen) tr > :first-child { border-left-width: 1px; }
+.wiki-content :is(.wiki-table:fullscreen, .wiki-table-fullscreen) table > :first-child > tr:first-child > * {
+    border-top-width: 1px;
+}
+
 .wiki-content :is(code, pre) { background: var(--wiki-input, #000607); border-radius: .25rem; }
 .wiki-content pre code { background: none; padding: 0; }
 .wiki-content blockquote { margin-inline: 0; padding-left: 1rem; border-left: 2px solid var(--wiki-line, #054944); }

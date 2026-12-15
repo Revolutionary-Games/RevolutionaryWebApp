@@ -6,6 +6,81 @@
         window.enableAllCookieForms?.();
         if (window.katex)
             window.renderMath?.(article);
+
+        enableTableFullscreen(article);
+    }
+
+    function enableTableFullscreen(content) {
+        const fullscreenSupported = document.fullscreenEnabled && !!Element.prototype.requestFullscreen;
+        const buttons = new Map();
+
+        function isFullscreen(wrapper) {
+            return document.fullscreenElement === wrapper || wrapper.classList.contains('wiki-table-fullscreen');
+        }
+
+        function updateButton(wrapper) {
+            const button = buttons.get(wrapper);
+            const active = isFullscreen(wrapper);
+            button.textContent = active ? 'Exit fullscreen' : 'Fullscreen';
+            button.setAttribute('aria-pressed', active ? 'true' : 'false');
+        }
+
+        // Used when the browser doesn't support element fullscreen, the table then covers the window instead
+        function setFallbackFullscreen(wrapper, active) {
+            wrapper.classList.toggle('wiki-table-fullscreen', active);
+            document.body.classList.toggle('wiki-table-fullscreen-open', active);
+            updateButton(wrapper);
+            buttons.get(wrapper).focus();
+        }
+
+        for (const wrapper of content.querySelectorAll('.wiki-table')) {
+            const scroll = wrapper.querySelector('.wiki-table-scroll');
+
+            // Small tables that fit fine don't need the extra button
+            if (!scroll || (!wrapper.classList.contains('wiki-table-wide') && scroll.scrollWidth <= scroll.clientWidth))
+                continue;
+
+            const toolbar = document.createElement('div');
+            toolbar.className = 'wiki-table-toolbar';
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'wiki-table-toggle';
+            toolbar.append(button);
+            wrapper.prepend(toolbar);
+            buttons.set(wrapper, button);
+            updateButton(wrapper);
+
+            button.addEventListener('click', async () => {
+                if (!fullscreenSupported) {
+                    setFallbackFullscreen(wrapper, !isFullscreen(wrapper));
+                    return;
+                }
+
+                try {
+                    if (document.fullscreenElement === wrapper) {
+                        await document.exitFullscreen();
+                    } else {
+                        await wrapper.requestFullscreen();
+                    }
+                } catch {
+                    setFallbackFullscreen(wrapper, !isFullscreen(wrapper));
+                }
+            });
+
+            wrapper.addEventListener('keydown', event => {
+                if (event.key === 'Escape' && wrapper.classList.contains('wiki-table-fullscreen')) {
+                    setFallbackFullscreen(wrapper, false);
+                    event.preventDefault();
+                }
+            });
+        }
+
+        if (buttons.size > 0) {
+            document.addEventListener('fullscreenchange', () => {
+                for (const wrapper of buttons.keys())
+                    updateButton(wrapper);
+            });
+        }
     }
 
     const menuToggle = document.querySelector('.wiki-menu-toggle');

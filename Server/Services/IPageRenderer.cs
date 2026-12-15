@@ -72,7 +72,7 @@ public class PageRenderer : IPageRenderer
         serverName = configuration["ServerName"];
         htmlPipeline = new PageHtmlPipeline(new OpenGraphHtmlFilter(),
             new FullSizeImageHtmlFilter(configuration, linkConverter), new HeadingAnchorHtmlFilter(),
-            new WikiContentsHtmlFilter());
+            new WikiContentsHtmlFilter(), new WikiTableHtmlFilter());
     }
 
     public async ValueTask<RenderedPage> RenderPage(VersionedPage page, string metadataBaseUrl,
