@@ -182,9 +182,16 @@ public sealed partial class WikiExportService(WikiContentService content)
 
         if (element.LocalName is "ul" or "ol")
         {
-            return string.Join('\n', element.Children.Where(li => li.LocalName == "li")
-                .Select((li, i) => $"{(element.LocalName == "ul" ? "•" : FormattableString.Invariant($"{i + 1}."))} " +
-                    ConvertNode(li, baseUri, namesByUrl).Trim()));
+            var tag = element.LocalName;
+            var items = element.Children.Where(li => li.LocalName == "li")
+                .Select(li => ConvertNode(li, baseUri, namesByUrl).Trim()).ToList();
+
+            // Loose unordered lists (items separated by blank lines in markdown) are written as separate lists,
+            // matching the old wiki export format. Ordered lists must stay together to keep the numbering.
+            if (tag == "ul" && element.Children.Any(li => li.Children.Any(c => c.LocalName == "p")))
+                return string.Join("\n\n", items.Select(item => $"[ul]{item}[/ul]"));
+
+            return $"[{tag}]{string.Join('\n', items)}[/{tag}]";
         }
 
         if (element.LocalName == "tr")

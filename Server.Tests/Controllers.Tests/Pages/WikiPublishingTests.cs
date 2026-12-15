@@ -343,6 +343,53 @@ public class WikiPublishingTests
         Assert.DoesNotContain("Private text", exported.English.Values);
     }
 
+    [Fact]
+    public void ExportUsesOldWikiKeyAndListFormats()
+    {
+        var categories = new[]
+        {
+            new WikiCategory
+            {
+                Id = 2,
+                Name = "Organelles",
+                Permalink = "Organelles",
+                ThriveopediaSection = ThriveopediaSection.Organelles,
+            },
+        };
+        var page = MakeArticle("Mitochondrion", """
+            :::wiki-infobox-organelle
+            | Field | Value |
+            | --- | --- |
+            | Gameplay Type | 3D, Strategy, Space |
+            | Size | 8 (16) |
+            :::
+
+            ## Tight
+            - First
+            - Second
+
+            ## Loose
+            - Has speed below **16**.
+
+            - Has **Normal** or **Double** membrane selected.
+
+            ## Ordered
+            1. One
+            2. Two
+            """);
+
+        var exported = new WikiExportService(content).Export(categories, [page]);
+        var organelle = Assert.Single(exported.Wiki.Organelles);
+
+        Assert.Equal(["WIKI_3D_COMMA_STRATEGY_COMMA_SPACE", "WIKI_8_BRACKET_16"],
+            organelle.InfoboxData.Select(f => f.DisplayedValue));
+        Assert.Equal("[ul]First\nSecond[/ul]", exported.English[organelle.Sections[0].SectionBody]);
+        Assert.Equal("[ul]Has speed below [b]16[/b].[/ul]\n\n" +
+            "[ul]Has [b]Normal[/b] or [b]Double[/b] membrane selected.[/ul]",
+            exported.English[organelle.Sections[1].SectionBody]);
+        Assert.Equal("[ol]One\nTwo[/ol]", exported.English[organelle.Sections[2].SectionBody]);
+    }
+
     private static VersionedPage MakeArticle(string slug, string markdown)
     {
         return new VersionedPage(slug.Replace('_', ' '))
