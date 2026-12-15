@@ -329,8 +329,8 @@ public class WikiPublishingTests
         var privatePage = MakeArticle("Private", "Private text");
         privatePage.Visibility = PageVisibility.VisibleToDevelopers;
 
-        var exported = new WikiExportService(content).Export(categories,
-            [page, MakeArticle("Nucleus", "Public nucleus text"), webOnly, privatePage]);
+        VersionedPage[] articles = [page, MakeArticle("Nucleus", "Public nucleus text"), webOnly, privatePage];
+        var exported = new WikiExportService(content).Export(categories, articles, LinkTargets(categories, articles));
         Assert.Equal("OrganellesRoot", exported.Wiki.OrganellesRoot?.InternalName);
         Assert.Equal(2, exported.Wiki.Organelles.Count);
         var organelle = exported.Wiki.Organelles[0];
@@ -378,7 +378,7 @@ public class WikiPublishingTests
             2. Two
             """);
 
-        var exported = new WikiExportService(content).Export(categories, [page]);
+        var exported = new WikiExportService(content).Export(categories, [page], LinkTargets(categories, [page]));
         var organelle = Assert.Single(exported.Wiki.Organelles);
 
         Assert.Equal(["WIKI_3D_COMMA_STRATEGY_COMMA_SPACE", "WIKI_8_BRACKET_16"],
@@ -408,8 +408,8 @@ public class WikiPublishingTests
         var webOnly = MakeArticle("Web_Only", "Web content");
         webOnly.WikiWebOnly = true;
 
-        var exported = new WikiExportService(content).Export(categories,
-            [page, MakeArticle("Nucleus", "Nucleus text"), webOnly]);
+        VersionedPage[] articles = [page, MakeArticle("Nucleus", "Nucleus text"), webOnly];
+        var exported = new WikiExportService(content).Export(categories, articles, LinkTargets(categories, articles));
 
         // The game expects links to other wiki pages to point at the wiki CDN rather than the main site
         Assert.Equal("https://cdn.example/wiki/Category:Organelles", exported.Wiki.OrganellesRoot?.Url);
@@ -422,6 +422,54 @@ public class WikiPublishingTests
         Assert.Contains("[url=thriveopedia:Mitochondrion]Mitochondrion[/url]",
             exported.English[exported.Wiki.OrganellesRoot!.Sections[0].SectionBody]);
         Assert.DoesNotContain(exported.English.Values, value => value.Contains("origin.example"));
+        Assert.Empty(exported.Warnings);
+    }
+
+    [Fact]
+    public void ExportRemovesLinksToMissingWikiPagesAndWarnsAboutThem()
+    {
+        var categories = new[]
+        {
+            new WikiCategory
+            {
+                Id = 2,
+                Name = "Stages",
+                Permalink = "Stages",
+                Introduction = "See [missing category](wiki:Category:Missing) and [Stages](wiki:Category:Stages).",
+                ThriveopediaSection = ThriveopediaSection.Stages,
+            },
+        };
+        var page = MakeArticle("Ascension", """
+            Provided you have researched [God Tools](wiki:God_Tools) research, there will be a new panel.
+            See also [Redirected](wiki:Old_Name), [Ascension](wiki:Ascension#features) and
+            [God Tools again](wiki:God_Tools).
+            """);
+        var redirects = new[] { "Old_Name" };
+
+        var exported = new WikiExportService(content).Export(categories, [page],
+            new WikiLinkTargets(redirects.Append("Ascension"), categories.Select(c => c.Permalink)));
+
+        var text = exported.English[Assert.Single(exported.Wiki.Stages).Sections[0].SectionBody];
+        Assert.StartsWith("Provided you have researched God Tools research, there will be a new panel.", text);
+        Assert.Contains("God Tools again", text);
+        Assert.DoesNotContain("God_Tools", text);
+        Assert.Contains("[url=https://cdn.example/wiki/Old_Name]Redirected[/url]", text);
+        Assert.Contains("[url=thriveopedia:Ascension]Ascension[/url]", text);
+
+        var intro = exported.English[exported.Wiki.StagesRoot!.Sections[0].SectionBody];
+        Assert.StartsWith("See missing category and ", intro);
+        Assert.Contains("[url=thriveopedia:StagesRoot]Stages[/url]", intro);
+
+        Assert.Equal([
+            "Removed link to missing wiki page \"Category:Missing\" from \"Stages\"",
+            "Removed link to missing wiki page \"God_Tools\" from \"Ascension\"",
+        ], exported.Warnings);
+    }
+
+    private static WikiLinkTargets LinkTargets(WikiCategory[] categories, VersionedPage[] articles)
+    {
+        return new WikiLinkTargets(articles.Where(a => a.Visibility == PageVisibility.Public)
+            .Select(a => a.Permalink!), categories.Select(c => c.Permalink));
     }
 
     private static VersionedPage MakeArticle(string slug, string markdown)

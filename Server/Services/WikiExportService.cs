@@ -16,7 +16,11 @@ using static Shared.Models.Pages.ThriveopediaExport;
 /// </summary>
 public sealed partial class WikiExportService(WikiContentService content)
 {
-    public ThriveopediaExport Export(IReadOnlyList<WikiCategory> categories, IReadOnlyList<VersionedPage> articles)
+    /// <summary>
+    ///   Exports the given wiki content. Links to wiki pages that don't exist are removed and reported as warnings.
+    /// </summary>
+    public ThriveopediaExport Export(IReadOnlyList<WikiCategory> categories, IReadOnlyList<VersionedPage> articles,
+        WikiLinkTargets linkTargets)
     {
         var categoriesById = categories.ToDictionary(c => c.Id);
         var namesByUrl = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -24,6 +28,7 @@ public sealed partial class WikiExportService(WikiContentService content)
         var pagesBySection = new Dictionary<ThriveopediaSection, List<SourceArticle>>();
         var internalNames = new HashSet<string>(StringComparer.Ordinal);
         var english = new Dictionary<string, string>(StringComparer.Ordinal);
+        var warnings = new List<string>();
 
         foreach (var category in categories)
         {
@@ -65,27 +70,33 @@ public sealed partial class WikiExportService(WikiContentService content)
                 article.ThriveopediaStages, article.ThriveopediaNotice));
         }
 
+        Func<Uri, string?> findMissing = url => content.FindMissingLinkTarget(url, linkTargets);
+
         Page? Root(ThriveopediaSection section)
         {
-            return rootPages.TryGetValue(section, out var root) ? ConvertPage(root, namesByUrl, english) : null;
+            return rootPages.TryGetValue(section, out var root) ?
+                ConvertPage(root, namesByUrl, english, findMissing, warnings) :
+                null;
         }
 
         IReadOnlyList<Page> Pages(ThriveopediaSection section)
         {
             return pagesBySection.TryGetValue(section, out var pages) ?
-                pages.Select(page => ConvertPage(page, namesByUrl, english)).ToList() : [];
+                pages.Select(page => ConvertPage(page, namesByUrl, english, findMissing, warnings)).ToList() : [];
         }
 
         var wiki = new GameWiki(Root(ThriveopediaSection.Organelles), Pages(ThriveopediaSection.Organelles),
             Root(ThriveopediaSection.Stages), Pages(ThriveopediaSection.Stages),
             Root(ThriveopediaSection.Mechanics), Pages(ThriveopediaSection.Mechanics),
             Root(ThriveopediaSection.Development), Pages(ThriveopediaSection.Development));
-        return new ThriveopediaExport(wiki, english);
+        return new ThriveopediaExport(wiki, english, warnings);
     }
 
     private static Page ConvertPage(SourceArticle article, Dictionary<string, string> namesByUrl,
-        Dictionary<string, string> english)
+        Dictionary<string, string> english, Func<Uri, string?> findMissingTarget, List<string> warnings)
     {
+        var links = new LinkContext(new Uri(article.Url), namesByUrl, findMissingTarget, article.Title, warnings);
+
         using var document = new HtmlParser().ParseDocument(article.Html);
         var body = document.Body!;
         var fields = new List<InfoboxField>();
@@ -143,7 +154,7 @@ public sealed partial class WikiExportService(WikiContentService content)
             }
             else
             {
-                var block = ConvertNode(child, new Uri(article.Url), namesByUrl).Trim();
+                var block = ConvertNode(child, links).Trim();
                 if (block.Length > 0)
                     blocks.Add(block);
             }
@@ -163,7 +174,7 @@ public sealed partial class WikiExportService(WikiContentService content)
         return new Page(pageName, article.InternalName, article.Url, sections, fields, notice, stageValues);
     }
 
-    private static string ConvertNode(INode node, Uri baseUri, Dictionary<string, string> namesByUrl)
+    private static string ConvertNode(INode node, LinkContext links)
     {
         if (node is IText text)
             return EscapeText(text.TextContent);
@@ -184,7 +195,7 @@ public sealed partial class WikiExportService(WikiContentService content)
         {
             var tag = element.LocalName;
             var items = element.Children.Where(li => li.LocalName == "li")
-                .Select(li => ConvertNode(li, baseUri, namesByUrl).Trim()).ToList();
+                .Select(li => ConvertNode(li, links).Trim()).ToList();
 
             // Loose unordered lists (items separated by blank lines in markdown) are written as separate lists,
             // matching the old wiki export format. Ordered lists must stay together to keep the numbering.
@@ -196,13 +207,13 @@ public sealed partial class WikiExportService(WikiContentService content)
 
         if (element.LocalName == "tr")
         {
-            return string.Join(" · ", element.Children.Select(child => ConvertNode(child, baseUri, namesByUrl))) +
+            return string.Join(" · ", element.Children.Select(child => ConvertNode(child, links))) +
                 "\n";
         }
 
         var children = string.Concat(element.ChildNodes.Select(child =>
             (element.LocalName == "li" && child is IElement { LocalName: "ul" or "ol" } ? "\n" : string.Empty) +
-            ConvertNode(child, baseUri, namesByUrl)));
+            ConvertNode(child, links)));
         switch (element.LocalName)
         {
             case "b" or "strong" or "h3" or "h4" or "h5" or "h6":
@@ -216,30 +227,40 @@ public sealed partial class WikiExportService(WikiContentService content)
             case "summary":
                 return $"[b]{children}[/b]\n";
             case "a":
-                return ConvertLink(element.GetAttribute("href"), children, baseUri, namesByUrl);
+                return ConvertLink(element.GetAttribute("href"), children, links);
             case "img":
                 return ConvertLink(element.GetAttribute("src"), EscapeText(element.GetAttribute("alt") ?? "Image"),
-                    baseUri, namesByUrl);
+                    links);
             default:
                 return children;
         }
     }
 
-    private static string ConvertLink(string? target, string label, Uri baseUri, Dictionary<string, string> namesByUrl)
+    private static string ConvertLink(string? target, string label, LinkContext links)
     {
-        if (target == null || target.StartsWith('#') || !Uri.TryCreate(baseUri, target, out var url) ||
+        if (target == null || target.StartsWith('#') || !Uri.TryCreate(links.BaseUri, target, out var url) ||
             url.Scheme is not ("http" or "https"))
         {
             return label;
         }
 
-        if (namesByUrl.TryGetValue(url.GetLeftPart(UriPartial.Path), out var name))
+        if (links.NamesByUrl.TryGetValue(url.GetLeftPart(UriPartial.Path), out var name))
             return $"[color=#3796e1][url=thriveopedia:{name}]{label}[/url][/color]";
+
+        // Links to wiki pages that don't exist would be broken in the game as well, so only the text is kept
+        if (links.FindMissingTarget(url) is { } missing)
+        {
+            var warning = $"Removed link to missing wiki page \"{missing}\" from \"{links.PageTitle}\"";
+            if (!links.Warnings.Contains(warning))
+                links.Warnings.Add(warning);
+
+            return label;
+        }
 
         // Keep the same external link scope as Thrive's wiki updater.
         if (url.Host.EndsWith(".wikipedia.org", StringComparison.OrdinalIgnoreCase) ||
             url.Host.EndsWith(".revolutionarygamesstudio.com", StringComparison.OrdinalIgnoreCase) ||
-            url.Host.Equals(baseUri.Host, StringComparison.OrdinalIgnoreCase))
+            url.Host.Equals(links.BaseUri.Host, StringComparison.OrdinalIgnoreCase))
         {
             var escaped = url.AbsoluteUri.Replace("[", "%5B").Replace("]", "%5D");
             return $"[color=#3796e1][url={escaped}]{label}[/url][/color]";
@@ -322,4 +343,7 @@ public sealed partial class WikiExportService(WikiContentService content)
 
     private sealed record SourceArticle(string Title, string InternalName, string TranslationId, string Url,
         string Html, ThriveopediaStages Stages, ThriveopediaNotice Notice = ThriveopediaNotice.None);
+
+    private sealed record LinkContext(Uri BaseUri, Dictionary<string, string> NamesByUrl,
+        Func<Uri, string?> FindMissingTarget, string PageTitle, List<string> Warnings);
 }

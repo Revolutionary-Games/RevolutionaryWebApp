@@ -84,6 +84,36 @@ public sealed partial class WikiContentService
         return plainText.Length > MaxIndexedCharacters ? plainText[..MaxIndexedCharacters] : plainText;
     }
 
+    /// <summary>
+    ///   Checks if a link points to a public wiki page that doesn't exist
+    /// </summary>
+    /// <param name="url">The absolute link target</param>
+    /// <param name="targets">The existing wiki link targets</param>
+    /// <returns>The missing page (or category) name, or null if the link is fine or not a public wiki link</returns>
+    public string? FindMissingLinkTarget(Uri url, WikiLinkTargets targets)
+    {
+        var path = url.GetLeftPart(UriPartial.Path);
+        if (!path.StartsWith(PublicBase, StringComparison.Ordinal))
+            return null;
+
+        var relative = path[PublicBase.Length..];
+        return targets.Exists(relative) ? null : Uri.UnescapeDataString(relative);
+    }
+
+    /// <summary>
+    ///   Finds the links to missing public wiki pages in rendered wiki HTML
+    /// </summary>
+    /// <returns>The distinct missing page names in the order they are linked</returns>
+    public IReadOnlyList<string> FindMissingLinks(string html, WikiLinkTargets targets)
+    {
+        using var document = new HtmlParser().ParseDocument(html);
+        return document.Body!.QuerySelectorAll("a[href]")
+            .Select(link => Uri.TryCreate(link.GetAttribute("href"), UriKind.Absolute, out var url) ?
+                FindMissingLinkTarget(url, targets) :
+                null)
+            .OfType<string>().Distinct(StringComparer.Ordinal).ToList();
+    }
+
     [GeneratedRegex(@"\s+", RegexOptions.CultureInvariant)]
     private static partial Regex Whitespace();
 }

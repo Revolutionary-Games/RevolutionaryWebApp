@@ -29,10 +29,11 @@ public class WikiExportController(ApplicationDbContext database, WikiExportServi
         var articles = await WikiQueries.Articles(database).Where(p => !p.WikiWebOnly && p.WikiCategoryId != null)
             .OrderBy(p => p.WikiCategoryOrder == null).ThenBy(p => p.WikiCategoryOrder).ThenBy(p => p.Title)
             .ThenBy(p => p.Id).ToListAsync(cancellationToken);
+        var linkTargets = await WikiLinkTargets.Load(database, cancellationToken);
 
         try
         {
-            return Json(exporter.Export(categories, articles), RegistryJson);
+            return Json(exporter.Export(categories, articles, linkTargets), RegistryJson);
         }
         catch (InvalidOperationException e)
         {

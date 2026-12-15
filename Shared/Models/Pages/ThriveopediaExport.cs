@@ -6,9 +6,11 @@ using System.Collections.Generic;
 // ReSharper disable NotAccessedPositionalProperty.Global
 
 /// <summary>
-///   The game's wiki.json registry and the English source for its translation keys.
+///   The game's wiki.json registry and the English source for its translation keys. Warnings lists problems in
+///   the wiki content that were worked around in the export (for example links to missing pages were removed).
 /// </summary>
-public sealed record ThriveopediaExport(ThriveopediaExport.GameWiki Wiki, IReadOnlyDictionary<string, string> English)
+public sealed record ThriveopediaExport(ThriveopediaExport.GameWiki Wiki, IReadOnlyDictionary<string, string> English,
+    IReadOnlyList<string> Warnings)
 {
     public sealed record GameWiki(Page? OrganellesRoot, IReadOnlyList<Page> Organelles,
         Page? StagesRoot, IReadOnlyList<Page> Stages, Page? MechanicsRoot, IReadOnlyList<Page> Mechanics,

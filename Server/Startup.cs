@@ -734,6 +734,7 @@ public class Startup
         AddJobHelper<ReportModerationQueueJob>(configurationSection["ReportModerationQueue"]);
         AddJobHelper<NotifyModerationQueueJob>(configurationSection["NotifyModerationQueue"]);
         AddJobHelper<ReportPendingDictionaryRequestsJob>(configurationSection["ReportPendingDictionaryRequests"]);
+        AddJobHelper<ReportMissingWikiLinksJob>(configurationSection["ReportMissingWikiLinks"]);
         AddJobHelper<ReportSourceTranslationSuggestionsJob>(configurationSection["ReportSourceTranslationSuggestions"]);
         AddJobHelper<ScheduleTranslationPublishesJob>(configurationSection["ScheduleTranslationPublishes"]);
         AddJobHelper<MonitorTranslationPullRequestsJob>(configurationSection["MonitorTranslationPullRequests"]);
