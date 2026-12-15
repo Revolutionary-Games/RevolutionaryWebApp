@@ -22,16 +22,20 @@
             @if (!article.Deleted)
             {
                 <PagePropertiesEditor Data="@article" OnPropertiesChanged="@OnPropertiesChanged"/>
-                <WikiCategoryPicker @bind-CategoryId="@article.WikiCategoryId" @bind-CategoryId:after="OnPropertiesChanged"
-                                    Disabled="@processingSave"/>
-                <div class="mb-3">
-                    <label class="form-label" for="wiki-category-order">Position in category (optional)</label>
-                    <input type="number" class="form-control" id="wiki-category-order"
-                           @bind="article.WikiCategoryOrder" @bind:after="OnPropertiesChanged"
-                           disabled="@processingSave"/>
-                    <div class="form-text">
-                        Pages with a position are listed first in their category, smallest number first. Other
-                        pages are listed alphabetically after them.
+                <div class="row">
+                    <div class="col-md-8">
+                        <WikiCategoryPicker @bind-CategoryId="@article.WikiCategoryId"
+                                            @bind-CategoryId:after="OnPropertiesChanged" Disabled="@processingSave"/>
+                    </div>
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label" for="wiki-category-order">Position in category (optional)</label>
+                        <input type="number" class="form-control" id="wiki-category-order"
+                               @bind="article.WikiCategoryOrder" @bind:after="OnPropertiesChanged"
+                               disabled="@processingSave"/>
+                        <div class="form-text">
+                            Pages with a position are listed first in their category, smallest number first. Other
+                            pages are listed alphabetically after them.
+                        </div>
                     </div>
                 </div>
                 <EditConflictNoticeShower Show="@versionConflict" OnClosed="@SuppressEditWarning"/>
