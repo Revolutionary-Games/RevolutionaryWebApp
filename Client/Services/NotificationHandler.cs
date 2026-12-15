@@ -225,6 +225,13 @@ public class NotificationHandler : IAsyncDisposable
                 navManager.ToAbsoluteUri($"/notifications?majorVersion={AppInfo.Major}&minorVersion={AppInfo.Minor}"),
                 options =>
                 {
+                    // Production has multiple servers behind the same DNS name without sticky sessions. With
+                    // negotiation the connection id is only known by the server that handled the negotiate
+                    // request, so the websocket could land on another server and fail with a 404. Connecting
+                    // directly with a websocket uses a single request, so any server can accept it.
+                    options.SkipNegotiation = true;
+                    options.Transports = HttpTransportType.WebSockets;
+
                     // Apparently we have to leak this in the url as there is no other way to set this...
                     options.AccessTokenProvider = () => Task.FromResult<string?>(csrfTokenReader.Token);
 
