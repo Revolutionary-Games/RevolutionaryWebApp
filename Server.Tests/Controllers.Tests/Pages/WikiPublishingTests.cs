@@ -466,6 +466,31 @@ public class WikiPublishingTests
         ], exported.Warnings);
     }
 
+    [Fact]
+    public void ExportConvertsSubscriptsAndSuperscriptsToUnicode()
+    {
+        var categories = new[]
+        {
+            new WikiCategory
+            {
+                Id = 2,
+                Name = "Organelles",
+                Permalink = "Organelles",
+                ThriveopediaSection = ThriveopediaSection.Organelles,
+            },
+        };
+        var page = MakeArticle("Chemosynthesis",
+            "18H<sub>2</sub>S + 6CO<sub>2</sub> + 3O<sub>2</sub> → C<sub>6</sub>H<sub>12</sub>O<sub>6</sub> " +
+            "(carbohydrate) + 12H<sub>2</sub>O + 18S\n\nFe<sup>2+</sup>, 10<sup>-3</sup> and x<sub>max</sub>");
+
+        var exported = new WikiExportService(content).Export(categories, [page], LinkTargets(categories, [page]));
+        var text = exported.English[Assert.Single(exported.Wiki.Organelles).Sections[0].SectionBody];
+
+        // Godot's RichTextLabel doesn't support sub or sup tags, so Unicode characters are used instead. Text without
+        // Unicode equivalents is kept as plain text.
+        Assert.Equal("18H₂S + 6CO₂ + 3O₂ → C₆H₁₂O₆ (carbohydrate) + 12H₂O + 18S\n\nFe²⁺, 10⁻³ and xmax", text);
+    }
+
     private static WikiLinkTargets LinkTargets(WikiCategory[] categories, VersionedPage[] articles)
     {
         return new WikiLinkTargets(articles.Where(a => a.Visibility == PageVisibility.Public)

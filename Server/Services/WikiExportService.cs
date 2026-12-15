@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 using AngleSharp.Dom;
 using AngleSharp.Html.Parser;
@@ -16,6 +17,10 @@ using static Shared.Models.Pages.ThriveopediaExport;
 /// </summary>
 public sealed partial class WikiExportService(WikiContentService content)
 {
+    private const string ScriptSourceCharacters = "0123456789+-=()";
+    private const string Subscripts = "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎";
+    private const string Superscripts = "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾";
+
     /// <summary>
     ///   Exports the given wiki content. Links to wiki pages that don't exist are removed and reported as warnings.
     /// </summary>
@@ -222,6 +227,10 @@ public sealed partial class WikiExportService(WikiContentService content)
                 return $"[i]{children}[/i]";
             case "code":
                 return $"[code]{children}[/code]";
+            case "sub":
+                return ToScriptCharacters(children, Subscripts);
+            case "sup":
+                return ToScriptCharacters(children, Superscripts);
             case "br":
                 return "\n";
             case "summary":
@@ -325,6 +334,26 @@ public sealed partial class WikiExportService(WikiContentService content)
     private static string InfoboxValueKey(string value)
     {
         return Key(value.Replace(",", " COMMA ").Replace("(", " BRACKET "));
+    }
+
+    /// <summary>
+    ///   Converts text to Unicode subscript or superscript characters as Godot's RichTextLabel doesn't support
+    ///   sub or sup tags (for example "CO<sub>2</sub>" becomes "CO₂"). Text that can't be fully converted is
+    ///   kept as is.
+    /// </summary>
+    private static string ToScriptCharacters(string text, string characters)
+    {
+        var result = new StringBuilder(text.Length);
+        foreach (var character in text)
+        {
+            var index = ScriptSourceCharacters.IndexOf(character == '\u2212' ? '-' : character);
+            if (index < 0)
+                return text;
+
+            result.Append(characters[index]);
+        }
+
+        return result.ToString();
     }
 
     private static string EscapeText(string source)
