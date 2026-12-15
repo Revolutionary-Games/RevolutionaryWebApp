@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -491,30 +492,39 @@ public class NotificationHandler : IAsyncDisposable
         var groupsToLeave = currentlyJoinedGroups.Except(wantedGroups).ToList();
         var groupsToJoin = wantedGroups.Except(currentlyJoinedGroups).ToList();
 
+        // Invoking hub methods before the connection is up would wait for the whole connection attempt to finish,
+        // which would block the callers (for example, page editors wait for this before showing anything). So when
+        // not connected, the groups are applied later: once the connection start finishes, StartConnection applies
+        // the groups and after a reconnect the Reconnected callback does it.
+        if (hubConnection is not { State: HubConnectionState.Connected })
+        {
+            // ReSharper disable once HeuristicUnreachableCode
+            if (FullMessageLogging)
+                Console.WriteLine("Hub not connected, deferring group changes until connected");
+            return;
+        }
+
         // All the joins and leaves are run in parallel as they should not be able to have overlapping items
         var groupTasks = new List<Task>();
 
-        if (hubConnection != null)
+        foreach (var group in groupsToLeave)
         {
-            foreach (var group in groupsToLeave)
-            {
-                // ReSharper disable once HeuristicUnreachableCode
-                if (FullMessageLogging)
-                    Console.WriteLine("Leaving group: " + group);
+            // ReSharper disable once HeuristicUnreachableCode
+            if (FullMessageLogging)
+                Console.WriteLine("Leaving group: " + group);
 
-                groupTasks.Add(hubConnection.InvokeAsync("LeaveGroup", group));
-                currentlyJoinedGroups.Remove(group);
-            }
+            groupTasks.Add(hubConnection.InvokeAsync("LeaveGroup", group));
+            currentlyJoinedGroups.Remove(group);
+        }
 
-            foreach (var group in groupsToJoin)
-            {
-                // ReSharper disable once HeuristicUnreachableCode
-                if (FullMessageLogging)
-                    Console.WriteLine("Joining group: " + group);
+        foreach (var group in groupsToJoin)
+        {
+            // ReSharper disable once HeuristicUnreachableCode
+            if (FullMessageLogging)
+                Console.WriteLine("Joining group: " + group);
 
-                groupTasks.Add(hubConnection.InvokeAsync("JoinGroup", group));
-                currentlyJoinedGroups.Add(group);
-            }
+            groupTasks.Add(hubConnection.InvokeAsync("JoinGroup", group));
+            currentlyJoinedGroups.Add(group);
         }
 
         try
