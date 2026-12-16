@@ -2,7 +2,7 @@ version: 1
 
 jobs:
   test:
-    image: thrive/devcenter-ci:v9
+    image: thrive/devcenter-ci:v10
     cache:
       loadFrom:
         - v5-{Branch}-build
@@ -26,7 +26,7 @@ jobs:
           name: Test
           command: dotnet test
   lint:
-    image: thrive/devcenter-ci:v9
+    image: thrive/devcenter-ci:v10
     cache:
       loadFrom:
         - v5-{Branch}-build
