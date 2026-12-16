@@ -91,32 +91,53 @@
     {
         disposed = true;
         ++requestVersion;
-        if (editor != null)
+
+        try
         {
-            await editor.InvokeVoidAsync("dispose");
-            await editor.DisposeAsync();
+            if (editor != null)
+            {
+                await editor.InvokeVoidAsync("dispose");
+                await editor.DisposeAsync();
+            }
+
+            if (module != null)
+                await module.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
         }
 
         reference?.Dispose();
-        if (module != null)
-            await module.DisposeAsync();
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender)
+        try
         {
-            module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/commentEditor.js");
-            reference = DotNetObjectReference.Create(this);
-            editor = await module.InvokeAsync<IJSObjectReference>("create", root, reference, Value,
-                Usernames.MentionPattern.ToString());
+            if (firstRender)
+            {
+                module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/commentEditor.js");
+                reference = DotNetObjectReference.Create(this);
+                editor = await module.InvokeAsync<IJSObjectReference>("create", root, reference, Value,
+                    Usernames.MentionPattern.ToString());
 
-            if (!string.IsNullOrEmpty(Value))
-                await EditorChanged(Value, null);
+                if (!string.IsNullOrEmpty(Value))
+                    await EditorChanged(Value, null);
+            }
+            else if (editor != null)
+            {
+                await editor.InvokeVoidAsync("setValue", Value);
+            }
         }
-        else if (editor != null)
+        catch (JSException e)
         {
-            await editor.InvokeVoidAsync("setValue", Value);
+            // Only re-render on a new error, as otherwise a repeatedly failing call would cause a render loop
+            var newError = $"Comment editor failed: {e.Message}";
+            if (error != newError)
+            {
+                error = newError;
+                StateHasChanged();
+            }
         }
     }
 }

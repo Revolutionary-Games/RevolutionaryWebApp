@@ -240,7 +240,17 @@ else
 
         // Bring a just opened email into view, as otherwise it can open below the visible part of the page
         scrollToMessage = false;
-        await JS.InvokeVoidAsync("scrollToElement", stop.Token, MessageViewId, true, "start");
+        try
+        {
+            await JS.InvokeVoidAsync("scrollToElement", stop.Token, MessageViewId, true, "start");
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+        }
+        catch (JSException e)
+        {
+            await Console.Error.WriteLineAsync($"Failed to scroll to the opened email: {e.Message}");
+        }
     }
 
     private static string Subject(MailboxMessageInfo message)

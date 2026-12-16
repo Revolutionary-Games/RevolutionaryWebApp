@@ -58,9 +58,9 @@
         editContext = new EditContext(createdAction);
     }
 
-    private void TryConfirm()
+    private async Task TryConfirm()
     {
-        if(editContext.Validate())
+        if (await editContext.ValidateAsync())
             Confirm();
     }
 

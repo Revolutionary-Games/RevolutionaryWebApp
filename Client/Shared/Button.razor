@@ -77,7 +77,7 @@ else
         // pattern while enforcing form validation.
         if (type == "submit" && EditContext is not null)
         {
-            var valid = EditContext.Validate();
+            var valid = await EditContext.ValidateAsync();
             if (!valid)
             {
                 Console.WriteLine("Cannot submit a form with invalid fields, skipping");

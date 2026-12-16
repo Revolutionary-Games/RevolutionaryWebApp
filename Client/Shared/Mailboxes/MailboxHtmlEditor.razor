@@ -140,7 +140,15 @@
     {
         if (editor != null && !rawMode)
         {
-            Value = await editor.InvokeAsync<string>("getHtml");
+            try
+            {
+                Value = await editor.InvokeAsync<string>("getHtml");
+            }
+            catch (JSException e)
+            {
+                throw new InvalidOperationException($"Failed to read the editor content: {e.Message}", e);
+            }
+
             await ValueChanged.InvokeAsync(Value);
         }
 
@@ -155,10 +163,17 @@
         if (editor == null)
             return Value ?? string.Empty;
 
-        if (rawMode)
-            await editor.InvokeVoidAsync("setHtml", Value);
+        try
+        {
+            if (rawMode)
+                await editor.InvokeVoidAsync("setHtml", Value);
 
-        return await editor.InvokeAsync<string>("getText");
+            return await editor.InvokeAsync<string>("getText");
+        }
+        catch (JSException e)
+        {
+            throw new InvalidOperationException($"Failed to convert the editor content to text: {e.Message}", e);
+        }
     }
 
     public async ValueTask DisposeAsync()
@@ -190,17 +205,25 @@
         if (!firstRender)
             return;
 
-        module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/mailboxHtmlEditor.js");
-        reference = DotNetObjectReference.Create(this);
-        editor = await module.InvokeAsync<IJSObjectReference>("create", frame, reference, Value);
+        try
+        {
+            module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/mailboxHtmlEditor.js");
+            reference = DotNetObjectReference.Create(this);
+            editor = await module.InvokeAsync<IJSObjectReference>("create", frame, reference, Value);
 
-        if (disposed)
-            return;
+            if (disposed)
+                return;
 
-        if (FocusStart)
-            await editor.InvokeVoidAsync("focusStart");
+            if (FocusStart)
+                await editor.InvokeVoidAsync("focusStart");
 
-        ready = true;
+            ready = true;
+        }
+        catch (JSException e)
+        {
+            error = $"The email editor failed to load: {e.Message}";
+        }
+
         StateHasChanged();
     }
 
@@ -244,15 +267,23 @@
         if (editor == null)
             return;
 
-        if (rawMode)
+        error = null;
+        try
         {
-            await editor.InvokeVoidAsync("setHtml", Value);
-            rawMode = false;
+            if (rawMode)
+            {
+                await editor.InvokeVoidAsync("setHtml", Value);
+                rawMode = false;
+            }
+            else
+            {
+                await GetHtml();
+                rawMode = true;
+            }
         }
-        else
+        catch (Exception e)
         {
-            await GetHtml();
-            rawMode = true;
+            error = $"Could not switch editing mode: {e.Message}";
         }
     }
 

@@ -139,7 +139,14 @@
         if (pendingCaretPosition is { } position)
         {
             pendingCaretPosition = null;
-            await JS.InvokeVoidAsync("setCaretAndFocus", textareaReference, position);
+            try
+            {
+                await JS.InvokeVoidAsync("setCaretAndFocus", textareaReference, position);
+            }
+            catch (JSException e)
+            {
+                await Console.Error.WriteLineAsync($"Failed to set caret position: {e.Message}");
+            }
         }
     }
 
@@ -170,7 +177,7 @@
     {
         try
         {
-            var potentialSelection = await ReadTextSelectionArea();
+            var potentialSelection = await JS.InvokeAsync<int[]>("getSelection", textareaReference);
 
             // When selection start and end is equal, there isn't a selection
             if (potentialSelection[0] == potentialSelection[1])
@@ -189,11 +196,6 @@
             await Console.Error.WriteLineAsync("Error reading selection area / caret: " + e);
             return (SelectionType.None, 0, 0);
         }
-    }
-
-    private ValueTask<int[]> ReadTextSelectionArea()
-    {
-        return JS.InvokeAsync<int[]>("getSelection", textareaReference);
     }
 
     private ValueTask FocusAndSetCaretPosition(int position)

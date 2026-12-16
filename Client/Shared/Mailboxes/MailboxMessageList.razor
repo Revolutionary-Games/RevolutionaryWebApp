@@ -322,8 +322,15 @@
         if (firstRender)
         {
             dotNetReference = DotNetObjectReference.Create(this);
-            await JS.InvokeVoidAsync("registerDragDataSource", dragRoot,
-                "application/x-revolutionary-mailbox-messages", dotNetReference, nameof(OnNativeDragEnd));
+            try
+            {
+                await JS.InvokeVoidAsync("registerDragDataSource", dragRoot,
+                    "application/x-revolutionary-mailbox-messages", dotNetReference, nameof(OnNativeDragEnd));
+            }
+            catch (JSException e)
+            {
+                await Console.Error.WriteLineAsync($"Failed to register email drag and drop: {e.Message}");
+            }
         }
     }
 

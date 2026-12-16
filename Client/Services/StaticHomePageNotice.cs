@@ -1,5 +1,6 @@
 namespace RevolutionaryWebApp.Client.Services;
 
+using System;
 using System.Threading.Tasks;
 using Microsoft.JSInterop;
 
@@ -19,7 +20,16 @@ public class StaticHomePageNotice
         if (fetched)
             return value;
 
-        value = await jsRuntime.InvokeAsync<string>("getStaticHomePageNotice");
+        try
+        {
+            value = await jsRuntime.InvokeAsync<string?>("getStaticHomePageNotice");
+        }
+        catch (JSException e)
+        {
+            await Console.Error.WriteLineAsync($"Failed to read the static home page notice: {e.Message}");
+            value = null;
+        }
+
         fetched = true;
         return value;
     }

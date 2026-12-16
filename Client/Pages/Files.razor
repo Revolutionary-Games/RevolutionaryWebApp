@@ -581,7 +581,14 @@ else
         // this is equivalent
         if (dropArea.Context != null)
         {
-            await JS.InvokeVoidAsync("registerFileDropArea", dropArea, "filesToUploadSelection");
+            try
+            {
+                await JS.InvokeVoidAsync("registerFileDropArea", dropArea, "filesToUploadSelection");
+            }
+            catch (JSException e)
+            {
+                await Console.Error.WriteLineAsync($"Failed to register file drop area: {e.Message}");
+            }
         }
     }
 
@@ -1072,9 +1079,16 @@ else
         }
     }
 
-    private ValueTask<string> UploadSinglePartFile(string fileName, string url)
+    private async ValueTask<string?> UploadSinglePartFile(string fileName, string url)
     {
-        return JS.InvokeAsync<string>("putFormFile", fileName, url);
+        try
+        {
+            return await JS.InvokeAsync<string?>("putFormFile", fileName, url);
+        }
+        catch (JSException e)
+        {
+            return $"Failed to upload {fileName}: {e.Message}";
+        }
     }
 
     private void UpdateCurrentChunkMessage()
@@ -1212,8 +1226,16 @@ else
         foreach (var chunk in chunks)
         {
             uploaded = true;
-            var error = await JS.InvokeAsync<string?>("putFormFileChunk", fileName, chunk.UploadURL,
-                chunk.Offset, chunk.Length);
+            string? error;
+            try
+            {
+                error = await JS.InvokeAsync<string?>("putFormFileChunk", fileName, chunk.UploadURL,
+                    chunk.Offset, chunk.Length);
+            }
+            catch (JSException e)
+            {
+                error = $"Failed to upload chunk of {fileName}: {e.Message}";
+            }
 
             if (error != null)
             {

@@ -92,14 +92,21 @@
         }
     }
 
-    protected override void OnAfterRender(bool firstRender)
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        base.OnAfterRender(firstRender);
+        await base.OnAfterRenderAsync(firstRender);
 
         // Trigger JS needed to make the Markdown fully work
         if (mathEnabled && renderedElementReference != null)
         {
-            JS.InvokeVoidAsync("renderMath", renderedElementReference);
+            try
+            {
+                await JS.InvokeVoidAsync("renderMath", renderedElementReference);
+            }
+            catch (JSException e)
+            {
+                await Console.Error.WriteLineAsync($"Failed to render math: {e.Message}");
+            }
 
             // TODO: invoke the page.js detect youtube videos
         }

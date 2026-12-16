@@ -170,7 +170,17 @@ else
         // Changing how the email is shown temporarily shrinks the page, which makes the browser scroll up, so this
         // scrolls back down to the email the user was reading
         scrollToContent = false;
-        await JS.InvokeVoidAsync("scrollToElement", stop.Token, toolbarId, false, "start");
+        try
+        {
+            await JS.InvokeVoidAsync("scrollToElement", stop.Token, toolbarId, false, "start");
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+        }
+        catch (JSException e)
+        {
+            await Console.Error.WriteLineAsync($"Failed to scroll to the email content: {e.Message}");
+        }
     }
 
     private async Task TogglePlainText()

@@ -851,23 +851,31 @@ else
         if (data == null)
             return;
 
-        if (!translationInputInitialized)
+        try
         {
-            translationInputInitialized = true;
-            await JS.InvokeVoidAsync("configureTranslationShortcuts", translationInput);
-        }
-
-        if (data.LanguageCode == project?.SourceLanguage && CanEditTranslation)
-        {
-            if (!explanationInputInitialized)
+            if (!translationInputInitialized)
             {
-                explanationInputInitialized = true;
-                await JS.InvokeVoidAsync("configureTranslationShortcuts", explanationInput);
+                translationInputInitialized = true;
+                await JS.InvokeVoidAsync("configureTranslationShortcuts", translationInput);
+            }
+
+            if (data.LanguageCode == project?.SourceLanguage && CanEditTranslation)
+            {
+                if (!explanationInputInitialized)
+                {
+                    explanationInputInitialized = true;
+                    await JS.InvokeVoidAsync("configureTranslationShortcuts", explanationInput);
+                }
+            }
+            else
+            {
+                explanationInputInitialized = false;
             }
         }
-        else
+        catch (JSException e)
         {
-            explanationInputInitialized = false;
+            // Shortcuts are just a convenience, editing works without them
+            await Console.Error.WriteLineAsync($"Failed to configure translation shortcuts: {e.Message}");
         }
 
         if (focusTranslationInput && CanEditTranslation)

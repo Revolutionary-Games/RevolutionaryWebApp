@@ -57,7 +57,14 @@
         notification = NotificationHandler.CurrentNotice;
         currentNoticeType = NotificationHandler.CurrentNoticeType;
 
-        await JS.InvokeVoidAsync("registerPageUnloadCallback", DotNetObjectReference.Create(this));
+        try
+        {
+            await JS.InvokeVoidAsync("registerPageUnloadCallback", DotNetObjectReference.Create(this));
+        }
+        catch (JSException e)
+        {
+            await Console.Error.WriteLineAsync($"Failed to register page unload callback: {e.Message}");
+        }
     }
 
     [JSInvokable("onBeforeUnload")]

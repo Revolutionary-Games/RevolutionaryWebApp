@@ -95,7 +95,14 @@
 
         // Scroll to last existing output line
         // TODO: only scroll when scroll is at the end already
-        await JS.InvokeVoidAsync("scrollToElement", LastElementId, false);
+        try
+        {
+            await JS.InvokeVoidAsync("scrollToElement", LastElementId, false);
+        }
+        catch (JSException e)
+        {
+            await Console.Error.WriteLineAsync($"Failed to scroll to the last output line: {e.Message}");
+        }
     }
 
     protected override async Task<IList<string>?> StartQuery()

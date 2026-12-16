@@ -742,7 +742,14 @@
     {
         if (dropArea.Context != null)
         {
-            await JS.InvokeVoidAsync("registerFileDropArea", dropArea, uploadInputId);
+            try
+            {
+                await JS.InvokeVoidAsync("registerFileDropArea", dropArea, uploadInputId);
+            }
+            catch (JSException e)
+            {
+                await Console.Error.WriteLineAsync($"Failed to register file drop area: {e.Message}");
+            }
         }
     }
 
@@ -1277,9 +1284,16 @@
         }
     }
 
-    private ValueTask<string> UploadSinglePartFile(string fileName, string url)
+    private async ValueTask<string?> UploadSinglePartFile(string fileName, string url)
     {
-        return JS.InvokeAsync<string>("putFormFile", fileName, url);
+        try
+        {
+            return await JS.InvokeAsync<string?>("putFormFile", fileName, url);
+        }
+        catch (JSException e)
+        {
+            return $"Failed to upload {fileName}: {e.Message}";
+        }
     }
 
     private async Task ReportFileUploadComplete(TokenForm info)

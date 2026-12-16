@@ -49,13 +49,24 @@ public class CSRFTokenReader : ICSRFTokenReader
 
     public async Task Read()
     {
-        var rawData = await jsRuntime.InvokeAsync<string>("getCSRFToken");
+        string rawData;
+        string timeStr;
+        ValueTask<string> configRead;
 
-        tokenAndUser = JsonSerializer.Deserialize<UserToken>(rawData) ??
-            throw new InvalidOperationException("The page we loaded from didn't contain CSRF token");
+        try
+        {
+            rawData = await jsRuntime.InvokeAsync<string>("getCSRFToken");
 
-        var timeStr = await jsRuntime.InvokeAsync<string>("getCSRFTokenExpiry");
-        var configRead = jsRuntime.InvokeAsync<string>("getSiteConfig");
+            tokenAndUser = JsonSerializer.Deserialize<UserToken>(rawData) ??
+                throw new InvalidOperationException("The page we loaded from didn't contain CSRF token");
+
+            timeStr = await jsRuntime.InvokeAsync<string>("getCSRFTokenExpiry");
+            configRead = jsRuntime.InvokeAsync<string>("getSiteConfig");
+        }
+        catch (JSException e)
+        {
+            throw new InvalidOperationException($"Failed to read the CSRF token from the page: {e.Message}", e);
+        }
 
         csrfTokenExpires = DateTime.Parse(timeStr, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
 
@@ -63,10 +74,10 @@ public class CSRFTokenReader : ICSRFTokenReader
         currentUserInfo.OnReceivedOurInfo(tokenAndUser.User);
 
         // And other initial page data
-        rawData = await configRead;
-
         try
         {
+            rawData = await configRead;
+
             var config = JsonSerializer.Deserialize<SiteConfigData>(rawData) ??
                 throw new InvalidOperationException("The page we loaded from didn't contain site config info");
 
