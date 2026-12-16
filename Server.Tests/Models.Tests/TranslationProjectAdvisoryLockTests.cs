@@ -2,6 +2,7 @@ namespace RevolutionaryWebApp.Server.Tests.Models.Tests;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
@@ -21,21 +22,14 @@ public class TranslationProjectAdvisoryLockTests
         await using var database = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
         var sender = Substitute.For<IModelUpdateNotificationSender>();
-        var updates = new List<TranslationProjectUpdated>();
-        sender.SendNotifications(Arg.Any<IEnumerable<Tuple<SerializedNotification, string>>>())
-            .Returns(call =>
-            {
-                var notification = Assert.Single(call.Arg<IEnumerable<Tuple<SerializedNotification, string>>>());
-                Assert.Equal(NotificationGroups.TranslationProjectUpdatedPrefix + 42, notification.Item2);
-                updates.Add(Assert.IsType<TranslationProjectUpdated>(notification.Item1));
-                return Task.CompletedTask;
-            });
 
+        // Unconfigured Task-returning substitute methods return a completed task, so the calls are inspected
+        // afterwards instead of using an argument matcher
         try
         {
             await using var projectLock = await TranslationProjectAdvisoryLock.AcquireForSyncAsync(database, 42,
                 sender);
-            Assert.Single(updates);
+            Assert.Single(GetSentNotifications(sender));
             if (fail)
                 throw new InvalidOperationException("Operation failed");
         }
@@ -43,7 +37,24 @@ public class TranslationProjectAdvisoryLockTests
         {
         }
 
-        Assert.Equal(2, updates.Count);
-        Assert.All(updates, update => Assert.Equal(42, update.ProjectId));
+        var sent = GetSentNotifications(sender);
+        Assert.Equal(2, sent.Count);
+        Assert.All(sent, notifications =>
+        {
+            var notification = Assert.Single(notifications);
+            Assert.Equal(NotificationGroups.TranslationProjectUpdatedPrefix + 42, notification.Item2);
+            Assert.Equal(42, Assert.IsType<TranslationProjectUpdated>(notification.Item1).ProjectId);
+        });
+    }
+
+    private static List<List<Tuple<SerializedNotification, string>>> GetSentNotifications(
+        IModelUpdateNotificationSender sender)
+    {
+        return
+        [
+            .. sender.ReceivedCalls()
+                .Where(c => c.GetMethodInfo().Name == nameof(IModelUpdateNotificationSender.SendNotifications))
+                .Select(c => ((IEnumerable<Tuple<SerializedNotification, string>>)c.GetArguments()[0]!).ToList()),
+        ];
     }
 }
