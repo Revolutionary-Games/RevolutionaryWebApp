@@ -129,7 +129,7 @@
         @if (Model.Category is { } category)
         {
             <nav class="wiki-breadcrumb" aria-label="Category">
-                <a href="@(Model.ReadingBase + "tree")">Page tree</a>
+                <a href="@(Model.ReadingBase + "tree")">Page Tree</a>
                 <span aria-hidden="true">/</span>
                 <a href="@(Model.ReadingBase + category.Path)">@category.Title</a>
             </nav>
