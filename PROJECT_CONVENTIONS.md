@@ -23,6 +23,18 @@ conventions.
   processing state, surface request failures in the page (catch exceptions in all Http module calls),
   and give successful actions clear feedback. Keep forms in reusable components when they are shared
   by create and edit flows; `EditFormBase<T>` is the common parameter pattern.
+- Guard every JS interop call (`JS.InvokeAsync`, `InvokeVoidAsync`, and calls on `IJSObjectReference`) with
+  a `try`/`catch (JSException)` in the same method, as the BL0016 analyzer requires this and the compile check
+  treats warnings as errors. Purely cosmetic calls (scrolling, focusing) should just log the failure, while
+  failures that affect what the user is doing should be shown in the page. Catch `JSDisconnectedException`
+  when disposing JS object references.
+- Don't call `StateHasChanged()` or `await InvokeAsync(StateHasChanged)` at the start or end of `async Task`
+  methods only used as `EventCallback` handlers (such as `OnPressed`, `OnClosed`, or `@onclick`). Blazor
+  re-renders automatically when the handler first awaits something that doesn't complete immediately (so a
+  busy state set before an HTTP call is shown right away), and again when the handler finishes (BL0012 warns
+  about the direct calls). A render call is still needed between awaits to show intermediate progress, in
+  methods also called from other code (such as notification handlers or lifecycle methods), and in
+  `async void` handlers, which Blazor considers finished at their first await.
 
 ## Data pages, sorting, and tables
 
@@ -396,8 +408,10 @@ First status display and button:
 </Button>
 ```
 
-And then the code implementation (note how we make sure the state change applies before the API call fires, 
-and then afterwards we also make sure the state is cleared):
+And then the code implementation (note how the processing state is set before the API call fires, and then
+afterwards the state is cleared on all paths. As this is an `async Task` `EventCallback` handler, Blazor renders
+automatically once the API call starts and again when the method completes, so no `StateHasChanged` calls are
+needed):
 
 ```csharp
 private bool processing;
@@ -411,7 +425,6 @@ private async Task RerunBuild(bool all)
     processing = true;
     statusMessage = null;
     statusMessageType = SiteNoticeType.Danger;
-    await InvokeAsync(StateHasChanged);
 
     HttpResponseMessage result;
 
@@ -423,7 +436,6 @@ private async Task RerunBuild(bool all)
     {
         statusMessage = $"Network request failed: {e.Message}";
         processing = false;
-        await InvokeAsync(StateHasChanged);
         return;
     }
 
@@ -440,24 +452,22 @@ private async Task RerunBuild(bool all)
         statusMessage = "Write here what succeeded";
         statusMessageType = SiteNoticeType.Info;
     }
-
-    await InvokeAsync(StateHasChanged);
 }
 
 private void DismissActionMessage()
 {
+    // No StateHasChanged needed here, as Blazor re-renders automatically after EventCallback handlers
+    // (the BL0012 analyzer warns about unnecessary calls)
     statusMessage = null;
-    StateHasChanged();
 }
 ```
 
-If using this alternative format, make sure to also mark state as changed at the end:
+Alternative format using `finally` to make sure the processing state is always cleared:
 ```csharp
 private async Task CreateToken()
 {
     creating = true;
     message = null;
-    await InvokeAsync(StateHasChanged);
 
     try
     {
@@ -480,7 +490,6 @@ private async Task CreateToken()
     finally
     {
         creating = false;
-        await InvokeAsync(StateHasChanged);
     }
 }
 ```
