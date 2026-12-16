@@ -9,7 +9,11 @@ ENV DOTNET_VERSION="11.0"
 # build will be used in the final output, which might be the case if
 # the dotnet runtime is bundled with the output)
 RUN dnf update -y && dnf install -y --setopt=deltarpm=false dotnet-sdk-${DOTNET_VERSION} \
-    libatomic glibc-langpack-en && dnf clean all
+    libatomic glibc-langpack-en python3.12 && dnf clean all
+
+# The emscripten in the wasm-tools workload needs Python 3.10+, but the default python3 in
+# AlmaLinux 9 is 3.9 (and it can't be replaced as system tools depend on it)
+ENV EMSDK_PYTHON=/usr/bin/python3.12
 
 RUN dotnet workload install wasm-tools
 
