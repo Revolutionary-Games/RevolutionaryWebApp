@@ -459,12 +459,10 @@
     private async Task CopyLinkToClipboard()
     {
         linkCopied = false;
-        await InvokeAsync(StateHasChanged);
 
         await Clipboard.SetTextAsync(GetDownloadURL());
 
         linkCopied = true;
-        await InvokeAsync(StateHasChanged);
     }
 
     private async void LockItem()

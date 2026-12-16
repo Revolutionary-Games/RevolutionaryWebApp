@@ -76,7 +76,6 @@
         performingActivation = true;
         statusMessage = null;
         statusMessageType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         HttpResponseMessage result;
 
@@ -88,7 +87,6 @@
         {
             statusMessage = $"Network request failed: {e.Message}";
             performingActivation = false;
-            await InvokeAsync(StateHasChanged);
             return;
         }
 
@@ -104,8 +102,6 @@
             statusMessage = "Active status changed";
             statusMessageType = SiteNoticeType.Info;
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 
     private async Task Activate()

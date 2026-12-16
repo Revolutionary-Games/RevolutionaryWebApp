@@ -240,7 +240,6 @@
 
         saving = true;
         message = null;
-        await InvokeAsync(StateHasChanged);
         try
         {
             await OnSavingChanged.InvokeAsync((Term.Word, Term.Context, true));

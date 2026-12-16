@@ -54,7 +54,6 @@
     {
         processing = true;
         message = null;
-        await InvokeAsync(StateHasChanged);
         try
         {
             using var response = await Http.PutAsJsonAsync($"api/v1/admin/TranslationProjects/{ProjectId}/maintenance", closed);
@@ -78,7 +77,6 @@
         finally
         {
             processing = false;
-            await InvokeAsync(StateHasChanged);
         }
     }
 

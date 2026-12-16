@@ -295,7 +295,6 @@ else if (string.IsNullOrEmpty(loadError) && languages != null)
 
         message = null;
         isSubmittingKey = true;
-        await InvokeAsync(StateHasChanged);
 
         try
         {
@@ -327,8 +326,6 @@ else if (string.IsNullOrEmpty(loadError) && languages != null)
                 else
                     await RefreshFromNotification();
             }
-
-            await InvokeAsync(StateHasChanged);
         }
     }
 

@@ -69,7 +69,6 @@
     {
         creating = true;
         error = null;
-        await InvokeAsync(StateHasChanged);
 
         try
         {
@@ -94,7 +93,6 @@
         finally
         {
             creating = false;
-            await InvokeAsync(StateHasChanged);
         }
     }
 

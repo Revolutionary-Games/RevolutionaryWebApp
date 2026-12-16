@@ -235,7 +235,6 @@
         processingNewForm = true;
         createMessage = null;
         createMessageType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         try
         {
@@ -263,7 +262,6 @@
         finally
         {
             processingNewForm = false;
-            await InvokeAsync(StateHasChanged);
         }
     }
 
@@ -273,7 +271,6 @@
         status.Processing = true;
         statusMessage = null;
         statusMessageType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         try
         {
@@ -297,7 +294,6 @@
         finally
         {
             status.Processing = false;
-            await InvokeAsync(StateHasChanged);
         }
     }
 

@@ -585,7 +585,6 @@ else if (UserInfo.InfoReady && !UserInfo.LoggedIn)
             "api/v1/translationDictionaries/requests";
         isSubmittingTerm = true;
         message = null;
-        await InvokeAsync(StateHasChanged);
 
         try
         {
@@ -613,8 +612,6 @@ else if (UserInfo.InfoReady && !UserInfo.LoggedIn)
             isSubmittingTerm = false;
             await ProcessPendingUpdate();
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 
     private async Task SubmitLanguageTerm()
@@ -624,7 +621,6 @@ else if (UserInfo.InfoReady && !UserInfo.LoggedIn)
 
         isSubmittingLanguageTerm = true;
         languageMessage = null;
-        await InvokeAsync(StateHasChanged);
 
         try
         {
@@ -661,8 +657,6 @@ else if (UserInfo.InfoReady && !UserInfo.LoggedIn)
             isSubmittingLanguageTerm = false;
             await ProcessPendingUpdate();
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 
     private async Task ProcessPendingUpdate()

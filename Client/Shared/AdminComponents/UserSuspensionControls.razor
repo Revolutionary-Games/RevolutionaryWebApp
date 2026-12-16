@@ -130,7 +130,6 @@ else
         doingSuspension = true;
         actionResult = null;
         actionResultType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         HttpResponseMessage result;
 
@@ -146,7 +145,6 @@ else
         {
             actionResult = $"Network request failed: {e.Message}";
             doingSuspension = false;
-            await InvokeAsync(StateHasChanged);
             return;
         }
 
@@ -166,8 +164,6 @@ else
             User.SuspendedUntil = endTime;
             User.SuspendedReason = newSuspensionReason;
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 
     private async Task UnsuspendUser()
@@ -175,7 +171,6 @@ else
         doingSuspension = true;
         actionResult = null;
         actionResultType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         HttpResponseMessage result;
 
@@ -188,7 +183,6 @@ else
         {
             actionResult = $"Network request failed: {e.Message}";
             doingSuspension = false;
-            await InvokeAsync(StateHasChanged);
             return;
         }
 
@@ -204,8 +198,6 @@ else
             actionResult = "User is now unsuspended";
             actionResultType = SiteNoticeType.Success;
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 
 }

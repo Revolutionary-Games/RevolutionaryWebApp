@@ -149,7 +149,6 @@ else
         doingAdd = true;
         actionResult = null;
         actionResultType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         HttpResponseMessage result;
 
@@ -162,7 +161,6 @@ else
         {
             actionResult = $"Network request failed: {e.Message}";
             doingAdd = false;
-            await InvokeAsync(StateHasChanged);
             return;
         }
 
@@ -189,8 +187,6 @@ else
 
             newGroup = 0;
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 
     private async Task RemoveFromGroup(UserGroupInfo groupInfo)
@@ -198,7 +194,6 @@ else
         doingDelete = true;
         actionResult = null;
         actionResultType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         HttpResponseMessage result;
 
@@ -210,7 +205,6 @@ else
         {
             actionResult = $"Network request failed: {e.Message}";
             doingDelete = false;
-            await InvokeAsync(StateHasChanged);
             return;
         }
 
@@ -229,8 +223,6 @@ else
             // Update our local data
             groups?.RemoveAll(g => g.Id == groupInfo.Id);
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 
 }

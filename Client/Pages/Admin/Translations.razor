@@ -458,7 +458,6 @@
         exportingCredits = true;
         message = null;
         messageType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         try
         {
@@ -482,7 +481,6 @@
         finally
         {
             exportingCredits = false;
-            await InvokeAsync(StateHasChanged);
         }
     }
 
@@ -491,7 +489,6 @@
         recheckingQuality = true;
         qualityMessage = null;
         qualityMessageType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         try
         {
@@ -514,7 +511,6 @@
         finally
         {
             recheckingQuality = false;
-            await InvokeAsync(StateHasChanged);
         }
     }
 
@@ -627,7 +623,6 @@
     {
         processingOperation = "import";
         message = null;
-        await InvokeAsync(StateHasChanged);
 
         try
         {
@@ -650,7 +645,6 @@
     {
         processingOperation = "publish";
         message = null;
-        await InvokeAsync(StateHasChanged);
 
         try
         {
@@ -667,15 +661,12 @@
         {
             processingOperation = null;
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 
     private async Task AddLanguage()
     {
         processingOperation = "language";
         message = null;
-        await InvokeAsync(StateHasChanged);
 
         try
         {
@@ -703,15 +694,12 @@
         {
             processingOperation = null;
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 
     private async Task AddKey()
     {
         processingOperation = "key";
         message = null;
-        await InvokeAsync(StateHasChanged);
 
         try
         {
@@ -736,8 +724,6 @@
         {
             processingOperation = null;
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 
     private async Task LoadStatus()
@@ -754,7 +740,6 @@
     {
         processingOperation = $"conflict-{id}";
         message = null;
-        await InvokeAsync(StateHasChanged);
 
         try
         {
@@ -774,8 +759,6 @@
         {
             processingOperation = null;
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 
     private async Task CreateDictionary()
@@ -785,7 +768,6 @@
 
         processingDictionary = true;
         message = null;
-        await InvokeAsync(StateHasChanged);
 
         try
         {
@@ -807,8 +789,6 @@
         {
             processingDictionary = false;
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 
     public async ValueTask DisposeAsync()

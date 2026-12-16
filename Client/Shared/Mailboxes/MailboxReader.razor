@@ -471,7 +471,6 @@ else
         current.NotifyNewMail = enabled;
         savingNotifications = true;
         actionMessage = null;
-        await InvokeAsync(StateHasChanged);
 
         try
         {
@@ -496,7 +495,6 @@ else
         finally
         {
             savingNotifications = false;
-            await InvokeAsync(StateHasChanged);
         }
     }
 
@@ -586,7 +584,6 @@ else
         }
 
         await LoadMailbox(stop.Token);
-        await InvokeAsync(StateHasChanged);
     }
 
     private void Compose()

@@ -326,7 +326,6 @@
         status.Processing = true;
         message = null;
         messageType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         HttpResponseMessage result;
 
@@ -338,7 +337,6 @@
         {
             message = $"Network request failed: {e.Message}";
             status.Processing = false;
-            await InvokeAsync(StateHasChanged);
             return;
         }
 
@@ -355,8 +353,6 @@
             messageType = SiteNoticeType.Primary;
             status.Expanded = false;
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 
     private void ToggleEdit(WikiRedirectDTO redirect)

@@ -141,7 +141,6 @@
 
         statuses[resourceId].Processing = true;
         Error = null;
-        await InvokeAsync(StateHasChanged);
 
         var restoreUrl = string.Format(RestoreEndpoint, (object?)item.ResourceKey ?? item.Id);
 
@@ -158,7 +157,6 @@
         {
             Error = $"Network request failed: {e.Message}";
             statuses[resourceId].Processing = false;
-            await InvokeAsync(StateHasChanged);
             return;
         }
 
@@ -174,8 +172,6 @@
         {
             statuses[resourceId].Restored = true;
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 
     private bool IsProcessing(SoftDeletedResource item)

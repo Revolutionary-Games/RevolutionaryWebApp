@@ -138,7 +138,6 @@
         processing = true;
         statusMessage = null;
         statusMessageType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         HttpResponseMessage result;
 
@@ -150,7 +149,6 @@
         {
             statusMessage = $"Network request failed: {e.Message}";
             processing = false;
-            await InvokeAsync(StateHasChanged);
             return;
         }
 
@@ -189,8 +187,6 @@
                 statusMessage = $"Error when parsing / handling server response: {e}";
             }
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 }
 

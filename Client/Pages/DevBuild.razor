@@ -156,7 +156,6 @@
         processing = true;
         statusMessage = null;
         statusMessageType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         HttpResponseMessage result;
 
@@ -168,7 +167,6 @@
         {
             statusMessage = $"Network request failed: {e.Message}";
             processing = false;
-            await InvokeAsync(StateHasChanged);
             return;
         }
 
@@ -185,8 +183,6 @@
             statusMessage = "BOTD status set";
             statusMessageType = SiteNoticeType.Primary;
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 
     private async Task RemoveBOTDStatus()
@@ -194,7 +190,6 @@
         processing = true;
         statusMessage = null;
         statusMessageType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         HttpResponseMessage result;
 
@@ -206,7 +201,6 @@
         {
             statusMessage = $"Network request failed: {e.Message}";
             processing = false;
-            await InvokeAsync(StateHasChanged);
             return;
         }
 
@@ -223,8 +217,6 @@
             statusMessage = "All BOTD builds cleared";
             statusMessageType = SiteNoticeType.Primary;
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 
     private async Task AddKeptStatus()
@@ -232,7 +224,6 @@
         processing = true;
         statusMessage = null;
         statusMessageType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         HttpResponseMessage result;
 
@@ -244,7 +235,6 @@
         {
             statusMessage = $"Network request failed: {e.Message}";
             processing = false;
-            await InvokeAsync(StateHasChanged);
             return;
         }
 
@@ -261,8 +251,6 @@
             statusMessage = "Keep status set. This build will not be automatically deleted.";
             statusMessageType = SiteNoticeType.Primary;
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 
     private async Task RemoveKeptStatus()
@@ -270,7 +258,6 @@
         processing = true;
         statusMessage = null;
         statusMessageType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         HttpResponseMessage result;
 
@@ -282,7 +269,6 @@
         {
             statusMessage = $"Network request failed: {e.Message}";
             processing = false;
-            await InvokeAsync(StateHasChanged);
             return;
         }
 
@@ -300,7 +286,5 @@
                 $"{Math.Round(AppInfo.UnimportantDevBuildKeepDuration.TotalDays)} days.";
             statusMessageType = SiteNoticeType.Warning;
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 }

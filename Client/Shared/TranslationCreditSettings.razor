@@ -79,7 +79,6 @@ else if (settings != null)
 
         saving = true;
         message = null;
-        await InvokeAsync(StateHasChanged);
 
         try
         {
@@ -104,7 +103,6 @@ else if (settings != null)
         finally
         {
             saving = false;
-            await InvokeAsync(StateHasChanged);
         }
     }
 

@@ -137,7 +137,6 @@ else
     {
         creating = true;
         message = null;
-        await InvokeAsync(StateHasChanged);
 
         try
         {
@@ -161,7 +160,6 @@ else
         finally
         {
             creating = false;
-            await InvokeAsync(StateHasChanged);
         }
     }
 
@@ -169,7 +167,6 @@ else
     {
         deleting = true;
         message = null;
-        await InvokeAsync(StateHasChanged);
         try
         {
             using var response = await Http.DeleteAsync($"api/v1/GithubConfiguration/tokens/{id}");
@@ -184,7 +181,6 @@ else
         finally
         {
             deleting = false;
-            await InvokeAsync(StateHasChanged);
         }
     }
 

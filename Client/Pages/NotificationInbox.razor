@@ -133,7 +133,6 @@ else
 
         processing = true;
         message = null;
-        await InvokeAsync(StateHasChanged);
         try
         {
             using var response = await Http.PostAsync($"api/v1/userNotifications/{item.Id}/read", null);
@@ -161,7 +160,6 @@ else
         finally
         {
             processing = false;
-            await InvokeAsync(StateHasChanged);
         }
     }
 }

@@ -312,7 +312,6 @@ else
         status.Processing = true;
         message = null;
         messageType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         HttpResponseMessage result;
 
@@ -324,7 +323,6 @@ else
         {
             message = $"Network request failed: {e.Message}";
             status.Processing = false;
-            await InvokeAsync(StateHasChanged);
             return;
         }
 
@@ -341,8 +339,6 @@ else
             messageType = SiteNoticeType.Primary;
             status.Expanded = false;
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 
     private void ToggleEdit(PageRedirectDTO redirect)

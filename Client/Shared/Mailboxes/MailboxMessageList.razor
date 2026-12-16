@@ -272,7 +272,6 @@
             {
                 bulkMessage = "Sent emails can't be marked as spam.";
                 bulkMessageType = SiteNoticeType.Warning;
-                await InvokeAsync(StateHasChanged);
                 return;
             }
 
@@ -300,7 +299,6 @@
             { nameof(ConfirmAction.AcceptButtonStyle), "primary" },
         };
 
-        await InvokeAsync(StateHasChanged);
         var title = action == MailboxBulkAction.Move ? "Move emails" : accept;
         var confirmation = await Modal.Show<ConfirmAction>(title, parameters).Result;
         if (confirmation.Cancelled)

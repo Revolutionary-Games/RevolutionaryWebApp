@@ -146,7 +146,6 @@
         processingItems[symbol.Id] = true;
         message = null;
         messageType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         HttpResponseMessage result;
 
@@ -161,7 +160,6 @@
         {
             message = $"Network request failed: {e.Message}";
             processingItems[symbol.Id] = false;
-            await InvokeAsync(StateHasChanged);
             return;
         }
 
@@ -177,8 +175,6 @@
             message = "Symbol successfully updated";
             messageType = SiteNoticeType.Primary;
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 
     private bool CanEnableOrDisable(DebugSymbolDTO symbol)

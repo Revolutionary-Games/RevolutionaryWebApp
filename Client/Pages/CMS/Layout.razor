@@ -521,7 +521,6 @@
         status.Processing = true;
         statusMessage = null;
         statusMessageType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         HttpResponseMessage result;
 
@@ -533,7 +532,6 @@
         {
             statusMessage = $"Network request failed: {e.Message}";
             status.Processing = false;
-            await InvokeAsync(StateHasChanged);
             return;
         }
 
@@ -550,8 +548,6 @@
             statusMessageType = SiteNoticeType.Primary;
             status.Expanded = false;
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 
     private class ResourceStatus : ExpandableResourceStatus

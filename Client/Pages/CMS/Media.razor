@@ -1348,7 +1348,6 @@
         mediaActionInProgress = true;
         mediaActionMessage = null;
         mediaActionMessageType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         try
         {
@@ -1415,7 +1414,6 @@
         finally
         {
             mediaActionInProgress = false;
-            await InvokeAsync(StateHasChanged);
         }
     }
 
@@ -1429,24 +1427,20 @@
     {
         markdownCopied = -1;
         guidCopied = -1;
-        await InvokeAsync(StateHasChanged);
 
         await Clipboard.SetTextAsync(item.GetMarkdown());
 
         markdownCopied = item.Id;
-        await InvokeAsync(StateHasChanged);
     }
 
     private async Task CopyGuid(MediaBrowserEntry item)
     {
         markdownCopied = -1;
         guidCopied = -1;
-        await InvokeAsync(StateHasChanged);
 
         await Clipboard.SetTextAsync(item.GlobalId.ToString());
 
         guidCopied = item.Id;
-        await InvokeAsync(StateHasChanged);
     }
 
     private class MediaBrowserListUpdated : ListUpdated<MediaBrowserEntry>

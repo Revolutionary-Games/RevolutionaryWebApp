@@ -156,8 +156,6 @@
 
         EditedData.PreprocessingActions.Add((FeedPreprocessingAction?)result.Data ??
             throw new Exception("Form didn't return data"));
-
-        await InvokeAsync(StateHasChanged);
     }
 
     private void RemovePreprocessingAction(FeedPreprocessingAction preprocessingAction)

@@ -300,7 +300,6 @@ else
         SetProcessingStatus(itemId, true);
         message = null;
         messageType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         HttpResponseMessage result;
 
@@ -313,7 +312,6 @@ else
         {
             message = $"Network request failed: {e.Message}";
             SetProcessingStatus(itemId, false);
-            await InvokeAsync(StateHasChanged);
             return;
         }
 
@@ -329,7 +327,5 @@ else
             message = $"Launcher version {version.Version} is now the latest version";
             messageType = SiteNoticeType.Primary;
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 }

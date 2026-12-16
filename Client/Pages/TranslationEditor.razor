@@ -1087,7 +1087,6 @@ else
         finally
         {
             processingAction = null;
-            await InvokeAsync(StateHasChanged);
         }
     }
 
@@ -1271,7 +1270,6 @@ else
         navigationFilter = filter;
         processingAction = "navigation-filter";
         message = null;
-        await InvokeAsync(StateHasChanged);
 
         try
         {
@@ -1296,7 +1294,6 @@ else
         finally
         {
             processingAction = null;
-            await InvokeAsync(StateHasChanged);
         }
     }
 
@@ -1629,7 +1626,6 @@ else
         finally
         {
             processingAction = null;
-            await InvokeAsync(StateHasChanged);
         }
     }
 
@@ -1650,7 +1646,6 @@ else
         var subscriptionForComment = commentSubscription;
         processingAction = "comment";
         message = null;
-        await InvokeAsync(StateHasChanged);
         try
         {
             using var response = await Http.PostAsJsonAsync("api/v1/translationDiscussion/comments",
@@ -1689,7 +1684,6 @@ else
         finally
         {
             processingAction = null;
-            await InvokeAsync(StateHasChanged);
         }
     }
 
@@ -1704,7 +1698,6 @@ else
 
         processingAction = "suggestion";
         message = null;
-        await InvokeAsync(StateHasChanged);
         try
         {
             using var response = await Http.PostAsJsonAsync("api/v1/translationSuggestions",
@@ -1735,7 +1728,6 @@ else
         finally
         {
             processingAction = null;
-            await InvokeAsync(StateHasChanged);
         }
     }
 
@@ -1786,7 +1778,6 @@ else
 
         processingAction = $"delete-suggestion-{id}";
         message = null;
-        await InvokeAsync(StateHasChanged);
         try
         {
             using var response = await Http.DeleteAsync($"api/v1/translationSuggestions/{id}");
@@ -1811,7 +1802,6 @@ else
         finally
         {
             processingAction = null;
-            await InvokeAsync(StateHasChanged);
         }
     }
 
@@ -1822,7 +1812,6 @@ else
 
         processingAction = $"accept-{id}";
         message = null;
-        await InvokeAsync(StateHasChanged);
         try
         {
             using var response = await Http.PostAsync($"api/v1/translationSuggestions/{id}/accept", null);
@@ -1847,7 +1836,6 @@ else
         finally
         {
             processingAction = null;
-            await InvokeAsync(StateHasChanged);
         }
     }
 
@@ -1855,7 +1843,6 @@ else
     {
         processingAction = "dismiss-prompt";
         message = null;
-        await InvokeAsync(StateHasChanged);
         try
         {
             using var response = await Http.PostAsync("api/v1/translationSubscriptions/prompt/dismiss", null);

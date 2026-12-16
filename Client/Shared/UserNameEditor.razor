@@ -46,7 +46,6 @@
         saving = true;
         message = null;
         messageType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         try
         {
@@ -69,7 +68,6 @@
         finally
         {
             saving = false;
-            await InvokeAsync(StateHasChanged);
         }
     }
 

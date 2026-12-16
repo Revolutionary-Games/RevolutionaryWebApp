@@ -394,7 +394,6 @@ else
         processing = true;
         statusMessage = null;
         statusMessageType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         try
         {
@@ -424,7 +423,6 @@ else
         finally
         {
             processing = false;
-            await InvokeAsync(StateHasChanged);
         }
     }
 

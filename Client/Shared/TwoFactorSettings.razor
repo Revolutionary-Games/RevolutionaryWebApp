@@ -132,7 +132,6 @@ else
         processing = true;
         message = null;
         messageType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
         try
         {
             using var response = await Http.PostAsync("api/v1/TwoFactor/setup", null);
@@ -153,7 +152,6 @@ else
         finally
         {
             processing = false;
-            await InvokeAsync(StateHasChanged);
         }
     }
 
@@ -162,7 +160,6 @@ else
         processing = true;
         message = null;
         messageType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
         try
         {
             using var response = await Http.PostAsJsonAsync("api/v1/TwoFactor/enable", form);
@@ -187,7 +184,6 @@ else
         finally
         {
             processing = false;
-            await InvokeAsync(StateHasChanged);
         }
     }
 
@@ -196,7 +192,6 @@ else
         processing = true;
         message = null;
         messageType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
         try
         {
             using var response = await Http.PostAsJsonAsync("api/v1/TwoFactor/backup-codes", form);
@@ -218,7 +213,6 @@ else
         finally
         {
             processing = false;
-            await InvokeAsync(StateHasChanged);
         }
     }
 

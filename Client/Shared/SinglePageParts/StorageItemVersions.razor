@@ -349,7 +349,6 @@ else
         SetProcessing(item, true);
         statusMessage = null;
         statusMessageType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         HttpResponseMessage result;
 
@@ -362,7 +361,6 @@ else
         {
             statusMessage = $"Network request failed: {e.Message}";
             SetProcessing(item, false);
-            await InvokeAsync(StateHasChanged);
             return;
         }
 
@@ -382,8 +380,6 @@ else
             // TODO: https://github.com/Revolutionary-Games/RevolutionaryWebApp/issues/632
             item.Keep = true;
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 
     private async Task UnmarkVersionKept(StorageItemVersionInfo item)
@@ -391,7 +387,6 @@ else
         SetProcessing(item, true);
         statusMessage = null;
         statusMessageType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         HttpResponseMessage result;
 
@@ -403,7 +398,6 @@ else
         {
             statusMessage = $"Network request failed: {e.Message}";
             SetProcessing(item, false);
-            await InvokeAsync(StateHasChanged);
             return;
         }
 
@@ -421,8 +415,6 @@ else
 
             item.Keep = false;
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 
     private RenderFragment DeleteOrRestoreButton(StorageItemVersionInfo item)

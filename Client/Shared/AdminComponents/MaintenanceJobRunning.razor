@@ -203,7 +203,6 @@ else
         statusMessage = null;
         statusMessageType = SiteNoticeType.Danger;
         startingMaintenance = true;
-        await InvokeAsync(StateHasChanged);
 
         HttpResponseMessage result;
 
@@ -216,7 +215,6 @@ else
             statusMessage = $"Network request failed: {e.Message}";
             processingItems[operation] = false;
             startingMaintenance = false;
-            await InvokeAsync(StateHasChanged);
             return;
         }
 
@@ -235,7 +233,5 @@ else
 
             // TODO: keep track of when the operation is finished
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 }

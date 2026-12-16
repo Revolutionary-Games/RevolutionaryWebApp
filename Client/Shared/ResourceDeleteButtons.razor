@@ -142,7 +142,6 @@ else if (UsesSoftDelete)
     {
         processing = true;
         SetStatusMessage(null, SiteNoticeType.Info);
-        await InvokeAsync(StateHasChanged);
 
         HttpResponseMessage result;
 
@@ -154,7 +153,6 @@ else if (UsesSoftDelete)
         {
             SetStatusMessage($"Network request failed: {e.Message}", SiteNoticeType.Danger);
             processing = false;
-            await InvokeAsync(StateHasChanged);
             return;
         }
 
@@ -171,8 +169,6 @@ else if (UsesSoftDelete)
             SetStatusMessage("Resource successfully restored", SiteNoticeType.Info);
             await OnRestored.InvokeAsync();
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 
     private void SetStatusMessage(string? message, SiteNoticeType noticeType)

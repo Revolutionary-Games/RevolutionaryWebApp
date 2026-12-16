@@ -481,7 +481,6 @@
         reprocessingFile = true;
         bottomStatus = null;
         bottomStatusType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         HttpResponseMessage result;
 
@@ -493,7 +492,6 @@
         {
             bottomStatus = $"Network request failed: {e.Message}";
             reprocessingFile = false;
-            await InvokeAsync(StateHasChanged);
             return;
         }
 
@@ -510,8 +508,6 @@
             bottomStatus = "Report reprocessing queued";
             bottomStatusType = SiteNoticeType.Primary;
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 
     private Task SetDuplicatesFullShowing(bool showAll)
@@ -560,7 +556,6 @@
         fetchingEmail = true;
         emailStatus = null;
         emailStatusType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         try
         {
@@ -574,7 +569,6 @@
 
         fetchingEmail = false;
         showReporterEmail = true;
-        await InvokeAsync(StateHasChanged);
     }
 
     private async Task DeleteReporterEmail()
@@ -582,7 +576,6 @@
         deletingEmail = true;
         emailStatus = null;
         emailStatusType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         HttpResponseMessage result;
 
@@ -594,7 +587,6 @@
         {
             emailStatus = $"Network request failed: {e.Message}";
             deletingEmail = false;
-            await InvokeAsync(StateHasChanged);
             return;
         }
 
@@ -612,7 +604,5 @@
             showReporterEmail = false;
             emailStatusType = SiteNoticeType.Primary;
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 }

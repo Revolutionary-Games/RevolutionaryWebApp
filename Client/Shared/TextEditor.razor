@@ -129,7 +129,6 @@ else
         processing = true;
         statusMessage = null;
         statusMessageType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         HttpResponseMessage result;
 
@@ -143,7 +142,6 @@ else
         {
             statusMessage = $"Network request failed: {e.Message}";
             processing = false;
-            await InvokeAsync(StateHasChanged);
             return;
         }
 
@@ -161,7 +159,5 @@ else
             statusMessageType = SiteNoticeType.Primary;
             showForm = false;
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 }

@@ -385,7 +385,6 @@
         SetProcessingStatus(serverId, true);
         message = null;
         messageType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         HttpResponseMessage result;
 
@@ -398,7 +397,6 @@
         {
             message = $"Network request failed: {e.Message}";
             SetProcessingStatus(serverId, false);
-            await InvokeAsync(StateHasChanged);
             return;
         }
 
@@ -414,8 +412,6 @@
             message = "Clean queued on server successfully. It will be cleaned next time it doesn't have a job";
             messageType = SiteNoticeType.Primary;
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 
     private async Task SetManualStatus(long serverId, bool offline)
@@ -423,7 +419,6 @@
         SetProcessingStatus(serverId, true);
         message = null;
         messageType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         HttpResponseMessage result;
 
@@ -436,7 +431,6 @@
         {
             message = $"Network request failed: {e.Message}";
             SetProcessingStatus(serverId, false);
-            await InvokeAsync(StateHasChanged);
             return;
         }
 
@@ -452,8 +446,6 @@
             message = "Set new jobs allowed status";
             messageType = SiteNoticeType.Primary;
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 
     private async Task DeleteServer(long serverId)
@@ -573,7 +565,6 @@
         status.Processing = true;
         message = null;
         messageType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         HttpResponseMessage result;
 
@@ -585,7 +576,6 @@
         {
             message = $"Network request failed: {e.Message}";
             status.Processing = false;
-            await InvokeAsync(StateHasChanged);
             return;
         }
 
@@ -601,8 +591,6 @@
             message = "Updated runner details";
             messageType = SiteNoticeType.Primary;
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 
     private async Task VerifyRegenerateKey(RemoteRunnerDTO server)
@@ -676,7 +664,6 @@
         status.Processing = true;
         message = null;
         messageType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         HttpResponseMessage result;
 
@@ -688,7 +675,6 @@
         {
             message = $"Network request failed: {e.Message}";
             status.Processing = false;
-            await InvokeAsync(StateHasChanged);
             return;
         }
 
@@ -704,8 +690,6 @@
         {
             extraInfoRelatedToConnections[runnerId] = content;
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 
     private void CloseMessage()

@@ -135,7 +135,6 @@
         convertingToSteam = true;
         steamConversionError = null;
         steamContent = null;
-        await InvokeAsync(StateHasChanged);
 
         try
         {
@@ -158,7 +157,6 @@
         finally
         {
             convertingToSteam = false;
-            await InvokeAsync(StateHasChanged);
         }
     }
 

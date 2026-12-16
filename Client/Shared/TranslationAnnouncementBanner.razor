@@ -134,7 +134,6 @@
     {
         subscribing = true;
         loadError = null;
-        await InvokeAsync(StateHasChanged);
 
         try
         {
@@ -156,8 +155,6 @@
         {
             subscribing = false;
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 
     private void ScheduleExpiry()

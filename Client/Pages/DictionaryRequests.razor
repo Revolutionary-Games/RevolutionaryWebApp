@@ -93,7 +93,6 @@
     {
         processingRequests = true;
         processingRequestId = id;
-        await InvokeAsync(StateHasChanged);
         try
         {
             using var response = await Http.PostAsync(

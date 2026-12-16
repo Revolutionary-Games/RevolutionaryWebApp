@@ -98,7 +98,6 @@
 
         saving = true;
         message = null;
-        await InvokeAsync(StateHasChanged);
         try
         {
             using var response = await Http.PostAsJsonAsync("api/v1/translationAgreement", new TranslationCreditSettingsDTO
@@ -128,7 +127,6 @@
         finally
         {
             saving = false;
-            await InvokeAsync(StateHasChanged);
         }
     }
 

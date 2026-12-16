@@ -157,7 +157,6 @@
         processing = true;
         statusMessage = null;
         statusMessageType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         HttpResponseMessage result;
 
@@ -169,7 +168,6 @@
         {
             statusMessage = $"Network request failed: {e.Message}";
             processing = false;
-            await InvokeAsync(StateHasChanged);
             return;
         }
 
@@ -186,8 +184,6 @@
             statusMessage = "Refresh request succeeded. File data should refresh within a few minutes.";
             statusMessageType = SiteNoticeType.Info;
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 
     private async Task RequestRebuild()
@@ -195,7 +191,6 @@
         processing = true;
         statusMessage = null;
         statusMessageType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         HttpResponseMessage result;
 
@@ -207,7 +202,6 @@
         {
             statusMessage = $"Network request failed: {e.Message}";
             processing = false;
-            await InvokeAsync(StateHasChanged);
             return;
         }
 
@@ -227,7 +221,5 @@
 
             rebuildPressed = true;
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 }

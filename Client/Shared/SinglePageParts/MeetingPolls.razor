@@ -528,7 +528,6 @@ else
         // TODO: add own message holder here
         createMessage = null;
         createMessageType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         HttpResponseMessage result;
 
@@ -548,7 +547,6 @@ else
         {
             createMessage = $"Network request failed: {e.Message}";
             SetProcessingStatus(item, false);
-            await InvokeAsync(StateHasChanged);
             return;
         }
 
@@ -567,8 +565,6 @@ else
 
             GetStatus(item).AlreadyVoted = true;
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 
     private void ClearVotes(MeetingPollDTO item)

@@ -339,7 +339,6 @@ else
         SetProcessingStatus(itemId, true);
         message = null;
         messageType = SiteNoticeType.Danger;
-        await InvokeAsync(StateHasChanged);
 
         HttpResponseMessage result;
 
@@ -352,7 +351,6 @@ else
         {
             message = $"Network request failed: {e.Message}";
             SetProcessingStatus(itemId, false);
-            await InvokeAsync(StateHasChanged);
             return;
         }
 
@@ -368,8 +366,6 @@ else
             message = $"Thrive version {version.ReleaseNumber} is now the latest version";
             messageType = SiteNoticeType.Primary;
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 
     private Task EnableVersion(LauncherThriveVersionDTO version)

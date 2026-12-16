@@ -106,13 +106,11 @@
         if (newTitle == null)
         {
             createMessage = "Missing title";
-            await InvokeAsync(StateHasChanged);
             return;
         }
 
         processingNewForm = true;
         createMessage = null;
-        await InvokeAsync(StateHasChanged);
 
         HttpResponseMessage result;
 
@@ -132,7 +130,6 @@
         {
             createMessage = $"Network request failed: {e.Message}";
             processingNewForm = false;
-            await InvokeAsync(StateHasChanged);
             return;
         }
 
@@ -160,7 +157,6 @@
             catch (Exception e)
             {
                 createMessage = "New page created, but could not detect the ID of the new page: " + e.Message;
-                await InvokeAsync(StateHasChanged);
                 return;
             }
 

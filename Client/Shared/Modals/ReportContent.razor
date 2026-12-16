@@ -46,7 +46,6 @@
     {
         processing = true;
         error = null;
-        await InvokeAsync(StateHasChanged);
         try
         {
             using var response = await Http.PostAsJsonAsync("api/v1/UserReports", new CreateUserReportRequest
@@ -69,7 +68,6 @@
         finally
         {
             processing = false;
-            await InvokeAsync(StateHasChanged);
         }
     }
 
