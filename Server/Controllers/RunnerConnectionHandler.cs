@@ -1467,7 +1467,7 @@ public class RunnerConnectionHandler : IDisposable
                        AND ci_job_output_section_id = {activeOutputSection.CiJobOutputSectionId}
                  """;
 
-            var affected = await db.Database.ExecuteSqlInterpolatedAsync(formattable, cancellationToken);
+            var affected = await db.Database.ExecuteSqlAsync(formattable, cancellationToken);
 
             if (affected != 1)
             {

@@ -146,7 +146,7 @@ public class StorageFilesController : Controller
 
         try
         {
-            query = database.StorageItems.Where(i => i.ParentId == parentId).ToAsyncEnumerable()
+            query = database.StorageItems.Where(i => i.ParentId == parentId).AsAsyncEnumerable()
                 .OrderByDescending(p => p.Ftype).ThenBy(sortColumn, sortDirection);
         }
         catch (ArgumentException e)
@@ -179,7 +179,7 @@ public class StorageFilesController : Controller
         try
         {
             query = database.StorageItems.Where(i => i.ParentId == parentId && i.Ftype == FileType.Folder)
-                .OrderBy(sortColumn, sortDirection).ToAsyncEnumerable();
+                .OrderBy(sortColumn, sortDirection).AsAsyncEnumerable();
         }
         catch (ArgumentException e)
         {

@@ -60,7 +60,7 @@ public class APIKeysController(NotificationsEnabledDb database, ILogger<APIKeysC
 
         // Serialize creates per owner so concurrent requests cannot exceed the account limit.
         await using var transaction = await database.Database.BeginTransactionAsync();
-        await database.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({userId})");
+        await database.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({userId})");
         if (await database.APIKeys.CountAsync(k => k.UserId == userId) >= APIKeyPolicy.Limit(groups))
             return Conflict("API key limit reached");
 

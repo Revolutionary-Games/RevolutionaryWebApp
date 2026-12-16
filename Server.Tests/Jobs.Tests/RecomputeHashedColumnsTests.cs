@@ -37,7 +37,7 @@ public sealed class RecomputeHashedColumnsTests : IClassFixture<RealUnitTestData
         // It seems impossible to split the interpolated string here into multiple lines...
         // LineLengthCheckDisable
         var changes =
-            await database.Database.ExecuteSqlInterpolatedAsync(
+            await database.Database.ExecuteSqlAsync(
                 $"INSERT INTO sessions (id, last_used, sso_nonce) VALUES ({created.Id}, {created.LastUsed}, {created.SsoNonce});");
 
         // LineLengthCheckEnable
@@ -52,14 +52,14 @@ public sealed class RecomputeHashedColumnsTests : IClassFixture<RealUnitTestData
         await job.Execute(default);
 
         var retrieved = await database.Sessions
-            .FromSqlInterpolated($"SELECT * FROM sessions WHERE id = {created.Id}").FirstOrDefaultAsync();
+            .FromSql($"SELECT * FROM sessions WHERE id = {created.Id}").FirstOrDefaultAsync();
         Assert.NotNull(retrieved);
 
         Assert.Equal(created.HashedId, retrieved.HashedId);
         Assert.Equal(created.SsoNonce, retrieved.SsoNonce);
 
         Assert.Null(await database.Sessions
-            .FromSqlInterpolated($"SELECT * FROM sessions WHERE id = {created.Id} AND hashed_id IS NULL")
+            .FromSql($"SELECT * FROM sessions WHERE id = {created.Id} AND hashed_id IS NULL")
             .FirstOrDefaultAsync());
     }
 

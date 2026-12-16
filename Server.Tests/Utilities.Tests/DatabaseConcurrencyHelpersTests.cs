@@ -48,7 +48,7 @@ public class DatabaseConcurrencyHelpersTests : IClassFixture<RealUnitTestDatabas
         Assert.NotNull(item1Instance2.UploadStoragePath);
 
         // Intentionally cause a conflict
-        await fixture.Database.Database.ExecuteSqlInterpolatedAsync(
+        await fixture.Database.Database.ExecuteSqlAsync(
             $"UPDATE crash_reports SET upload_storage_path = NULL WHERE id = {item1.Id}");
 
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => database.SaveChangesAsync());

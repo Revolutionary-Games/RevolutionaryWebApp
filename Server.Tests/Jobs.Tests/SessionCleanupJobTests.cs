@@ -57,11 +57,11 @@ public sealed class SessionCleanupJobTests : IClassFixture<RealUnitTestDatabaseF
         // To detect the removal, we need actually a different db context, but due to the transaction, it wouldn't
         // see the changes, so we fallback on raw SQL
         var retrieved1 = await database.Sessions
-            .FromSqlInterpolated($"SELECT * FROM sessions WHERE id = {created1.Id}").FirstOrDefaultAsync();
+            .FromSql($"SELECT * FROM sessions WHERE id = {created1.Id}").FirstOrDefaultAsync();
         Assert.NotNull(retrieved1);
 
         var retrieved2 = await database.Sessions
-            .FromSqlInterpolated($"SELECT * FROM sessions WHERE id = {created2.Id}").FirstOrDefaultAsync();
+            .FromSql($"SELECT * FROM sessions WHERE id = {created2.Id}").FirstOrDefaultAsync();
 
         Assert.Null(retrieved2);
         Assert.Equal(countBefore, await database.Sessions.CountAsync());

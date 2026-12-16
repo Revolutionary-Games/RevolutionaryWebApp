@@ -183,7 +183,7 @@ public class DevBuildUploadController : Controller
             await database.Database.BeginTransactionAsync(cancellationToken) : null;
 
         var builds = database.Database.IsNpgsql() ?
-            database.DevBuilds.FromSqlInterpolated($"""
+            database.DevBuilds.FromSql($"""
                 SELECT * FROM dev_builds
                 WHERE build_hash = {request.BuildHash} AND platform = {request.BuildPlatform}
                 FOR UPDATE
@@ -469,7 +469,7 @@ public class DevBuildUploadController : Controller
         if (token.ParentId is { } buildId)
         {
             var builds = database.Database.IsNpgsql() ?
-                database.DevBuilds.FromSqlInterpolated($"SELECT * FROM dev_builds WHERE id = {buildId} FOR UPDATE") :
+                database.DevBuilds.FromSql($"SELECT * FROM dev_builds WHERE id = {buildId} FOR UPDATE") :
                 database.DevBuilds.Where(b => b.Id == buildId);
             build = await builds.SingleOrDefaultAsync(cancellationToken);
 
@@ -489,7 +489,7 @@ public class DevBuildUploadController : Controller
             if (database.Database.IsNpgsql())
             {
                 // Serialize publication of this content-addressed object across concurrent upload grants.
-                await database.StorageItems.FromSqlInterpolated(
+                await database.StorageItems.FromSql(
                         $"SELECT * FROM storage_items WHERE id = {storageItemId} FOR UPDATE")
                     .SingleAsync(cancellationToken);
             }

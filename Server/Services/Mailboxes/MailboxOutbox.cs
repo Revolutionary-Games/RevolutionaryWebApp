@@ -343,7 +343,7 @@ public class MailboxOutbox(ApplicationDbContext database, MailboxConnections con
     private async Task<bool> Reserve(long userId, DateOnly day, bool admin, CancellationToken cancellationToken)
     {
         // The transaction covers both the daily quota reservation and the queue entry.
-        await database.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({userId})",
+        await database.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({userId})",
             cancellationToken);
 
         var quota = await database.MailboxSendQuotas.FindAsync([userId, day], cancellationToken);

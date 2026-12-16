@@ -27,7 +27,7 @@ internal static class MediaFileLifecycle
     {
         if (database.Database.IsNpgsql())
         {
-            return await database.MediaFiles.FromSqlInterpolated(
+            return await database.MediaFiles.FromSql(
                     $"""SELECT * FROM media_files WHERE id = {id} FOR UPDATE""")
                 .SingleOrDefaultAsync(cancellationToken);
         }
@@ -40,7 +40,7 @@ internal static class MediaFileLifecycle
         // Hold shared locks until the reference is saved. A concurrent delete must then see the saved reference.
         if (database.Database.IsNpgsql() && database.Database.CurrentTransaction != null)
         {
-            return database.MediaFiles.FromSqlInterpolated(
+            return database.MediaFiles.FromSql(
                 $"""SELECT * FROM media_files WHERE global_id = ANY ({ids}) ORDER BY id FOR SHARE""");
         }
 

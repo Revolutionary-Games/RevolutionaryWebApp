@@ -76,6 +76,6 @@ public sealed class DeleteOldAdminActionLogsJobTests : IClassFixture<RealUnitTes
     {
         // See the comments in SessionCleanupJobTests
         return fixture.Database.AdminActions
-            .FromSqlInterpolated($"SELECT * FROM admin_actions WHERE id = {id}").FirstOrDefaultAsync();
+            .FromSql($"SELECT * FROM admin_actions WHERE id = {id}").FirstOrDefaultAsync();
     }
 }

@@ -31,7 +31,7 @@ public class SessionCleanupJob : IJob
         // This doesn't need to be reset as the dependency injected instance is exclusive to us
         database.Database.SetCommandTimeout(TimeSpan.FromMinutes(10));
 
-        var deleted = await database.Database.ExecuteSqlInterpolatedAsync(
+        var deleted = await database.Database.ExecuteSqlAsync(
             $"DELETE FROM sessions WHERE last_used < {deleteCutoff} OR started_at < {absoluteCutoff}",
             cancellationToken);
 

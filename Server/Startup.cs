@@ -526,7 +526,11 @@ public class Startup
 
         if (env.IsDevelopment())
         {
+            // Visual Studio and VS Code no longer need this, but it is kept for other IDEs that may still use the
+            // debug proxy
+#pragma warning disable ASPDEPR011
             app.UseWebAssemblyDebugging();
+#pragma warning restore ASPDEPR011
         }
         else
         {

@@ -41,13 +41,13 @@ public sealed class CountContributionAttribute : Attribute, IAsyncActionFilter
 
         // We need a shorter name to fit the SQL in the source code.
         var db = database.Database;
-        await db.ExecuteSqlInterpolatedAsync($"""
-                                              INSERT INTO user_contribution_counts
-                                                  (user_id, contribution_limit, current_contribution, 
-                                                   contribution_exceeded, first_contributed_at)
-                                              VALUES ({user.Id}, {initialLimit}, 0, FALSE, {DateTime.UtcNow})
-                                              ON CONFLICT (user_id) DO NOTHING
-                                              """, cancellationToken);
+        await db.ExecuteSqlAsync($"""
+                                  INSERT INTO user_contribution_counts
+                                      (user_id, contribution_limit, current_contribution, 
+                                       contribution_exceeded, first_contributed_at)
+                                  VALUES ({user.Id}, {initialLimit}, 0, FALSE, {DateTime.UtcNow})
+                                  ON CONFLICT (user_id) DO NOTHING
+                                  """, cancellationToken);
         var counts = database.UserContributionCounts.Where(count => count.UserId == user.Id);
         var count = await counts.AsNoTracking().SingleAsync(cancellationToken);
 

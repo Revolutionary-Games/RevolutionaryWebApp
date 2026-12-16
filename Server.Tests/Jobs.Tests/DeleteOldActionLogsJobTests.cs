@@ -69,6 +69,6 @@ public sealed class DeleteOldActionLogsJobTests : IClassFixture<RealUnitTestData
     {
         // See the comments in SessionCleanupJobTests
         return fixture.Database.ActionLogEntries
-            .FromSqlInterpolated($"SELECT * FROM action_log_entries WHERE id = {id}").FirstOrDefaultAsync();
+            .FromSql($"SELECT * FROM action_log_entries WHERE id = {id}").FirstOrDefaultAsync();
     }
 }

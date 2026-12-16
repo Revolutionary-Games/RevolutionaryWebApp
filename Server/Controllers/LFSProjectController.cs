@@ -61,7 +61,7 @@ public class LFSProjectController : BaseSoftDeletedResourceController<LfsProject
         try
         {
             query = database.ProjectGitFiles.Where(p => p.LfsProjectId == item.Id && p.Path == path)
-                .ToAsyncEnumerable()
+                .AsAsyncEnumerable()
                 .OrderByDescending(p => p.FType).ThenBy(sortColumn, sortDirection);
         }
         catch (ArgumentException e)
@@ -142,9 +142,8 @@ public class LFSProjectController : BaseSoftDeletedResourceController<LfsProject
         });
 
         // Delete all entries so that they can be rebuilt
-        var deleted =
-            await database.Database.ExecuteSqlInterpolatedAsync(
-                $"DELETE FROM project_git_files WHERE lfs_project_id = {item.Id};");
+        var deleted = await database.Database.ExecuteSqlAsync(
+            $"DELETE FROM project_git_files WHERE lfs_project_id = {item.Id};");
 
         item.FileTreeUpdated = null;
         item.FileTreeCommit = null;

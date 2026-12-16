@@ -28,7 +28,7 @@ public class DeleteOldAdminActionLogsJob : IJob
         // See the comment in SessionCleanupJob
         database.Database.SetCommandTimeout(TimeSpan.FromMinutes(10));
 
-        var deleted = await database.Database.ExecuteSqlInterpolatedAsync(
+        var deleted = await database.Database.ExecuteSqlAsync(
             $"DELETE FROM admin_actions WHERE created_at < {deleteCutoff}", cancellationToken);
 
         if (deleted > 0)

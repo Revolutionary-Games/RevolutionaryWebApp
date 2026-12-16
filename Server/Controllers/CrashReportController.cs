@@ -509,7 +509,7 @@ public class CrashReportController : Controller
             return BadRequest("Invalid key format");
 
         var report = await WithoutLogs(database.CrashReports.WhereHashed(nameof(CrashReport.DeleteKey), key))
-            .ToAsyncEnumerable().FirstOrDefaultAsync(r => r.DeleteKey == parsedKey);
+            .AsAsyncEnumerable().FirstOrDefaultAsync(r => r.DeleteKey == parsedKey);
 
         if (report == null)
             return NotFound("No report found with key");
@@ -524,7 +524,7 @@ public class CrashReportController : Controller
             return BadRequest("Invalid key format");
 
         var report = await WithoutLogs(database.CrashReports.WhereHashed(nameof(CrashReport.DeleteKey), key))
-            .ToAsyncEnumerable().FirstOrDefaultAsync(r => r.DeleteKey == parsedKey);
+            .AsAsyncEnumerable().FirstOrDefaultAsync(r => r.DeleteKey == parsedKey);
 
         if (report == null)
             return NotFound("No report found with key");

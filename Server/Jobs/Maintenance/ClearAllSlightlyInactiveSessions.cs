@@ -22,7 +22,7 @@ public class ClearAllSlightlyInactiveSessions : MaintenanceJobBase
 
         Database.Database.SetCommandTimeout(TimeSpan.FromMinutes(10));
 
-        var deleted = await Database.Database.ExecuteSqlInterpolatedAsync(
+        var deleted = await Database.Database.ExecuteSqlAsync(
             $"DELETE FROM sessions WHERE last_used < {deleteCutoff}", cancellationToken);
 
         Logger.LogInformation("Session maintenance for all slightly inactive sessions deleted: {Deleted} row(s)",

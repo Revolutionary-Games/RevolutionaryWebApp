@@ -52,7 +52,7 @@ public class CodeRedeemController : Controller
             return BadRequest("Invalid code format");
 
         var validCode = await database.RedeemableCodes.WhereHashed(nameof(RedeemableCode.Id), data.Code)
-            .ToAsyncEnumerable().FirstOrDefaultAsync(c => c.Id == parsedCode);
+            .AsAsyncEnumerable().FirstOrDefaultAsync(c => c.Id == parsedCode);
 
         // Expired codes are deleted by a daily job, but until then they must not work
         if (validCode == null || validCode.IsExpired(DateTime.UtcNow))

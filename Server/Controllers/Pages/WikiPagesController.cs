@@ -91,7 +91,7 @@ public class WikiPagesController(ILogger<WikiPagesController> logger, Notificati
             return base.LoadPageForUpdate(id);
 
         var canReadPrivate = CanReadPrivate;
-        return Database.VersionedPages.FromSqlInterpolated(
+        return Database.VersionedPages.FromSql(
                 $"""SELECT * FROM versioned_pages WHERE id = {id} FOR UPDATE""")
             .FirstOrDefaultAsync(p => p.Type == PageType.WikiPage &&
                 (canReadPrivate || p.Visibility != PageVisibility.VisibleToDevelopers));

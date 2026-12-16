@@ -31,7 +31,7 @@ public class ItemMovedLocationClearJob : IJob
         // Increase timeout to make sure this doesn't fail, see the note in SessionCleanupJob about this
         database.Database.SetCommandTimeout(TimeSpan.FromMinutes(10));
 
-        var modified = await database.Database.ExecuteSqlInterpolatedAsync(
+        var modified = await database.Database.ExecuteSqlAsync(
             $@"UPDATE storage_items SET moved_from_location = NULL WHERE updated_at < {clearCutoff} AND 
                moved_from_location IS NOT NULL", cancellationToken);
 

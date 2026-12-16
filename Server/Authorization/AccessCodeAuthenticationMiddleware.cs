@@ -4,6 +4,7 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Primitives;
 using Models;
 using Services;
@@ -43,7 +44,7 @@ public class AccessCodeAuthenticationMiddleware : IMiddleware
             if (cacheKey != null && !cache.Cache.TryGetValue(cacheKey, out _))
             {
                 usedCode = await database.AccessKeys.WhereHashed(nameof(AccessKey.KeyCode), code)
-                    .ToAsyncEnumerable().FirstOrDefaultAsync(k => k.KeyCode == code, context.RequestAborted);
+                    .AsAsyncEnumerable().FirstOrDefaultAsync(k => k.KeyCode == code, context.RequestAborted);
                 if (usedCode == null)
                     cache.RememberInvalidCredential(cacheKey);
             }

@@ -69,6 +69,6 @@ public sealed class DeleteOldServerLogsJobTests : IClassFixture<RealUnitTestData
     {
         // See the comments in SessionCleanupJobTests
         return fixture.Database.LogEntries
-            .FromSqlInterpolated($"SELECT * FROM log_entries WHERE id = {id}").FirstOrDefaultAsync();
+            .FromSql($"SELECT * FROM log_entries WHERE id = {id}").FirstOrDefaultAsync();
     }
 }

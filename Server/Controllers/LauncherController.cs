@@ -371,7 +371,7 @@ public class LauncherController : Controller
 
         var user = await database.Users.WhereHashed(nameof(Models.User.LauncherLinkCode), code)
             .Where(u => u.LauncherCodeExpires != null && u.LauncherCodeExpires >= now).Include(u => u.LauncherLinks)
-            .ToAsyncEnumerable().FirstOrDefaultAsync(u => u.LauncherLinkCode == code);
+            .AsAsyncEnumerable().FirstOrDefaultAsync(u => u.LauncherLinkCode == code);
 
         if (user == null)
         {

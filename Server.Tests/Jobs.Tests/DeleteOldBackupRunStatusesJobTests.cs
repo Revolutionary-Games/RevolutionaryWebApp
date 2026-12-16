@@ -59,7 +59,7 @@ public sealed class DeleteOldBackupRunStatusesJobTests : IClassFixture<RealUnitT
 
         // Legacy backup records must not be touched
         Assert.NotNull(await database.Backups
-            .FromSqlInterpolated($"SELECT * FROM backups WHERE id = {legacyBackup.Id}").FirstOrDefaultAsync());
+            .FromSql($"SELECT * FROM backups WHERE id = {legacyBackup.Id}").FirstOrDefaultAsync());
     }
 
     public void Dispose()
@@ -82,6 +82,6 @@ public sealed class DeleteOldBackupRunStatusesJobTests : IClassFixture<RealUnitT
     {
         // See the comments in SessionCleanupJobTests
         return fixture.Database.BackupRunStatuses
-            .FromSqlInterpolated($"SELECT * FROM backup_run_statuses WHERE id = {id}").FirstOrDefaultAsync();
+            .FromSql($"SELECT * FROM backup_run_statuses WHERE id = {id}").FirstOrDefaultAsync();
     }
 }
