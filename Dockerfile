@@ -2,7 +2,7 @@
 # The Ansible control node has a copy of this part of this file, so if this is updated things
 # need to be updated there as well
 FROM almalinux:9 AS builder
-ENV DOTNET_VERSION="10.0"
+ENV DOTNET_VERSION="11.0"
 
 # Update used here to have slightly less outdated system packages
 # (this'll only really matter if some of the system libs from this
@@ -42,7 +42,7 @@ COPY --from=build /publish/server/wwwroot/ /var/www/revolutionarywebapp/
 COPY templates/Caddyfile /etc/caddy/Caddyfile
 
 FROM almalinux:9 AS application
-ENV DOTNET_VERSION="10.0"
+ENV DOTNET_VERSION="11.0"
 
 # Update used here to have slightly less outdated system packages. psql is needed to run the migrations.
 RUN dnf module enable -y postgresql:16 && dnf update -y && \

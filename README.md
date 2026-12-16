@@ -143,7 +143,7 @@ need to run:
 git submodule update --init --recursive
 ```
 
-The server computer needs the `aspnetcore-runtime-10.0` package (at
+The server computer needs the `aspnetcore-runtime-11.0` package (at
 the time of writing) and Caddy installed. The production setup runs the
 app as a systemd service with Caddy in front of it serving the static
 files and acting as a reverse proxy. Additionally of course the database
@@ -305,7 +305,7 @@ dotnet user-secrets set IntegrationTestConnection 'User ID=revolutionarywebapp_t
 
 After building the solutions, you need to install the needed playwrigth browsers using:
 ```
-pwsh AutomatedUITests/bin/Debug/net10.0/playwright.ps1 install
+pwsh AutomatedUITests/bin/Debug/net11.0/playwright.ps1 install
 ```
 
 ### Running the tests
@@ -372,7 +372,7 @@ First prepare the server with all the software. For AlmaLinux / Rocky
 Linux / Fedora you can install things with (Caddy is available from the
 `@caddy/caddy` COPR):
 ```sh
-dnf install aspnetcore-runtime-10.0 git rsync postgresql-server keydb caddy dnf-automatic
+dnf install aspnetcore-runtime-11.0 git rsync postgresql-server keydb caddy dnf-automatic
 ```
 Note that the database and cache can also be on separate servers.
 

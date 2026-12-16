@@ -17,7 +17,7 @@ using SharedBase.Utilities;
 /// </summary>
 public class Deployer
 {
-    private const string NET_VERSION = "net10.0";
+    private const string NET_VERSION = "net11.0";
 
     private const string BUILD_DATA_FOLDER_CONTAINER = "build";
     private const string BUILD_DATA_FOLDER_PLAIN = ".";
