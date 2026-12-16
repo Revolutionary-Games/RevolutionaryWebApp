@@ -28,8 +28,9 @@
     else
     {
         <p>
-        The site layout parts allow customizing a few of the aspects (like sidebar links) that are shown when viewing
-        the main website.
+            The site layout parts allow customizing a few of the aspects (like sidebar links) that are shown when
+            viewing
+            the main website.
         </p>
     }
 
@@ -99,7 +100,7 @@
                             }
                         </td>
                         <td>
-                            @if(item.LinkTarget != null)
+                            @if (item.LinkTarget != null)
                             {
                                 <a href="@ResolveTarget(item.LinkTarget)" target="_blank">
                                     @item.LinkTarget.Truncate()
@@ -298,7 +299,7 @@
     private bool Wiki { get; set; }
 
     private IEnumerable<SiteLayoutPartType> PartTypes => Enum.GetValues<SiteLayoutPartType>()
-        .Where(type => (type == SiteLayoutPartType.WikiSidebar) == Wiki);
+        .Where(type => type == SiteLayoutPartType.WikiSidebar == Wiki);
 
     private bool CanCreateNew => !processingNewForm && (!string.IsNullOrEmpty(newLinkTarget) ||
         !string.IsNullOrEmpty(newAltText));
@@ -316,7 +317,7 @@
 
     public Task Handle(SiteLayoutListUpdated notification, CancellationToken cancellationToken)
     {
-        if ((notification.Item.PartType == SiteLayoutPartType.WikiSidebar) != Wiki)
+        if (notification.Item.PartType == SiteLayoutPartType.WikiSidebar != Wiki)
         {
             if (Data?.Any(part => part.Id == notification.Item.Id) == true)
                 WantsToFetchDataAgain = true;
