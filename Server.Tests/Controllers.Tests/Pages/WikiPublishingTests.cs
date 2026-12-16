@@ -179,6 +179,11 @@ public class WikiPublishingTests
         await controller.Revision("Example", 1);
         Assert.Equal(404, controller.Response.StatusCode);
         Assert.Contains("no-store", controller.Response.Headers.CacheControl.ToString());
+
+        var current = Assert.IsType<RedirectResult>(await controller.Revision("Example", 3));
+        Assert.Equal("https://cdn.example/wiki/Example", current.Url);
+        Assert.False(current.Permanent);
+        Assert.Contains("no-store", controller.Response.Headers.CacheControl.ToString());
     }
 
     [Fact]

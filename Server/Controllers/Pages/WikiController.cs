@@ -32,6 +32,9 @@ public class WikiController(ApplicationDbContext database, IPageRenderer pageRen
     private const int HistoryPageSize = 30;
     private const int RecentEditsCount = 50;
 
+    private static readonly TimeSpan MinimumRevisionCacheTime = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan HistoryCacheTime = TimeSpan.FromMinutes(5);
+
     [HttpGet("{**slug}")]
     public async Task<IActionResult> Article(string? slug)
     {
@@ -211,6 +214,10 @@ public class WikiController(ApplicationDbContext database, IPageRenderer pageRen
         model.CurrentRevision = current;
         model.NextRevisionCursor = next;
         model.Revisions = versions;
+
+        // Edits purge this from the CDN. Older pages of the list use a query string so they aren't cached.
+        CachePublic(HistoryCacheTime);
+
         return View("Pages/_WikiHistory", model);
     }
 
@@ -237,16 +244,33 @@ public class WikiController(ApplicationDbContext database, IPageRenderer pageRen
 
         var revision = await PublicRevisions(page.Id).SingleOrDefaultAsync(v => v.Version == version);
         if (revision == null)
+        {
+            // The latest version is only stored in the page itself, so it is shown at the normal article address.
+            // This is not cached as the version number becomes an old revision once the page is edited.
+            if (version == await page.GetCurrentVersion(database))
+                return Redirect(content.PublicBase + WikiRoutes.Article(slug));
+
             return await MissingPage(false, false);
+        }
 
         var dto = revision.GetDTO();
         await PageRevisionContent.Resolve(database, revisionCache, page, dto);
         if (transaction != null)
             await transaction.CommitAsync();
 
+        // Old revisions don't change, so they are cached at least as long as the current page, with a minimum time.
+        // Page removal, renaming, and title or category changes purge these from the CDN.
+        var cacheTime = page.CalculatedDesiredCacheTime();
+
         page.LatestContent = dto.PageContentAtVersion;
         page.UpdatedAt = revision.CreatedAt;
-        return await ShowArticle(page, false, historicalVersion: version);
+
+        cacheTime = TimeSpan.FromTicks(Math.Max(Math.Max(cacheTime.Ticks, page.CalculatedDesiredCacheTime().Ticks),
+            MinimumRevisionCacheTime.Ticks));
+
+        var result = await ShowArticle(page, false, historicalVersion: version);
+        CachePublic(cacheTime);
+        return result;
     }
 
     [HttpGet("~/edit/wiki/preview/{id:long}")]

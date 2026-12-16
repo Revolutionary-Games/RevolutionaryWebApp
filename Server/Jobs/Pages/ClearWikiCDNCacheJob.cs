@@ -23,6 +23,11 @@ public class ClearWikiCDNCacheJob(IConfiguration configuration, IHttpClientFacto
         AddArticlePaths(before, paths);
         AddArticlePaths(after, paths);
 
+        // Old revisions are cached for a long time as their content doesn't change. They need clearing when they
+        // should no longer be available at the old address or when the shown title or category changes.
+        if (before != null && (before != after || directoryChanged))
+            paths.Add(RevisionsPath(before));
+
         if (directoryChanged)
         {
             paths.UnionWith(["tree", "tree/", "Page_Tree", "Page_Tree/", "Category:*"]);
@@ -76,6 +81,11 @@ public class ClearWikiCDNCacheJob(IConfiguration configuration, IHttpClientFacto
         }
     }
 
+    private static string RevisionsPath(string slug)
+    {
+        return "history/" + Uri.EscapeDataString(slug) + "/*";
+    }
+
     private static void AddArticlePaths(string? slug, HashSet<string> paths)
     {
         if (slug == null)
@@ -84,6 +94,10 @@ public class ClearWikiCDNCacheJob(IConfiguration configuration, IHttpClientFacto
         var escaped = Uri.EscapeDataString(slug);
         paths.Add(escaped);
         paths.Add(escaped + "/");
+
+        // The revision list changes with every edit
+        paths.Add("history/" + escaped);
+        paths.Add("history/" + escaped + "/");
 
         if (slug is AppInfo.IndexPermalinkName or AppInfo.WikiMainPagePermalink)
             paths.Add(string.Empty);

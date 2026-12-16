@@ -159,6 +159,10 @@ public class StagedModerationTests
         Assert.Contains("Spam_Article", paths);
         Assert.Contains("Good_Article", paths);
         Assert.Contains("tree", paths);
+        Assert.Contains("history/Spam_Article/*", paths);
+        Assert.Contains("history/Spam_Article", paths);
+        Assert.Contains("history/Good_Article", paths);
+        Assert.DoesNotContain("history/Good_Article/*", paths);
 
         Assert.Single(jobCalls, job => job.Type == typeof(ClearPageCDNCacheJob) &&
             (long)job.Args[0] == normalPage.Id);
