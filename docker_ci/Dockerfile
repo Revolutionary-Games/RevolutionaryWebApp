@@ -8,7 +8,7 @@ RUN rpm --import https://packages.microsoft.com/keys/microsoft.asc
 RUN dnf install -y --setopt=deltarpm=false chromium \
     postgresql-server redis git ruby-devel dotnet-sdk-${DOTNET_VERSION} \
     glibc-locale-source glibc-langpack-en langpacks-en && \
-    curl https://packages.microsoft.com/config/rhel/7/prod.repo | \
+    curl https://packages.microsoft.com/config/rhel/10/prod.repo | \
     tee /etc/yum.repos.d/microsoft.repo && dnf install -y powershell && dnf clean all
     # dotnet-sdk-${DOTNET_VERSION} 
 
