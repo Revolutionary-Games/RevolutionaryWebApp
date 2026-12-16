@@ -470,8 +470,6 @@ else
         ++maxId;
 
         newPollData.Choices.Add(maxId, new PollData.PollChoice(maxId, string.Empty));
-
-        StateHasChanged();
     }
 
     private void RemoveChoice(int choiceId)

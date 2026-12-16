@@ -129,7 +129,6 @@ else
         busy = true;
         statusMessage = null;
         statusType = SiteNoticeType.Info;
-        StateHasChanged();
 
         try
         {
@@ -164,7 +163,6 @@ else
         finally
         {
             busy = false;
-            StateHasChanged();
         }
     }
 

@@ -735,8 +735,6 @@ else
                 newFolderWriteAccess = FileAccess.OwnerOrAdmin;
             }
         }
-
-        StateHasChanged();
     }
 
     private async void CreateNew()
@@ -799,8 +797,6 @@ else
             // same place
             targetMovePath = null;
         }
-
-        StateHasChanged();
     }
 
     private void HandleDragEnter()
@@ -1415,7 +1411,6 @@ else
     private void BrowseMoveFolder(string? newFolder)
     {
         targetMovePath = newFolder;
-        StateHasChanged();
     }
 
     private async Task PerformMove()

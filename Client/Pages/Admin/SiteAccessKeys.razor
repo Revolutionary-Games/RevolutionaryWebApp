@@ -75,8 +75,6 @@
             newDescription = null;
             newKeyType = AccessKeyType.DevBuilds;
         }
-
-        StateHasChanged();
     }
 
     private async void CreateNew()
@@ -126,7 +124,6 @@
     private void DismissCreateMessage()
     {
         createMessage = null;
-        StateHasChanged();
     }
 
 }
