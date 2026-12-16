@@ -29,7 +29,6 @@ public class MailboxImapWorker(IServiceScopeFactory scopes, IConfiguration confi
                         configuration.GetConnectionString("WebApiConnection"))
                     {
                         Pooling = false,
-                        Multiplexing = false,
                         Timeout = 15,
                         CommandTimeout = 15,
                     }.ConnectionString);
