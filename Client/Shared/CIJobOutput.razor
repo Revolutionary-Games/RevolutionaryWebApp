@@ -22,6 +22,13 @@
 }
 else
 {
+    @if (!string.IsNullOrEmpty(realtimeOutputError))
+    {
+        <div class="alert alert-warning" role="alert">
+            @realtimeOutputError
+        </div>
+    }
+
     @if (Data != null)
     {
         if (Data.Count < 1)
@@ -76,6 +83,11 @@ else
     private readonly List<string> receivedRealtimeOutput = new();
     private long? receivingRealtimeOutputForSection;
     private bool lastLineTerminated = true;
+
+    /// <summary>
+    ///   Set when appending realtime output fails, as the shown output is then missing lines
+    /// </summary>
+    private string? realtimeOutputError;
 
     [Parameter]
     public long ProjectId { get; set; }
@@ -200,21 +212,37 @@ else
 
                     lastLineTerminated = terminated;
 
-                    var existingLineCount = await JS.InvokeAsync<int>("getChildCount", cancellationToken,
-                        $"output-container-{notification.SectionId}");
-
-                    var newLinesHtml = new StringBuilder();
-
-                    var appendedLineIndex = 0;
-
-                    for (int i = indexToTakeFrom; i < newLineCount; ++i)
+                    try
                     {
-                        newLinesHtml.Append(RenderLineToHtml(newLines[i], existingLineCount + appendedLineIndex + 1));
-                        ++appendedLineIndex;
-                    }
+                        var existingLineCount = await JS.InvokeAsync<int>("getChildCount", cancellationToken,
+                            $"output-container-{notification.SectionId}");
 
-                    await JS.InvokeVoidAsync("appendLogLines", $"output-container-{notification.SectionId}",
-                        newLineText, newLinesHtml.Length > 0 ? newLinesHtml.ToString() : null);
+                        var newLinesHtml = new StringBuilder();
+
+                        var appendedLineIndex = 0;
+
+                        for (int i = indexToTakeFrom; i < newLineCount; ++i)
+                        {
+                            newLinesHtml.Append(RenderLineToHtml(newLines[i],
+                                existingLineCount + appendedLineIndex + 1));
+                            ++appendedLineIndex;
+                        }
+
+                        await JS.InvokeVoidAsync("appendLogLines", $"output-container-{notification.SectionId}",
+                            newLineText, newLinesHtml.Length > 0 ? newLinesHtml.ToString() : null);
+                    }
+                    catch (JSException e)
+                    {
+                        await Console.Error.WriteLineAsync($"Failed to append realtime output lines: {e.Message}");
+
+                        // Only the first failure is shown as that is the point after which output may be missing
+                        if (realtimeOutputError == null)
+                        {
+                            realtimeOutputError = "Failed to show some realtime output, the output shown " +
+                                $"below may be incomplete. Reload the page to see the full output. Error: {e.Message}";
+                            await InvokeAsync(StateHasChanged);
+                        }
+                    }
                 }
             }
         }
