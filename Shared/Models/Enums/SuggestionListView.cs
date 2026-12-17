@@ -14,4 +14,9 @@ public enum SuggestionListView
     ///   Suggestions the current user has voted on (requires login)
     /// </summary>
     MyVotes,
+
+    /// <summary>
+    ///   Suggestions posted by the current user (requires login)
+    /// </summary>
+    MyPosts,
 }

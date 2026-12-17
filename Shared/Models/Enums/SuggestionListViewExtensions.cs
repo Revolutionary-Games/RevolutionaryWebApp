@@ -13,6 +13,7 @@ public static class SuggestionListViewExtensions
             SuggestionListView.MostWanted => "Most Wanted",
             SuggestionListView.MostDiscussed => "Most Discussed",
             SuggestionListView.MyVotes => "My Votes",
+            SuggestionListView.MyPosts => "My Posts",
             _ => throw new ArgumentOutOfRangeException(nameof(view), view, null),
         };
     }
@@ -26,6 +27,7 @@ public static class SuggestionListViewExtensions
             SuggestionListView.MostWanted => "most-wanted",
             SuggestionListView.MostDiscussed => "most-discussed",
             SuggestionListView.MyVotes => "my-votes",
+            SuggestionListView.MyPosts => "my-posts",
             _ => throw new ArgumentOutOfRangeException(nameof(view), view, null),
         };
     }

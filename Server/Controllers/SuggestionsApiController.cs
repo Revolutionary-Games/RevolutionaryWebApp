@@ -52,8 +52,7 @@ public class SuggestionsApiController : Controller
         var user = HttpContext.AuthenticatedUserOrThrow();
         var settings = await suggestionService.GetSettings(cancellationToken);
 
-        var tags = await database.SuggestionTags.AsNoTracking().OrderBy(t => t.SortOrder).ThenBy(t => t.Name)
-            .ToListAsync(cancellationToken);
+        var tags = await SuggestionQueries.GetTags(database, user, cancellationToken);
         var manager = SuggestionService.CanManage(user);
 
         return new SuggestionEditorInfo

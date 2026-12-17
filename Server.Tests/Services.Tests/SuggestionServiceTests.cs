@@ -14,6 +14,7 @@ using NSubstitute;
 using Server.Models;
 using Server.Models.Suggestions;
 using Server.Services;
+using Server.Services.FiderImport;
 using Server.Services.Suggestions;
 using Shared;
 using Shared.Models;
@@ -294,6 +295,151 @@ public sealed class SuggestionServiceTests : IClassFixture<RealUnitTestDatabaseF
 
         Assert.Equal(UserNotificationType.SuggestionMention, Assert.Single(mentionedNotifications).Type);
         Assert.False(await database.UserNotifications.AnyAsync(n => n.UserId == commenter.Id));
+    }
+
+    [Fact]
+    public async Task MarkingDuplicateMovesImportedVotes()
+    {
+        var author = await CreateUser(GroupType.User);
+        var developer = await CreateUser(GroupType.Developer);
+        var original = await CreateSuggestion(author);
+        var duplicate = await CreateSuggestion(author);
+        await database.Suggestions.Where(s => s.Id == duplicate)
+            .ExecuteUpdateAsync(update => update.SetProperty(s => s.ImportedVoteCount, 5));
+
+        var request = new SuggestionManageRequest
+        {
+            Status = SuggestionStatus.Duplicate,
+            DuplicateOfId = original,
+        };
+
+        Assert.True((await service.Manage(developer, duplicate, request, CancellationToken.None)).Succeeded);
+
+        var originalSuggestion = await database.Suggestions.AsNoTracking().SingleAsync(s => s.Id == original);
+        Assert.Equal(5, originalSuggestion.ImportedVoteCount);
+        Assert.Equal(6, originalSuggestion.TotalVotes);
+
+        // Changing the status back and forth doesn't count the imported votes again
+        Assert.True((await service.Manage(developer, duplicate,
+            new SuggestionManageRequest { Status = SuggestionStatus.Open }, CancellationToken.None)).Succeeded);
+        Assert.True((await service.Manage(developer, duplicate, request, CancellationToken.None)).Succeeded);
+
+        originalSuggestion = await database.Suggestions.AsNoTracking().SingleAsync(s => s.Id == original);
+        Assert.Equal(5, originalSuggestion.ImportedVoteCount);
+        Assert.Equal(0, await database.Suggestions.Where(s => s.Id == duplicate).Select(s => s.ImportedVoteCount)
+            .SingleAsync());
+    }
+
+    [Fact]
+    public async Task LockedCommentsCanOnlyBeAddedByDevelopers()
+    {
+        var author = await CreateUser(GroupType.User);
+        var developer = await CreateUser(GroupType.Developer);
+        var suggestionId = await CreateSuggestion(author);
+
+        var result = await service.Manage(developer, suggestionId, new SuggestionManageRequest
+        {
+            Status = SuggestionStatus.Open,
+            CommentsLocked = true,
+        }, CancellationToken.None);
+        Assert.True(result.Succeeded, result.Message);
+
+        Assert.Equal(SuggestionOperationStatus.Forbidden,
+            (await service.AddComment(author, suggestionId, "Can I still comment?", CancellationToken.None))
+            .Status);
+
+        result = await service.AddComment(developer, suggestionId, "Locking this discussion",
+            CancellationToken.None);
+        Assert.True(result.Succeeded, result.Message);
+        Assert.Equal(1, await CommentCount(suggestionId));
+    }
+
+    [Fact]
+    public async Task PrivateTagsAreOnlyVisibleToDevelopers()
+    {
+        var user = await CreateUser(GroupType.User);
+        var developer = await CreateUser(GroupType.Developer);
+
+        var name = $"private-{Guid.NewGuid():N}"[..30];
+        var tag = new SuggestionTag
+        {
+            Name = name,
+            Slug = name,
+            UserSelectable = true,
+            IsPrivate = true,
+        };
+        await database.SuggestionTags.AddAsync(tag);
+        await database.SaveChangesAsync();
+
+        try
+        {
+            Assert.Equal(SuggestionOperationStatus.Invalid, (await service.CreateSuggestion(user,
+                "Suggestion with a private tag", string.Empty, [tag.Id], CancellationToken.None)).Status);
+
+            var result = await service.CreateSuggestion(developer, $"Developer tagged {name}", string.Empty,
+                [tag.Id], CancellationToken.None);
+            Assert.True(result.Succeeded, result.Message);
+
+            Assert.DoesNotContain(await SuggestionQueries.GetTags(database, null, CancellationToken.None),
+                t => t.Id == tag.Id);
+            Assert.Contains(await SuggestionQueries.GetTags(database, developer, CancellationToken.None),
+                t => t.Id == tag.Id);
+
+            var query = new SuggestionListQuery { View = SuggestionListView.Recent };
+            var publicList = await SuggestionQueries.List(database, query, user, CancellationToken.None);
+            var item = Assert.Single(publicList.Items, s => s.Id == result.ResourceId);
+            Assert.Empty(item.Tags);
+
+            // Filtering by a private tag doesn't reveal which suggestions have it
+            var filtered = await SuggestionQueries.List(database, query with { TagSlugs = [name] }, user,
+                CancellationToken.None);
+            Assert.Empty(filtered.Items);
+
+            var developerList = await SuggestionQueries.List(database, query with { TagSlugs = [name] }, developer,
+                CancellationToken.None);
+            Assert.Single(Assert.Single(developerList.Items).Tags);
+
+            var page = await SuggestionQueries.LoadPage(database, result.ResourceId!.Value, user, 5,
+                CancellationToken.None);
+            Assert.Empty(page!.Suggestion.Tags);
+        }
+        finally
+        {
+            await database.SuggestionTags.Where(t => t.Id == tag.Id).ExecuteDeleteAsync();
+        }
+    }
+
+    [Fact]
+    public async Task MyPostsListsOnlyOwnSuggestions()
+    {
+        var user = await CreateUser(GroupType.User);
+        var other = await CreateUser(GroupType.User);
+        var own = await CreateSuggestion(user);
+        var notOwn = await CreateSuggestion(other);
+
+        var result = await SuggestionQueries.List(database, new SuggestionListQuery
+        {
+            View = SuggestionListView.MyPosts,
+        }, user, CancellationToken.None);
+
+        Assert.Contains(result.Items, s => s.Id == own);
+        Assert.DoesNotContain(result.Items, s => s.Id == notOwn);
+        Assert.All(result.Items, s => Assert.Equal(user.Id, s.AuthorId));
+
+        Assert.Empty((await SuggestionQueries.List(database, new SuggestionListQuery
+        {
+            View = SuggestionListView.MyPosts,
+        }, null, CancellationToken.None)).Items);
+    }
+
+    [Fact]
+    public void ExcerptsSkipImportNoticeAndImages()
+    {
+        var markdown = FiderImportText.WithImportedAuthorNotice("Bob",
+            "Some **text** ![image](media:png:1234)\n\nmore");
+
+        Assert.Equal("Some text more", SuggestionExcerpts.Create(markdown, "Bob"));
+        Assert.Equal("abcde…", SuggestionExcerpts.Create("abcdefgh", null, 5));
     }
 
     [Fact]

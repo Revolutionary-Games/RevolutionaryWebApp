@@ -19,6 +19,11 @@ public class SuggestionManageRequest
     /// </summary>
     public long? DuplicateOfId { get; set; }
 
+    /// <summary>
+    ///   When true, only developers can add new comments
+    /// </summary>
+    public bool CommentsLocked { get; set; }
+
     [MaxLength(AppInfo.MaxSuggestionTagsPerSuggestion)]
     public List<long> TagIds { get; set; } = new();
 }

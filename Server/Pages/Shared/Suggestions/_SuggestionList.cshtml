@@ -36,7 +36,7 @@
     <nav class="sg-views" aria-label="Sort by">
         @foreach (var view in Enum.GetValues<SuggestionListView>())
         {
-            if (view == SuggestionListView.MyVotes && viewer == null)
+            if (view is SuggestionListView.MyVotes or SuggestionListView.MyPosts && viewer == null)
             {
                 continue;
             }
@@ -97,6 +97,10 @@
         @if (Model.View == SuggestionListView.MyVotes)
         {
             <p>You haven't voted on any suggestions matching these filters.</p>
+        }
+        else if (Model.View == SuggestionListView.MyPosts)
+        {
+            <p>You haven't posted any suggestions matching these filters.</p>
         }
         else
         {

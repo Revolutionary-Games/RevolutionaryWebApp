@@ -7,7 +7,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Hangfire;
 using Jobs;
-using Markdig;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Models;
@@ -36,8 +35,6 @@ public class SuggestionNotifier
     /// </summary>
     public const string EventsHook = "SuggestionEvents";
 
-    private const int ExcerptLength = 300;
-
     private readonly ApplicationDbContext database;
     private readonly IBackgroundJobClient jobClient;
     private readonly IConfiguration configuration;
@@ -58,18 +55,12 @@ public class SuggestionNotifier
         return text.Replace("@", "@​");
     }
 
-    public static string CreateExcerpt(string markdown)
-    {
-        var plain = Markdown.ToPlainText(markdown).Replace('\n', ' ').Trim();
-        return plain.Length > ExcerptLength ? plain[..ExcerptLength].TrimEnd() + "…" : plain;
-    }
-
     public async Task OnSuggestionCreated(Suggestion suggestion, User author, CancellationToken cancellationToken)
     {
         var message = $"**New suggestion** by {EscapeForDiscord(UserAvatars.DisplayName(author))}: " +
             $"{EscapeForDiscord(suggestion.Title)}\n{SuggestionUrl(suggestion)}";
 
-        var excerpt = CreateExcerpt(suggestion.RawMarkdown);
+        var excerpt = SuggestionExcerpts.Create(suggestion.RawMarkdown, suggestion.ImportedAuthorName);
         if (excerpt.Length > 0)
             message += "\n> " + EscapeForDiscord(excerpt);
 
@@ -90,7 +81,7 @@ public class SuggestionNotifier
 
         var message = $"**New comment** by {EscapeForDiscord(UserAvatars.DisplayName(author))} on " +
             $"{EscapeForDiscord(suggestion.Title)}\n{SuggestionUrl(suggestion)}#comment-{comment.Id}\n> " +
-            EscapeForDiscord(CreateExcerpt(comment.RawMarkdown));
+            EscapeForDiscord(SuggestionExcerpts.Create(comment.RawMarkdown, comment.ImportedAuthorName));
         SendDiscord(EventsHook, message);
 
         var mentioned = await NotifyMentions(comment.RawMarkdown, author, $"suggestion-comment:{comment.Id}",
@@ -117,7 +108,7 @@ public class SuggestionNotifier
             SuggestionUrl(suggestion);
 
         if (!string.IsNullOrWhiteSpace(suggestion.ResponseMarkdown))
-            message += "\n> " + EscapeForDiscord(CreateExcerpt(suggestion.ResponseMarkdown));
+            message += "\n> " + EscapeForDiscord(SuggestionExcerpts.Create(suggestion.ResponseMarkdown));
 
         SendDiscord(EventsHook, message);
 

@@ -36,6 +36,11 @@ public class SuggestionTag : UpdateableModel, IDTOCreator<SuggestionTagDTO>
     /// </summary>
     public bool UserSelectable { get; set; } = true;
 
+    /// <summary>
+    ///   Private tags are only visible to developers (for example internal triage categories)
+    /// </summary>
+    public bool IsPrivate { get; set; }
+
     public ICollection<Suggestion> Suggestions { get; set; } = new HashSet<Suggestion>();
 
     public SuggestionTagDTO GetDTO()
@@ -48,6 +53,7 @@ public class SuggestionTag : UpdateableModel, IDTOCreator<SuggestionTagDTO>
             Color = Color,
             SortOrder = SortOrder,
             UserSelectable = UserSelectable,
+            IsPrivate = IsPrivate,
         };
     }
 }

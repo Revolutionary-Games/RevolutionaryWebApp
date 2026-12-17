@@ -51,18 +51,21 @@ public static partial class SuggestionQueries
                 s.Status == SuggestionStatus.Started);
         }
 
+        var includePrivateTags = SuggestionService.CanManage(viewer);
         foreach (var tag in request.TagSlugs.Distinct().Take(10))
         {
-            query = query.Where(s => s.Tags.Any(t => t.Slug == tag));
+            query = query.Where(s => s.Tags.Any(t => t.Slug == tag && (includePrivateTags || !t.IsPrivate)));
         }
 
-        if (request.View == SuggestionListView.MyVotes)
+        if (request.View is SuggestionListView.MyVotes or SuggestionListView.MyPosts)
         {
             if (viewer == null)
                 return new SuggestionListResult([], 0, page, pageSize);
 
             var viewerId = viewer.Id;
-            query = query.Where(s => s.Votes.Any(v => v.UserId == viewerId));
+            query = request.View == SuggestionListView.MyVotes ?
+                query.Where(s => s.Votes.Any(v => v.UserId == viewerId)) :
+                query.Where(s => s.AuthorId == viewerId);
         }
 
         var tsQuery = BuildTextSearchQuery(request.Search);
@@ -92,7 +95,7 @@ public static partial class SuggestionQueries
         var total = await query.CountAsync(cancellationToken);
 
         var items = await ordered.Skip(page * pageSize).Take(pageSize)
-            .Include(s => s.Tags)
+            .Include(s => s.Tags.Where(t => includePrivateTags || !t.IsPrivate))
             .Include(s => s.Author)
             .AsSplitQuery()
             .ToListAsync(cancellationToken);
@@ -133,6 +136,132 @@ public static partial class SuggestionQueries
     }
 
     /// <summary>
+    ///   Gets the tags that the viewer is allowed to see (private tags are only visible to developers)
+    /// </summary>
+    public static async Task<List<SuggestionTag>> GetTags(ApplicationDbContext database, User? viewer,
+        CancellationToken cancellationToken)
+    {
+        var query = database.SuggestionTags.AsNoTracking();
+
+        if (!SuggestionService.CanManage(viewer))
+            query = query.Where(t => !t.IsPrivate);
+
+        return await query.OrderBy(t => t.SortOrder).ThenBy(t => t.Name).ToListAsync(cancellationToken);
+    }
+
+    /// <summary>
+    ///   Gets the URL slug of a suggestion
+    /// </summary>
+    /// <returns>The suggestion's slug or null if it doesn't exist</returns>
+    public static async Task<string?> GetSlug(ApplicationDbContext database, long suggestionId,
+        CancellationToken cancellationToken)
+    {
+        return await database.Suggestions.AsNoTracking().Where(s => s.Id == suggestionId).Select(s => s.Slug)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    /// <summary>
+    ///   Gets the suggestion a comment is on
+    /// </summary>
+    /// <returns>The ID of the suggestion the comment is on or null if the comment doesn't exist</returns>
+    public static async Task<long?> GetCommentSuggestionId(ApplicationDbContext database, long commentId,
+        CancellationToken cancellationToken)
+    {
+        return await database.SuggestionComments.AsNoTracking().Where(c => c.Id == commentId)
+            .Select(c => (long?)c.SuggestionId).FirstOrDefaultAsync(cancellationToken);
+    }
+
+    /// <summary>
+    ///   Finds which of the suggestions the viewer has voted on
+    /// </summary>
+    /// <returns>The subset of the suggestions the viewer has voted on</returns>
+    public static async Task<HashSet<long>> GetVotedSuggestions(ApplicationDbContext database, User? viewer,
+        IEnumerable<long> suggestionIds, CancellationToken cancellationToken)
+    {
+        if (viewer == null)
+            return [];
+
+        var ids = suggestionIds.ToList();
+        var voted = await database.SuggestionVotes.AsNoTracking()
+            .Where(v => v.UserId == viewer.Id && ids.Contains(v.SuggestionId)).Select(v => v.SuggestionId)
+            .ToListAsync(cancellationToken);
+
+        return voted.ToHashSet();
+    }
+
+    /// <summary>
+    ///   Loads everything shown on a single suggestion's page
+    /// </summary>
+    /// <returns>The data or null if the suggestion doesn't exist or isn't visible to the viewer</returns>
+    public static async Task<SuggestionPageData?> LoadPage(ApplicationDbContext database, long id, User? viewer,
+        int maxVoters, CancellationToken cancellationToken)
+    {
+        var suggestion = await Visible(database, viewer).Include(s => s.Tags)
+            .Include(s => s.Author).Include(s => s.RespondedBy).Include(s => s.DuplicateOf)
+            .AsSplitQuery()
+            .FirstOrDefaultAsync(s => s.Id == id, cancellationToken);
+
+        if (suggestion == null)
+            return null;
+
+        var manager = SuggestionService.CanManage(viewer);
+
+        if (!manager)
+        {
+            foreach (var tag in suggestion.Tags.Where(t => t.IsPrivate).ToList())
+                suggestion.Tags.Remove(tag);
+        }
+
+        var commentQuery = database.SuggestionComments.AsNoTracking()
+            .Where(c => c.SuggestionId == id && !c.Deleted);
+        if (!manager)
+            commentQuery = commentQuery.Where(c => !c.Hidden);
+
+        var comments = await commentQuery.Include(c => c.Author).OrderBy(c => c.CreatedAt).ThenBy(c => c.Id)
+            .ToListAsync(cancellationToken);
+
+        var commentIds = comments.Select(c => c.Id).ToList();
+        var reactionCounts = await database.SuggestionCommentReactions.AsNoTracking()
+            .Where(r => commentIds.Contains(r.CommentId))
+            .GroupBy(r => new { r.CommentId, r.Reaction })
+            .Select(g => new { g.Key.CommentId, g.Key.Reaction, Count = g.Count() })
+            .ToListAsync(cancellationToken);
+
+        var viewerReactions = new HashSet<(long CommentId, CommentReaction Reaction)>();
+        bool voted = false;
+        bool subscribed = false;
+
+        if (viewer != null)
+        {
+            var reactions = await database.SuggestionCommentReactions.AsNoTracking()
+                .Where(r => r.UserId == viewer.Id && commentIds.Contains(r.CommentId))
+                .Select(r => new { r.CommentId, r.Reaction }).ToListAsync(cancellationToken);
+            foreach (var reaction in reactions)
+                viewerReactions.Add((reaction.CommentId, reaction.Reaction));
+
+            voted = await database.SuggestionVotes.AnyAsync(v => v.SuggestionId == id && v.UserId == viewer.Id,
+                cancellationToken);
+            subscribed = await database.SuggestionSubscriptions.AnyAsync(s =>
+                s.SuggestionId == id && s.UserId == viewer.Id, cancellationToken);
+        }
+
+        var voters = await database.SuggestionVotes.AsNoTracking().Where(v => v.SuggestionId == id)
+            .OrderByDescending(v => v.CreatedAt).Take(maxVoters).Select(v => v.User)
+            .ToListAsync(cancellationToken);
+
+        return new SuggestionPageData
+        {
+            Suggestion = suggestion,
+            Comments = comments,
+            ReactionCounts = reactionCounts.ToDictionary(r => (r.CommentId, r.Reaction), r => r.Count),
+            ViewerReactions = viewerReactions,
+            RecentVoters = voters,
+            ViewerVoted = voted,
+            ViewerSubscribed = subscribed,
+        };
+    }
+
+    /// <summary>
     ///   Builds a PostgreSQL tsquery string from user input. Only word characters are kept so the result is always
     ///   valid tsquery syntax.
     /// </summary>
@@ -163,8 +292,8 @@ public static partial class SuggestionQueries
         {
             SuggestionListView.Trending => query.OrderByDescending(s => s.TrendingScore)
                 .ThenByDescending(s => s.Id),
-            SuggestionListView.Recent or SuggestionListView.MyVotes => query.OrderByDescending(s => s.CreatedAt)
-                .ThenByDescending(s => s.Id),
+            SuggestionListView.Recent or SuggestionListView.MyVotes or SuggestionListView.MyPosts => query
+                .OrderByDescending(s => s.CreatedAt).ThenByDescending(s => s.Id),
             SuggestionListView.MostWanted => query.OrderByDescending(s => s.VoteCount + s.ImportedVoteCount)
                 .ThenByDescending(s => s.Id),
             SuggestionListView.MostDiscussed => query.OrderByDescending(s => s.CommentCount)

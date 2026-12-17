@@ -137,7 +137,8 @@ public class ImportFiderSuggestions : MaintenanceJobBase
 
         var summary = $"Imported {stats.ImportedPosts} suggestions ({stats.SkippedPosts} already existed), " +
             $"{stats.ImportedComments} comments, {stats.ImportedVotes} votes ({stats.UnmatchedVotes} from unmatched " +
-            $"users), {stats.ImportedReactions} reactions ({stats.DroppedReactions} dropped), " +
+            $"users, {stats.DuplicateVotes} duplicates dropped), {stats.ImportedReactions} reactions " +
+            $"({stats.DroppedReactions} dropped), " +
             $"{stats.ImportedSubscriptions} subscriptions ({stats.DroppedSubscriptions} dropped), " +
             $"{stats.UploadedImages} images. Matched {stats.MatchedUsers} of {dump.Users.Count} users.";
 
@@ -261,6 +262,7 @@ public class ImportFiderSuggestions : MaintenanceJobBase
                     Color = FixColor(fiderTag.Color),
                     SortOrder = order++,
                     UserSelectable = fiderTag.IsPublic,
+                    IsPrivate = !fiderTag.IsPublic,
                 };
 
                 await Database.SuggestionTags.AddAsync(tag, cancellationToken);
@@ -341,8 +343,15 @@ public class ImportFiderSuggestions : MaintenanceJobBase
         var votedUsers = new HashSet<long>();
         foreach (var vote in votes)
         {
-            if (userMap.TryGetValue(vote.UserId, out var userId) && votedUsers.Add(userId))
+            if (userMap.TryGetValue(vote.UserId, out var userId))
             {
+                // Multiple old accounts can map to the same user, only one vote per user is kept
+                if (!votedUsers.Add(userId))
+                {
+                    ++stats.DuplicateVotes;
+                    continue;
+                }
+
                 suggestion.Votes.Add(new SuggestionVote
                 {
                     UserId = userId,
@@ -555,6 +564,7 @@ public class ImportFiderSuggestions : MaintenanceJobBase
         public int ImportedComments { get; set; }
         public int ImportedVotes { get; set; }
         public int UnmatchedVotes { get; set; }
+        public int DuplicateVotes { get; set; }
         public int ImportedReactions { get; set; }
         public int DroppedReactions { get; set; }
         public int ImportedSubscriptions { get; set; }

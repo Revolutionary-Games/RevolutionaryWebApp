@@ -18,7 +18,7 @@ partial class WebApiContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217071734_AddSuggestions";
+    public override string LastMigrationId => "20261217160435_SuggestionPrivateTagsAndCommentLock";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -6075,6 +6075,10 @@ partial class WebApiContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer")
                     .HasColumnName("comment_count");
 
+                b.Property<bool>("CommentsLocked")
+                    .HasColumnType("boolean")
+                    .HasColumnName("comments_locked");
+
                 b.Property<DateTime>("CreatedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("created_at");
@@ -6384,6 +6388,10 @@ partial class WebApiContextModelSnapshot : ModelSnapshot
                 b.Property<DateTime>("CreatedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("created_at");
+
+                b.Property<bool>("IsPrivate")
+                    .HasColumnType("boolean")
+                    .HasColumnName("is_private");
 
                 b.Property<string>("Name")
                     .IsRequired()

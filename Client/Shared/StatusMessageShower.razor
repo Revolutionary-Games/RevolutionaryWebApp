@@ -1,9 +1,10 @@
 @using RevolutionaryWebApp.Shared
 
-@if (!string.IsNullOrEmpty(Message))
+@if (!string.IsNullOrEmpty(Message) || ChildContent != null)
 {
     <div class="alert @Type.AlertClass() @ExtraCSS" role="alert">
         @Message
+        @ChildContent
 
         @if (HasCallback)
         {
@@ -23,6 +24,12 @@
 
     [Parameter]
     public string? ExtraCSS { get; set; }
+
+    /// <summary>
+    ///   Extra content (such as a list) shown after the message. When set, this is shown even without a message.
+    /// </summary>
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
 
     /// <summary>
     ///   Adds support for closing this. The button is automatically added if this is not null

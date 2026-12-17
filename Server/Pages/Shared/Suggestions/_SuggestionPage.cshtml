@@ -1,5 +1,6 @@
 @using RevolutionaryWebApp.Server.Controllers.Pages.Suggestions
 @using RevolutionaryWebApp.Shared
+@using RevolutionaryWebApp.Shared.Models
 @using RevolutionaryWebApp.Shared.Models.Enums
 @model RevolutionaryWebApp.Server.Controllers.Pages.Suggestions.SuggestionPageModel
 @{
@@ -173,7 +174,7 @@
             @if (Model.Author is { Imported: false } && !Model.CanDelete)
             {
                 @await Html.PartialAsync("Suggestions/_ReportForm", new ReportFormView(Model.SuggestionsBase,
-                    viewer.Csrf, "suggestion", Model.Id, Model.Id))
+                    viewer.Csrf, UserReportTarget.Suggestion, Model.Id, Model.Id))
             }
             @if (viewer.CanManage)
             {
@@ -196,6 +197,11 @@
                         <label for="sg-manage-response">Response (Markdown)</label>
                         <textarea id="sg-manage-response" name="response" rows="5" data-sg-editor
                                   maxlength="@AppInfo.MaxSuggestionResponseLength">@Model.ResponseMarkdown</textarea>
+                        <label class="sg-checkbox">
+                            <input type="checkbox" name="commentsLocked" value="true"
+                                   checked="@Model.CommentsLocked"/>
+                            Lock comments (only developers can comment)
+                        </label>
                         @if (Model.AllTags.Count > 0)
                         {
                             <fieldset class="sg-tag-picker">
@@ -326,7 +332,7 @@
                 {
                     <div class="sg-comment-actions">
                         @await Html.PartialAsync("Suggestions/_ReportForm", new ReportFormView(Model.SuggestionsBase,
-                            viewer.Csrf, "comment", comment.Id, Model.Id))
+                            viewer.Csrf, UserReportTarget.SuggestionComment, comment.Id, Model.Id))
                     </div>
                 }
                 @if (viewer != null && (comment.CanEdit || comment.CanDelete))
@@ -373,7 +379,15 @@
         </article>
     }
 
-    @if (csrf != null)
+    @if (Model.CommentsLocked)
+    {
+        <p class="sg-panel sg-muted">
+            Comments on this suggestion have been locked by the developers@(Model.CanComment ?
+                ", but you can still comment as a developer" : string.Empty).
+        </p>
+    }
+
+    @if (csrf != null && Model.CanComment)
     {
         <form class="sg-panel sg-form sg-comment-form" method="post" action="@(baseUrl + "comments")">
             <input type="hidden" name="csrf" value="@csrf"/>
@@ -390,11 +404,11 @@
             </div>
         </form>
     }
-    else if (viewer != null)
+    else if (viewer != null && !participant)
     {
         <p class="sg-panel sg-muted">Your account is currently not allowed to comment.</p>
     }
-    else
+    else if (viewer == null && !Model.CommentsLocked)
     {
         <p class="sg-panel"><a href="@Model.SignInUrl">Sign in</a> to vote and comment.</p>
     }

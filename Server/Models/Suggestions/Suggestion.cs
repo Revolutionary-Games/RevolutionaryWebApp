@@ -112,6 +112,11 @@ public class Suggestion : UpdateableModel, ISoftDeletable
 
     public bool Deleted { get; set; }
 
+    /// <summary>
+    ///   When true, only developers can add new comments (for example to stop a heated discussion)
+    /// </summary>
+    public bool CommentsLocked { get; set; }
+
     public NpgsqlTsVector? SearchVector { get; set; }
 
     public ICollection<SuggestionTag> Tags { get; set; } = new HashSet<SuggestionTag>();

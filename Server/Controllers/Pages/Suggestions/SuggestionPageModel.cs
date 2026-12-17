@@ -25,6 +25,16 @@ public sealed class SuggestionPageModel : SuggestionsLayoutModel
     public bool Hidden { get; init; }
 
     /// <summary>
+    ///   True when only developers can add comments
+    /// </summary>
+    public bool CommentsLocked { get; init; }
+
+    /// <summary>
+    ///   True when the viewer can add a new comment
+    /// </summary>
+    public bool CanComment { get; init; }
+
+    /// <summary>
     ///   Only set when the viewer can edit
     /// </summary>
     public string? RawMarkdown { get; init; }

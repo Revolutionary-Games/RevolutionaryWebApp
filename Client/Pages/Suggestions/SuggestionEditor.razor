@@ -45,7 +45,7 @@
 
                 @if (similar.Count > 0 && SuggestionId == null)
                 {
-                    <div class="alert alert-info">
+                    <StatusMessageShower Type="@SiteNoticeType.Info">
                         <strong>Similar suggestions already exist.</strong> If one of these is your idea, please vote
                         for it instead of posting a new suggestion.
                         <ul class="mb-0">
@@ -57,7 +57,7 @@
                                 </li>
                             }
                         </ul>
-                    </div>
+                    </StatusMessageShower>
                 }
             }
 
@@ -250,11 +250,21 @@
 
     private async Task LoadContext(long suggestionId)
     {
-        var basic = await Http.GetFromJsonAsync<SimilarSuggestionDTO>($"api/v1/Suggestions/{suggestionId}/title");
-        if (basic != null)
+        try
         {
-            contextTitle = basic.Title;
-            contextUrl = basic.Url;
+            var basic = await Http.GetFromJsonAsync<SimilarSuggestionDTO>(
+                $"api/v1/Suggestions/{suggestionId}/title");
+            if (basic != null)
+            {
+                contextTitle = basic.Title;
+                contextUrl = basic.Url;
+            }
+        }
+        catch (Exception e)
+        {
+            // The context is only informational, so the editor can still be used without it
+            message = $"Failed to load the suggestion info: {e.Message}";
+            messageType = SiteNoticeType.Warning;
         }
     }
 

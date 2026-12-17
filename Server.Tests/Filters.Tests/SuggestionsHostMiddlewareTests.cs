@@ -1,9 +1,14 @@
 namespace RevolutionaryWebApp.Server.Tests.Filters.Tests;
 
 using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc.Routing;
 using Microsoft.Extensions.Configuration;
+using Server.Controllers.Pages;
 using Server.Filters;
 using Xunit;
 
@@ -16,6 +21,7 @@ public class SuggestionsHostMiddlewareTests
     [InlineData("/roadmap", "/suggestions/roadmap")]
     [InlineData("/comments/5/react", "/suggestions/comments/5/react")]
     [InlineData("/auth/callback", "/suggestions/auth/callback")]
+    [InlineData("/report", "/suggestions/report")]
     public async Task SuggestionsDomainPathsAreRewritten(string path, string expected)
     {
         var (context, nextCalled) = await Run("suggestions.example.com", path);
@@ -67,6 +73,23 @@ public class SuggestionsHostMiddlewareTests
 
         Assert.True(nextCalled());
         Assert.Equal("/suggestions/5", context.Request.Path.Value);
+    }
+
+    [Fact]
+    public void AllSuggestionRoutesAreServedOnSuggestionsDomain()
+    {
+        var templates = typeof(SuggestionsController).GetMethods(BindingFlags.Public | BindingFlags.Instance)
+            .SelectMany(m => m.GetCustomAttributes<HttpMethodAttribute>()).Select(a => a.Template ?? string.Empty)
+            .ToList();
+
+        Assert.NotEmpty(templates);
+
+        foreach (var template in templates)
+        {
+            // Fill in route parameters with example values
+            var path = "/" + Regex.Replace(template, @"\{[^}]+\}", "1");
+            Assert.True(SuggestionsHostMiddleware.IsSuggestionsPath(path), $"Route not allowed: {path}");
+        }
     }
 
     private static async Task<(HttpContext Context, System.Func<bool> NextCalled)> Run(string host, string path,

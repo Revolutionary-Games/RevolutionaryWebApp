@@ -54,36 +54,44 @@ public partial class SuggestionsHostMiddleware
             return HandleSuggestionsHost(context, path);
 
         // The suggestions path on any other host is redirected to the suggestions domain
-        if (request.Path.StartsWithSegments(SuggestionsPrefix, StringComparison.OrdinalIgnoreCase,
-                out var remaining))
-        {
-            var target = suggestionsBase + (remaining.Value ?? string.Empty).TrimStart('/') + request.QueryString;
-            context.Response.Redirect(target, true);
+        if (TryRedirectPrefixedPath(context))
             return Task.CompletedTask;
-        }
 
         return next(context);
     }
 
-    [GeneratedRegex(@"^/(\d+(/.*)?|new|roadmap|robots\.txt|auth/.*|comments/.*)?$",
+    [GeneratedRegex(@"^/(\d+(/.*)?|new|roadmap|report|robots\.txt|auth/.*|comments/.*)?$",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex SuggestionsPath();
 
     [GeneratedRegex(@"^/posts/(\d+)(/[^/]*)?/?$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex OldFiderPostPath();
 
+    /// <summary>
+    ///   Permanently redirects <c>/suggestions/...</c> paths to the same page on the suggestions domain
+    /// </summary>
+    /// <returns>True if redirected</returns>
+    private bool TryRedirectPrefixedPath(HttpContext context)
+    {
+        var request = context.Request;
+        if (!request.Path.StartsWithSegments(SuggestionsPrefix, StringComparison.OrdinalIgnoreCase,
+                out var remaining))
+        {
+            return false;
+        }
+
+        context.Response.Redirect(
+            suggestionsBase + (remaining.Value ?? string.Empty).TrimStart('/') + request.QueryString, true);
+        return true;
+    }
+
     private Task HandleSuggestionsHost(HttpContext context, string path)
     {
         var request = context.Request;
 
         // Paths with the prefix (for example from old links) redirect to the canonical prefix-less URL
-        if (request.Path.StartsWithSegments(SuggestionsPrefix, StringComparison.OrdinalIgnoreCase,
-                out var remaining))
-        {
-            context.Response.Redirect(
-                suggestionsBase + (remaining.Value ?? string.Empty).TrimStart('/') + request.QueryString, true);
+        if (TryRedirectPrefixedPath(context))
             return Task.CompletedTask;
-        }
 
         // Links from the old Fider site
         var oldPost = OldFiderPostPath().Match(path);

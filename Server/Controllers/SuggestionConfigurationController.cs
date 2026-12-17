@@ -28,6 +28,11 @@ using Utilities;
 [AuthorizeBasicAccessLevelFilter(RequiredAccess = GroupType.Admin)]
 public class SuggestionConfigurationController : Controller
 {
+    private static readonly string[] TagSortColumns =
+    [
+        nameof(SuggestionTag.Name), nameof(SuggestionTag.Slug), nameof(SuggestionTag.SortOrder),
+    ];
+
     private readonly ILogger<SuggestionConfigurationController> logger;
     private readonly NotificationsEnabledDb database;
     private readonly SuggestionService suggestionService;
@@ -81,9 +86,16 @@ public class SuggestionConfigurationController : Controller
     }
 
     [HttpGet("tags")]
-    public async Task<List<SuggestionTagDTO>> GetTags(CancellationToken cancellationToken)
+    public async Task<ActionResult<List<SuggestionTagDTO>>> GetTags([Required] string sortColumn,
+        [Required] SortDirection sortDirection, CancellationToken cancellationToken)
     {
-        var tags = await database.SuggestionTags.AsNoTracking().OrderBy(t => t.SortOrder).ThenBy(t => t.Name)
+        if (!TagSortColumns.Contains(sortColumn))
+            return BadRequest("Invalid sort column");
+
+        var ordered = (IOrderedQueryable<SuggestionTag>)database.SuggestionTags.AsNoTracking()
+            .OrderBy(sortColumn, sortDirection);
+
+        var tags = await ordered.ThenBy(t => t.Id)
             .Select(t => new { Tag = t, Count = t.Suggestions.Count(s => !s.Deleted) })
             .ToListAsync(cancellationToken);
 
@@ -112,6 +124,7 @@ public class SuggestionConfigurationController : Controller
             Color = request.Color,
             SortOrder = request.SortOrder,
             UserSelectable = request.UserSelectable,
+            IsPrivate = request.IsPrivate,
         };
 
         await database.SuggestionTags.AddAsync(tag, cancellationToken);
@@ -153,6 +166,8 @@ public class SuggestionConfigurationController : Controller
             changes.Add($"sort order {tag.SortOrder} -> {request.SortOrder}");
         if (tag.UserSelectable != request.UserSelectable)
             changes.Add($"user selectable {tag.UserSelectable} -> {request.UserSelectable}");
+        if (tag.IsPrivate != request.IsPrivate)
+            changes.Add($"private {tag.IsPrivate} -> {request.IsPrivate}");
 
         if (changes.Count < 1)
             return Ok();
@@ -162,6 +177,7 @@ public class SuggestionConfigurationController : Controller
         tag.Color = request.Color;
         tag.SortOrder = request.SortOrder;
         tag.UserSelectable = request.UserSelectable;
+        tag.IsPrivate = request.IsPrivate;
         tag.BumpUpdatedAt();
 
         var user = HttpContext.AuthenticatedUserOrThrow();

@@ -1,3 +1,4 @@
+@using RevolutionaryWebApp.Shared.Models
 @model RevolutionaryWebApp.Server.Controllers.Pages.Suggestions.ReportFormView
 <details class="sg-inline-editor">
     <summary class="sg-link-button">Report</summary>
@@ -8,9 +9,9 @@
         <input type="hidden" name="suggestionId" value="@Model.SuggestionId"/>
         <label for="sg-report-reason-@Model.Target-@Model.TargetId">Reason</label>
         <select id="sg-report-reason-@Model.Target-@Model.TargetId" name="reason">
-            <option value="Spam">Spam</option>
-            <option value="InappropriateBehaviour">Inappropriate behaviour</option>
-            <option value="Other">Other</option>
+            <option value="@UserReportReason.Spam">Spam</option>
+            <option value="@UserReportReason.InappropriateBehaviour">Inappropriate behaviour</option>
+            <option value="@UserReportReason.Other">Other</option>
         </select>
         <label for="sg-report-details-@Model.Target-@Model.TargetId">Details (required for "Other")</label>
         <textarea id="sg-report-details-@Model.Target-@Model.TargetId" name="details" rows="3"

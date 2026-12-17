@@ -1,8 +1,9 @@
 namespace RevolutionaryWebApp.Shared.Models.Suggestions;
 
 using System.ComponentModel.DataAnnotations;
+using DevCenterCommunication.Models;
 
-public class SuggestionTagDTO
+public class SuggestionTagDTO : IIdentifiable
 {
     public long Id { get; set; }
 
@@ -25,6 +26,11 @@ public class SuggestionTagDTO
 
     public int SortOrder { get; set; }
     public bool UserSelectable { get; set; } = true;
+
+    /// <summary>
+    ///   Private tags are only visible to developers
+    /// </summary>
+    public bool IsPrivate { get; set; }
 
     /// <summary>
     ///   Number of suggestions with this tag (only filled in the admin listing)

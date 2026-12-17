@@ -871,6 +871,17 @@ summary::-webkit-details-marker {
     gap: 6px 12px;
 }
 
+.sg-form .sg-checkbox {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: normal;
+}
+
+.sg-tag-private {
+    border-style: dashed;
+}
+
 .sg-tag-picker label {
     display: inline-flex;
     align-items: center;

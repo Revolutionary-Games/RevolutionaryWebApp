@@ -320,8 +320,16 @@ public sealed class SuggestionsControllerTests : IClassFixture<RealUnitTestDatab
         using var client = CreateClient(reporter, reporterSession);
         var page = await client.GetStringAsync($"/suggestions/{suggestion.Id}/{suggestion.Slug}");
         Assert.Contains("Send report to moderators", page);
+        Assert.Contains($"name=\"target\" value=\"{nameof(UserReportTarget.SuggestionComment)}\"", page);
 
-        var response = await client.PostAsync("/suggestions/report", Form(("csrf", Csrf), ("target", "comment"),
+        // Only suggestion content can be reported through the form
+        var invalid = await client.PostAsync("/suggestions/report", Form(("csrf", Csrf),
+            ("target", nameof(UserReportTarget.TranslationComment)), ("targetId", comment.Id.ToString()),
+            ("suggestionId", suggestion.Id.ToString()), ("reason", "Spam")));
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+
+        var response = await client.PostAsync("/suggestions/report", Form(("csrf", Csrf),
+            ("target", nameof(UserReportTarget.SuggestionComment)),
             ("targetId", comment.Id.ToString()), ("suggestionId", suggestion.Id.ToString()), ("reason", "Spam")));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Contains("report has been sent", await response.Content.ReadAsStringAsync());

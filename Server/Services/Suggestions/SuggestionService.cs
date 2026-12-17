@@ -142,7 +142,7 @@ public class SuggestionService
                 SuggestionDailyLimits.GetLimitReachedMessage(SuggestionLimitKind.Suggestion));
         }
 
-        var now = Now();
+        var now = GetCurrentTime();
         var suggestion = new Suggestion
         {
             Title = title,
@@ -217,7 +217,7 @@ public class SuggestionService
         if (!await UserContributionBudget.CanContribute(database, user, cancellationToken))
             return SuggestionOperationResult.LimitReached(UserContributionBudget.LimitReachedMessage);
 
-        var now = Now();
+        var now = GetCurrentTime();
         suggestion.Title = title;
         suggestion.Slug = SuggestionRoutes.GenerateSlug(title);
         suggestion.RawMarkdown = markdown;
@@ -256,7 +256,7 @@ public class SuggestionService
             return SuggestionOperationResult.Forbidden("You can only delete your own suggestions");
 
         suggestion.Deleted = true;
-        suggestion.UpdatedAt = Now();
+        suggestion.UpdatedAt = GetCurrentTime();
 
         if (suggestion.AuthorId != user.Id)
         {
@@ -321,7 +321,7 @@ public class SuggestionService
         {
             SuggestionId = suggestionId,
             UserId = user.Id,
-            CreatedAt = Now(),
+            CreatedAt = GetCurrentTime(),
         };
 
         bool added;
@@ -371,6 +371,9 @@ public class SuggestionService
         if (suggestion == null || !CanView(suggestion, user))
             return SuggestionOperationResult.NotFound();
 
+        if (suggestion.CommentsLocked && !CanManage(user))
+            return SuggestionOperationResult.Forbidden("Comments on this suggestion have been locked");
+
         var validation = ValidateCommentText(ref markdown);
         if (validation != null)
             return validation;
@@ -378,7 +381,7 @@ public class SuggestionService
         if (!await UserContributionBudget.CanContribute(database, user, cancellationToken))
             return SuggestionOperationResult.LimitReached(UserContributionBudget.LimitReachedMessage);
 
-        var now = Now();
+        var now = GetCurrentTime();
         var comment = new SuggestionComment
         {
             SuggestionId = suggestionId,
@@ -440,7 +443,7 @@ public class SuggestionService
             return SuggestionOperationResult.LimitReached(UserContributionBudget.LimitReachedMessage);
 
         comment.RawMarkdown = markdown;
-        comment.EditedAt = Now();
+        comment.EditedAt = GetCurrentTime();
         comment.EditedById = user.Id;
 
         if (comment.AuthorId != user.Id)
@@ -531,7 +534,7 @@ public class SuggestionService
                 CommentId = commentId,
                 UserId = user.Id,
                 Reaction = reaction,
-                CreatedAt = Now(),
+                CreatedAt = GetCurrentTime(),
             };
 
             try
@@ -590,7 +593,7 @@ public class SuggestionService
         {
             SuggestionId = suggestionId,
             UserId = user.Id,
-            CreatedAt = Now(),
+            CreatedAt = GetCurrentTime(),
         };
 
         try
@@ -688,8 +691,14 @@ public class SuggestionService
         if (responseChanged || (statusChanged && response != null))
         {
             suggestion.RespondedById = response != null ? user.Id : null;
-            suggestion.RespondedAt = response != null ? Now() : null;
+            suggestion.RespondedAt = response != null ? GetCurrentTime() : null;
             suggestion.ImportedResponderName = null;
+        }
+
+        if (suggestion.CommentsLocked != request.CommentsLocked)
+        {
+            changes.Add(request.CommentsLocked ? "comments locked" : "comments unlocked");
+            suggestion.CommentsLocked = request.CommentsLocked;
         }
 
         var oldTagIds = suggestion.Tags.Select(t => t.Id).Order().ToList();
@@ -705,7 +714,7 @@ public class SuggestionService
         if (changes.Count < 1)
             return SuggestionOperationResult.Ok(suggestion.Id);
 
-        suggestion.UpdatedAt = Now();
+        suggestion.UpdatedAt = GetCurrentTime();
 
         var description = string.Join("; ", changes);
         await database.AdminActions.AddAsync(new AdminAction($"Managed suggestion {suggestion.Id}", description)
@@ -735,7 +744,7 @@ public class SuggestionService
     /// </summary>
     public async Task UpdateTrendingScores(CancellationToken cancellationToken)
     {
-        var now = Now();
+        var now = GetCurrentTime();
         var cutoff = now - TrendingActivityWindow;
 
         // Keep this formula in sync with CalculateTrendingScore
@@ -802,7 +811,7 @@ public class SuggestionService
             CanManage(user)));
     }
 
-    private DateTime Now()
+    private DateTime GetCurrentTime()
     {
         return timeProvider.GetUtcNow().UtcDateTime;
     }
@@ -845,7 +854,7 @@ public class SuggestionService
         if (tags.Count != wanted.Count)
             return ([], SuggestionOperationResult.Invalid("Unknown tag selected"));
 
-        if (!allowAllTags && tags.Any(t => !t.UserSelectable))
+        if (!allowAllTags && tags.Any(t => !t.UserSelectable || t.IsPrivate))
             return ([], SuggestionOperationResult.Invalid("Selected tag can only be set by developers"));
 
         return (tags, null);
@@ -857,7 +866,7 @@ public class SuggestionService
 
         if (activity)
         {
-            var now = Now();
+            var now = GetCurrentTime();
             await query.ExecuteUpdateAsync(update => update
                 .SetProperty(s => s.VoteCount, s => s.Votes.Count)
                 .SetProperty(s => s.LastActivityAt, now));
@@ -876,7 +885,7 @@ public class SuggestionService
 
         if (activity)
         {
-            var now = Now();
+            var now = GetCurrentTime();
             await query.ExecuteUpdateAsync(update => update
                 .SetProperty(s => s.CommentCount, s => s.Comments.Count(c => !c.Deleted && !c.Hidden))
                 .SetProperty(s => s.LastActivityAt, now));
@@ -914,9 +923,25 @@ public class SuggestionService
             await database.SaveChangesAsync(cancellationToken);
         }
 
+        // Imported votes (from old site accounts that couldn't be matched) are moved rather than copied as there's
+        // no way to know if they overlap, and moving makes sure they are not counted multiple times if the
+        // duplicate status is changed back and forth
+        var importedVotes = await database.Suggestions.Where(s => s.Id == duplicateId)
+            .Select(s => s.ImportedVoteCount).SingleAsync(cancellationToken);
+
+        if (importedVotes > 0)
+        {
+            await database.Suggestions.Where(s => s.Id == duplicateId).ExecuteUpdateAsync(
+                update => update.SetProperty(s => s.ImportedVoteCount, 0), cancellationToken);
+            await database.Suggestions.Where(s => s.Id == originalId).ExecuteUpdateAsync(
+                update => update.SetProperty(s => s.ImportedVoteCount, s => s.ImportedVoteCount + importedVotes),
+                cancellationToken);
+        }
+
         await RecountVotes(originalId, false);
 
-        logger.LogInformation("Merged {Count} votes from duplicate suggestion {Duplicate} into {Original}",
-            toAdd.Count, duplicateId, originalId);
+        logger.LogInformation(
+            "Merged {Count} votes (and {Imported} imported votes) from duplicate suggestion {Duplicate} into " +
+            "{Original}", toAdd.Count, importedVotes, duplicateId, originalId);
     }
 }

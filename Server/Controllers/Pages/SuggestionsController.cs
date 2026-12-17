@@ -9,16 +9,13 @@ using System.Threading;
 using System.Threading.Tasks;
 using Authorization;
 using Filters;
-using Markdig;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Models;
 using Models.Suggestions;
 using Services;
-using Services.FiderImport;
 using Services.Suggestions;
 using Shared;
 using Shared.Models;
@@ -37,7 +34,6 @@ using Utilities;
 public partial class SuggestionsController : Controller
 {
     private const string ViewPrefix = "Suggestions/";
-    private const int ExcerptLength = 300;
     private const int MaxVotersShown = 12;
     private const int RoadmapColumnLimit = 50;
     private const int SimilarSuggestionsShown = 6;
@@ -101,8 +97,9 @@ public partial class SuggestionsController : Controller
                 Page = pageIndex,
             }, user, cancellationToken);
 
-            var voted = await GetViewerVotes(user, result.Items.Select(s => s.Id), cancellationToken);
-            var allTags = await GetAllTags(cancellationToken);
+            var voted = await SuggestionQueries.GetVotedSuggestions(database, user, result.Items.Select(s => s.Id),
+                cancellationToken);
+            var allTags = await GetVisibleTags(user, cancellationToken);
 
             var model = new SuggestionListModel
             {
@@ -170,7 +167,8 @@ public partial class SuggestionsController : Controller
                     PageSize = RoadmapColumnLimit,
                 }, user, cancellationToken);
 
-                var voted = await GetViewerVotes(user, result.Items.Select(s => s.Id), cancellationToken);
+                var voted = await SuggestionQueries.GetVotedSuggestions(database, user,
+                    result.Items.Select(s => s.Id), cancellationToken);
                 columns.Add((status, result.Items.Select(s => ToListItem(s, voted)).ToList(), result.TotalCount));
             }
 
@@ -239,10 +237,11 @@ public partial class SuggestionsController : Controller
             return await RenderPage(model, "_SuggestionNew", StatusCodeFor(result));
         }
 
-        var created = await database.Suggestions.AsNoTracking().Where(s => s.Id == result.ResourceId)
-            .Select(s => s.Slug).SingleAsync(cancellationToken);
+        var createdId = result.ResourceId!.Value;
+        var slug = await SuggestionQueries.GetSlug(database, createdId, cancellationToken) ??
+            SuggestionRoutes.FallbackSlug;
 
-        return SeeOther(SuggestionsBase + SuggestionRoutes.Suggestion(result.ResourceId!.Value, created));
+        return SeeOther(SuggestionsBase + SuggestionRoutes.Suggestion(createdId, slug));
     }
 
     [HttpPost("{id:long}/vote")]
@@ -299,7 +298,7 @@ public partial class SuggestionsController : Controller
     [HttpPost("{id:long}/manage")]
     public Task<IActionResult> Manage(long id, [FromForm] string? csrf, [FromForm] string? status,
         [FromForm] string? response, [FromForm] long? duplicateOf, [FromForm] List<long>? tags,
-        CancellationToken cancellationToken)
+        [FromForm] bool commentsLocked, CancellationToken cancellationToken)
     {
         return HandleSuggestionAction(id, csrf, null, user =>
         {
@@ -312,6 +311,7 @@ public partial class SuggestionsController : Controller
                 Status = parsedStatus.Value,
                 ResponseMarkdown = response,
                 DuplicateOfId = duplicateOf,
+                CommentsLocked = commentsLocked,
                 TagIds = tags ?? [],
             }, cancellationToken);
         }, cancellationToken);
@@ -321,7 +321,7 @@ public partial class SuggestionsController : Controller
     public async Task<IActionResult> EditComment(long commentId, [FromForm] string? csrf, [FromForm] string? text,
         CancellationToken cancellationToken)
     {
-        var suggestionId = await GetCommentSuggestion(commentId, cancellationToken);
+        var suggestionId = await SuggestionQueries.GetCommentSuggestionId(database, commentId, cancellationToken);
         if (suggestionId == null)
             return await RenderMessage(null, "Not found", "That comment doesn't exist", 404, cancellationToken);
 
@@ -334,7 +334,7 @@ public partial class SuggestionsController : Controller
     public async Task<IActionResult> DeleteComment(long commentId, [FromForm] string? csrf,
         CancellationToken cancellationToken)
     {
-        var suggestionId = await GetCommentSuggestion(commentId, cancellationToken);
+        var suggestionId = await SuggestionQueries.GetCommentSuggestionId(database, commentId, cancellationToken);
         if (suggestionId == null)
             return await RenderMessage(null, "Not found", "That comment doesn't exist", 404, cancellationToken);
 
@@ -347,7 +347,7 @@ public partial class SuggestionsController : Controller
     public async Task<IActionResult> React(long commentId, [FromForm] string? csrf, [FromForm] string? reaction,
         CancellationToken cancellationToken)
     {
-        var suggestionId = await GetCommentSuggestion(commentId, cancellationToken);
+        var suggestionId = await SuggestionQueries.GetCommentSuggestionId(database, commentId, cancellationToken);
         if (suggestionId == null)
             return await RenderMessage(null, "Not found", "That comment doesn't exist", 404, cancellationToken);
 
@@ -361,23 +361,26 @@ public partial class SuggestionsController : Controller
     }
 
     [HttpPost("report")]
-    public async Task<IActionResult> Report([FromForm] string? csrf, [FromForm] string? target,
-        [FromForm] long targetId, [FromForm] long suggestionId, [FromForm] string? reason,
+    public async Task<IActionResult> Report([FromForm] string? csrf, [FromForm] UserReportTarget? target,
+        [FromForm] long targetId, [FromForm] long suggestionId, [FromForm] UserReportReason? reason,
         [FromForm] string? details, CancellationToken cancellationToken)
     {
         var (user, error) = await CheckFormUser(csrf);
         if (user == null)
             return error!;
 
-        var parsedTarget = target == "comment" ? UserReportTarget.SuggestionComment : UserReportTarget.Suggestion;
-        if (!Enum.TryParse<UserReportReason>(reason, true, out var parsedReason) || !Enum.IsDefined(parsedReason))
-            parsedReason = UserReportReason.Other;
+        // Only suggestion content can be reported through this form
+        if (target is not (UserReportTarget.Suggestion or UserReportTarget.SuggestionComment))
+        {
+            return await RenderMessage(user, "Invalid report", "Unknown reported content type",
+                StatusCodes.Status400BadRequest, cancellationToken);
+        }
 
         var result = await reportCreator.Create(user, new CreateUserReportRequest
         {
-            Target = parsedTarget,
+            Target = target.Value,
             TargetId = targetId,
-            Reason = parsedReason,
+            Reason = reason ?? UserReportReason.Other,
             Details = (details ?? string.Empty).Truncate(4000),
         });
 
@@ -522,31 +525,10 @@ public partial class SuggestionsController : Controller
         };
     }
 
-    /// <summary>
-    ///   Creates a short plain text excerpt of a suggestion for the list views
-    /// </summary>
-    private static string CreateExcerpt(Suggestion suggestion)
-    {
-        var text = suggestion.RawMarkdown;
-
-        // Imported suggestions start with a notice, which is not useful in the excerpt
-        if (suggestion.ImportedAuthorName != null)
-        {
-            var notice = FiderImportText.ImportedAuthorNotice(suggestion.ImportedAuthorName);
-            if (text.StartsWith(notice, StringComparison.Ordinal))
-                text = text[notice.Length..];
-        }
-
-        // Media links would show up as weird text
-        text = MediaImage().Replace(text, string.Empty);
-
-        var plain = WhiteSpace().Replace(Markdown.ToPlainText(text), " ").Trim();
-        return plain.Length > ExcerptLength ? plain[..ExcerptLength].TrimEnd() + "…" : plain;
-    }
-
     private static SuggestionListItemView ToListItem(Suggestion suggestion, HashSet<long> voted)
     {
-        return new SuggestionListItemView(suggestion.Id, suggestion.Slug, suggestion.Title, CreateExcerpt(suggestion),
+        return new SuggestionListItemView(suggestion.Id, suggestion.Slug, suggestion.Title,
+            SuggestionExcerpts.Create(suggestion.RawMarkdown, suggestion.ImportedAuthorName),
             suggestion.TotalVotes, suggestion.CommentCount, suggestion.Status,
             suggestion.Tags.OrderBy(t => t.SortOrder).ThenBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
                 .Select(SuggestionTagView.From).ToList(),
@@ -555,9 +537,6 @@ public partial class SuggestionsController : Controller
 
     [GeneratedRegex(@"\s+")]
     private static partial Regex WhiteSpace();
-
-    [GeneratedRegex(@"!\[[^\]]*\]\(media:[^)]*\)")]
-    private static partial Regex MediaImage();
 
     private string RenderMarkdown(string? markdown)
     {
@@ -790,8 +769,8 @@ public partial class SuggestionsController : Controller
         if (returnTo != null && returnTo.StartsWith(SuggestionsBase, StringComparison.Ordinal))
             return SeeOther(returnTo);
 
-        var slug = await database.Suggestions.AsNoTracking().Where(s => s.Id == suggestionId).Select(s => s.Slug)
-            .FirstOrDefaultAsync(cancellationToken) ?? SuggestionRoutes.FallbackSlug;
+        var slug = await SuggestionQueries.GetSlug(database, suggestionId, cancellationToken) ??
+            SuggestionRoutes.FallbackSlug;
 
         // New comments are jumped to
         if (commentDraft != null && result.ResourceId != null)
@@ -818,31 +797,9 @@ public partial class SuggestionsController : Controller
         return await RenderPage(model, "_SuggestionPage", StatusCodeFor(result));
     }
 
-    private async Task<long?> GetCommentSuggestion(long commentId, CancellationToken cancellationToken)
+    private async Task<List<SuggestionTagView>> GetVisibleTags(User? user, CancellationToken cancellationToken)
     {
-        return await database.SuggestionComments.AsNoTracking().Where(c => c.Id == commentId)
-            .Select(c => (long?)c.SuggestionId).FirstOrDefaultAsync(cancellationToken);
-    }
-
-    private async Task<HashSet<long>> GetViewerVotes(User? user, IEnumerable<long> suggestionIds,
-        CancellationToken cancellationToken)
-    {
-        if (user == null)
-            return [];
-
-        var ids = suggestionIds.ToList();
-        var voted = await database.SuggestionVotes.AsNoTracking()
-            .Where(v => v.UserId == user.Id && ids.Contains(v.SuggestionId)).Select(v => v.SuggestionId)
-            .ToListAsync(cancellationToken);
-
-        return voted.ToHashSet();
-    }
-
-    private async Task<List<SuggestionTagView>> GetAllTags(CancellationToken cancellationToken)
-    {
-        var tags = await database.SuggestionTags.AsNoTracking().OrderBy(t => t.SortOrder).ThenBy(t => t.Name)
-            .ToListAsync(cancellationToken);
-
+        var tags = await SuggestionQueries.GetTags(database, user, cancellationToken);
         return tags.Select(SuggestionTagView.From).ToList();
     }
 
@@ -862,7 +819,7 @@ public partial class SuggestionsController : Controller
     private async Task<NewSuggestionModel> BuildNewSuggestionPage(User user, CancellationToken cancellationToken)
     {
         var settings = await suggestionService.GetSettings(cancellationToken);
-        var allTags = await GetAllTags(cancellationToken);
+        var allTags = await GetVisibleTags(user, cancellationToken);
 
         var model = new NewSuggestionModel
         {
@@ -879,7 +836,7 @@ public partial class SuggestionsController : Controller
         return model;
     }
 
-    private SuggestionAuthorView? AuthorView(User? user, string? importedName)
+    private SuggestionAuthorView? CreateAuthorView(User? user, string? importedName)
     {
         if (user != null)
         {
@@ -897,54 +854,13 @@ public partial class SuggestionsController : Controller
     private async Task<SuggestionPageModel?> BuildSuggestionPage(long id, User? user,
         CancellationToken cancellationToken)
     {
-        var suggestion = await SuggestionQueries.Visible(database, user).Include(s => s.Tags)
-            .Include(s => s.Author).Include(s => s.RespondedBy).Include(s => s.DuplicateOf)
-            .AsSplitQuery()
-            .FirstOrDefaultAsync(s => s.Id == id, cancellationToken);
-
-        if (suggestion == null)
+        var data = await SuggestionQueries.LoadPage(database, id, user, MaxVotersShown, cancellationToken);
+        if (data == null)
             return null;
 
+        var suggestion = data.Suggestion;
         var manager = SuggestionService.CanManage(user);
         var participant = SuggestionService.CanParticipate(user);
-
-        var commentQuery = database.SuggestionComments.AsNoTracking()
-            .Where(c => c.SuggestionId == id && !c.Deleted);
-        if (!manager)
-            commentQuery = commentQuery.Where(c => !c.Hidden);
-
-        var comments = await commentQuery.Include(c => c.Author).OrderBy(c => c.CreatedAt).ThenBy(c => c.Id)
-            .ToListAsync(cancellationToken);
-
-        var commentIds = comments.Select(c => c.Id).ToList();
-        var reactionCounts = await database.SuggestionCommentReactions.AsNoTracking()
-            .Where(r => commentIds.Contains(r.CommentId))
-            .GroupBy(r => new { r.CommentId, r.Reaction })
-            .Select(g => new { g.Key.CommentId, g.Key.Reaction, Count = g.Count() })
-            .ToListAsync(cancellationToken);
-
-        var viewerReactions = new HashSet<(long, CommentReaction)>();
-        bool voted = false;
-        bool subscribed = false;
-
-        if (user != null)
-        {
-            var reactions = await database.SuggestionCommentReactions.AsNoTracking()
-                .Where(r => r.UserId == user.Id && commentIds.Contains(r.CommentId))
-                .Select(r => new { r.CommentId, r.Reaction }).ToListAsync(cancellationToken);
-            foreach (var reaction in reactions)
-                viewerReactions.Add((reaction.CommentId, reaction.Reaction));
-
-            voted = await database.SuggestionVotes.AnyAsync(v => v.SuggestionId == id && v.UserId == user.Id,
-                cancellationToken);
-            subscribed = await database.SuggestionSubscriptions.AnyAsync(s =>
-                s.SuggestionId == id && s.UserId == user.Id, cancellationToken);
-        }
-
-        var voters = await database.SuggestionVotes.AsNoTracking().Where(v => v.SuggestionId == id)
-            .OrderByDescending(v => v.CreatedAt).Take(MaxVotersShown).Include(v => v.User)
-            .ToListAsync(cancellationToken);
-
         var isAuthor = user != null && suggestion.AuthorId == user.Id;
 
         var model = new SuggestionPageModel
@@ -957,12 +873,14 @@ public partial class SuggestionsController : Controller
             Tags = suggestion.Tags.OrderBy(t => t.SortOrder).ThenBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
                 .Select(SuggestionTagView.From).ToList(),
             TotalVotes = suggestion.TotalVotes,
-            Author = AuthorView(suggestion.Author, suggestion.ImportedAuthorName),
+            Author = CreateAuthorView(suggestion.Author, suggestion.ImportedAuthorName),
             CreatedAt = suggestion.CreatedAt,
             EditedAt = suggestion.EditedAt,
-            Voted = voted,
+            Voted = data.ViewerVoted,
             CanVote = SuggestionService.CanVoteOn(suggestion.Status),
-            Subscribed = subscribed,
+            Subscribed = data.ViewerSubscribed,
+            CommentsLocked = suggestion.CommentsLocked,
+            CanComment = participant && (!suggestion.CommentsLocked || manager),
             CanEdit = manager || (isAuthor && participant),
             CanDelete = manager || (isAuthor && participant),
             Hidden = suggestion.Hidden,
@@ -971,21 +889,21 @@ public partial class SuggestionsController : Controller
                 null :
                 RenderMarkdown(suggestion.ResponseMarkdown),
             ResponseMarkdown = manager ? suggestion.ResponseMarkdown : null,
-            Responder = AuthorView(suggestion.RespondedBy, suggestion.ImportedResponderName),
+            Responder = CreateAuthorView(suggestion.RespondedBy, suggestion.ImportedResponderName),
             RespondedAt = suggestion.RespondedAt,
             DuplicateOfId = suggestion.DuplicateOfId,
             DuplicateOfTitle = suggestion.DuplicateOf?.Title,
             DuplicateOfUrl = suggestion.DuplicateOf != null ?
                 SuggestionsBase + SuggestionRoutes.Suggestion(suggestion.DuplicateOf.Id, suggestion.DuplicateOf.Slug) :
                 null,
-            Voters = voters.Select(v => AuthorView(v.User, null)!).ToList(),
-            Comments = comments.Select(c =>
+            Voters = data.RecentVoters.Select(v => CreateAuthorView(v, null)!).ToList(),
+            Comments = data.Comments.Select(c =>
             {
                 var canEdit = manager || (user != null && c.AuthorId == user.Id && participant);
                 return new SuggestionCommentView
                 {
                     Id = c.Id,
-                    Author = AuthorView(c.Author, c.ImportedAuthorName),
+                    Author = CreateAuthorView(c.Author, c.ImportedAuthorName),
                     CreatedAt = c.CreatedAt,
                     EditedAt = c.EditedAt,
                     Html = RenderMarkdown(c.RawMarkdown),
@@ -993,16 +911,17 @@ public partial class SuggestionsController : Controller
                     CanEdit = canEdit,
                     CanDelete = canEdit,
                     Hidden = c.Hidden,
-                    Reactions = reactionCounts.Where(r => r.CommentId == c.Id).OrderBy(r => r.Reaction)
-                        .Select(r => new SuggestionReactionView(r.Reaction, r.Count,
-                            viewerReactions.Contains((c.Id, r.Reaction)))).ToList(),
+                    Reactions = data.ReactionCounts.Where(r => r.Key.CommentId == c.Id)
+                        .OrderBy(r => r.Key.Reaction)
+                        .Select(r => new SuggestionReactionView(r.Key.Reaction, r.Value,
+                            data.ViewerReactions.Contains((c.Id, r.Key.Reaction)))).ToList(),
                 };
             }).ToList(),
-            AllTags = manager ? await GetAllTags(cancellationToken) : [],
+            AllTags = manager ? await GetVisibleTags(user, cancellationToken) : [],
         };
 
         await PrepareLayout(model, user, suggestion.Title, cancellationToken);
-        model.Description = CreateExcerpt(suggestion);
+        model.Description = SuggestionExcerpts.Create(suggestion.RawMarkdown, suggestion.ImportedAuthorName);
         model.CanonicalUrl = model.PageUrl;
         model.NoIndex = suggestion.Hidden;
         return model;
