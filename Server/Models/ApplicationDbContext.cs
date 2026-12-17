@@ -10,6 +10,7 @@ using Emails;
 using Enums;
 using Mailboxes;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Pages;
 using Services;
 using Shared;
@@ -172,6 +173,18 @@ public class ApplicationDbContext : DbContext
     public IModelUpdateNotificationSender? AutoSendNotifications { get; set; }
 
     public bool SuppressModerationJournal { get; set; }
+
+    /// <summary>
+    ///   Applies the warning configuration shared by all registrations of this context. This can't be done in
+    ///   OnConfiguring as that is not allowed with context pooling.
+    /// </summary>
+    public static DbContextOptionsBuilder ConfigureWarnings(DbContextOptionsBuilder optionsBuilder)
+    {
+        // NpgsqlTsVector implements IReadOnlyList<Lexeme>, so EF considers the generated full text search columns
+        // to be accidental scalar mappings of collections. They are intentionally single tsvector columns.
+        return optionsBuilder.ConfigureWarnings(warnings =>
+            warnings.Ignore(CoreEventId.AccidentalScalarCollection));
+    }
 
     public override int SaveChanges()
     {

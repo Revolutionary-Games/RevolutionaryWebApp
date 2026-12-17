@@ -233,6 +233,7 @@ public class Startup
         {
             opts.UseSnakeCaseNamingConvention();
             opts.UseNpgsql(Configuration.GetConnectionString("WebApiConnection"));
+            ApplicationDbContext.ConfigureWarnings(opts);
 
 #if DEBUG
             opts.EnableSensitiveDataLogging();
@@ -245,6 +246,7 @@ public class Startup
         {
             opts.UseSnakeCaseNamingConvention();
             opts.UseNpgsql(Configuration.GetConnectionString("WebApiConnection"));
+            ApplicationDbContext.ConfigureWarnings(opts);
 
 #if DEBUG
             opts.EnableSensitiveDataLogging();
