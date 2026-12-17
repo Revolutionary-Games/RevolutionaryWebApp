@@ -40,7 +40,8 @@ services:
     # These are derived from the .env values, so they don't need to be set there
     environment:
       BaseUrl: https://${SITE_DOMAIN:?SITE_DOMAIN must be set in .env}/
-      AllowedHosts: ${SITE_DOMAIN}
+      AllowedHosts: "${SITE_DOMAIN};${SUGGESTIONS_DOMAIN:-}"
+      Suggestions__Domain: ${SUGGESTIONS_DOMAIN:-}
       ConnectionStrings__WebApiConnection: "User ID=revolutionarywebapp;Password=${POSTGRES_PASSWORD};Server=db;Port=5432;Database=revolutionarywebapp;Pooling=true;"
       ConnectionStrings__KeyDBConnection: "User ID=revolutionarywebapp;Password=${POSTGRES_PASSWORD};Server=db;Port=5432;Database=revolutionarywebapp_keys;Pooling=true;"
       ConnectionStrings__RedisSharedState: "redis:6379,password=${REDIS_PASSWORD}"
@@ -66,6 +67,7 @@ services:
     restart: unless-stopped
     environment:
       SITE_DOMAIN: ${SITE_DOMAIN}
+      SUGGESTIONS_DOMAIN: ${SUGGESTIONS_DOMAIN:-}
       BACKEND: web:5000
     ports:
       - "80:80"

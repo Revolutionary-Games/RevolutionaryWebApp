@@ -1,0 +1,425 @@
+@page "/admin/suggestions"
+@using RevolutionaryWebApp.Shared
+@using RevolutionaryWebApp.Shared.Models.Enums
+@using RevolutionaryWebApp.Shared.Models.Suggestions
+@inject HttpClient Http
+
+<AccessLimited RequiredAccess="GroupType.Admin" RedirectOnInsufficientPermission="@true">
+
+    <h3>Suggestions Configuration</h3>
+
+    <p>
+        Configuration of the suggestions site. Changes are visible to visitors that are not logged in within a few
+        minutes as the pages are cached.
+    </p>
+
+    <h4>Texts</h4>
+    <StatusMessageShower Message="@settingsMessage" Type="@settingsMessageType"
+                         OnClosed="@(() => settingsMessage = null)"/>
+
+    @if (settings == null)
+    {
+        @if (settingsMessage == null)
+        {
+            <div class="spinner-border text-primary" role="status">
+                <span class="visually-hidden">Loading...</span>
+            </div>
+        }
+    }
+    else
+    {
+        <div class="row">
+            <div class="col-xl-6 mb-3">
+                <label class="form-label" for="suggestion-sidebar">Sidebar text (welcome message and rules)</label>
+                <CommentEditor Id="suggestion-sidebar" Rows="12" ShowToolbar="@true"
+                               @bind-Value="settings.SidebarMarkdown" Label="Sidebar text"
+                               Placeholder="Shown on the left side of all suggestion pages (Markdown)"/>
+            </div>
+            <div class="col-xl-6 mb-3">
+                <p class="form-label">Preview</p>
+                <MarkdownRenderer MarkdownText="@settings.SidebarMarkdown" Class="border rounded p-2"/>
+            </div>
+            <div class="col-xl-6 mb-3">
+                <label class="form-label" for="suggestion-roadmap">Roadmap page introduction</label>
+                <CommentEditor Id="suggestion-roadmap" Rows="8" ShowToolbar="@true"
+                               @bind-Value="settings.RoadmapIntroMarkdown" Label="Roadmap introduction"
+                               Placeholder="Shown at the top of the roadmap page, for example a link to the main roadmap (Markdown)"/>
+            </div>
+            <div class="col-xl-6 mb-3">
+                <p class="form-label">Preview</p>
+                <MarkdownRenderer MarkdownText="@settings.RoadmapIntroMarkdown" Class="border rounded p-2"/>
+            </div>
+            <div class="col-12 mb-3">
+                <label class="form-label" for="suggestion-hint">Placeholder text for new suggestion descriptions</label>
+                <input id="suggestion-hint" class="form-control" @bind="settings.NewSuggestionHint" maxlength="1000"/>
+            </div>
+        </div>
+
+        <Button ButtonStyle="primary" Enabled="@(!savingSettings)" Spinner="@savingSettings"
+                OnPressed="@SaveSettings">Save texts</Button>
+    }
+
+    <h4 class="mt-4">Tags</h4>
+    <p>
+        Tags can be used to categorize suggestions. Users can select the "user selectable" tags when posting a
+        suggestion, developers can set any tags.
+    </p>
+
+    <StatusMessageShower Message="@tagMessage" Type="@tagMessageType" OnClosed="@(() => tagMessage = null)"/>
+
+    @if (tags == null)
+    {
+        @if (tagMessage == null)
+        {
+            <div class="spinner-border text-primary" role="status">
+                <span class="visually-hidden">Loading...</span>
+            </div>
+        }
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-striped align-middle">
+                <thead>
+                <tr>
+                    <th scope="col">Name</th>
+                    <th scope="col">Slug</th>
+                    <th scope="col">Colour</th>
+                    <th scope="col">Sort order</th>
+                    <th scope="col">User selectable</th>
+                    <th scope="col">Suggestions</th>
+                    <th scope="col">Actions</th>
+                </tr>
+                </thead>
+                <tbody>
+                @foreach (var tag in tags)
+                {
+                    <tr @key="tag.Id">
+                        @if (editedTag != null && editedTag.Id == tag.Id)
+                        {
+                            <td>
+                                <input class="form-control form-control-sm" @bind="editedTag.Name"
+                                       aria-label="Name" maxlength="50"/>
+                            </td>
+                            <td>
+                                <input class="form-control form-control-sm" @bind="editedTag.Slug"
+                                       aria-label="Slug" maxlength="50"/>
+                            </td>
+                            <td>
+                                <input type="color" class="form-control form-control-color" aria-label="Colour"
+                                       value="@("#" + editedTag.Color)"
+                                       @onchange="@(e => editedTag.Color = e.Value?.ToString()?.TrimStart('#') ?? editedTag.Color)"/>
+                            </td>
+                            <td>
+                                <input type="number" class="form-control form-control-sm" style="max-width: 6em"
+                                       @bind="editedTag.SortOrder" aria-label="Sort order"/>
+                            </td>
+                            <td>
+                                <input type="checkbox" class="form-check-input" @bind="editedTag.UserSelectable"
+                                       aria-label="User selectable"/>
+                            </td>
+                            <td>@tag.UsageCount</td>
+                            <td class="text-nowrap">
+                                <Button ButtonStyle="primary" Small="@true" Enabled="@(!processingTag)"
+                                        Spinner="@processingTag" OnPressed="@SaveEditedTag">Save</Button>
+                                <Button ButtonStyle="secondary" Small="@true" Enabled="@(!processingTag)"
+                                        OnPressed="@(() => editedTag = null)">Cancel</Button>
+                            </td>
+                        }
+                        else
+                        {
+                            <td>
+                                <span class="d-inline-block rounded-circle me-1"
+                                      style="width: 0.7em; height: 0.7em; background-color: #@tag.Color"></span>
+                                @tag.Name
+                            </td>
+                            <td><code>@tag.Slug</code></td>
+                            <td><code>#@tag.Color</code></td>
+                            <td>@tag.SortOrder</td>
+                            <td>@(tag.UserSelectable ? "Yes" : "No")</td>
+                            <td>@tag.UsageCount</td>
+                            <td class="text-nowrap">
+                                <Button ButtonStyle="secondary" Small="@true" Enabled="@(!processingTag)"
+                                        OnPressed="@(() => StartEdit(tag))">Edit</Button>
+                                <Button ButtonStyle="danger" Small="@true" Enabled="@(!processingTag)"
+                                        OnPressed="@(() => VerifyDeleteTag(tag))">Delete</Button>
+                            </td>
+                        }
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+
+        @if (newTag == null)
+        {
+            <Button ButtonStyle="success" OnPressed="@StartNewTag">New tag</Button>
+        }
+        else
+        {
+            <div class="card card-body mb-3">
+                <h5>New tag</h5>
+                <div class="row g-2">
+                    <div class="col-md-4">
+                        <label class="form-label" for="new-tag-name">Name</label>
+                        <input id="new-tag-name" class="form-control" @bind="newTag.Name" maxlength="50"/>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label" for="new-tag-slug">Slug (optional)</label>
+                        <input id="new-tag-slug" class="form-control" @bind="newTag.Slug" maxlength="50"/>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label" for="new-tag-color">Colour</label>
+                        <input id="new-tag-color" type="color" class="form-control form-control-color"
+                               value="@("#" + newTag.Color)"
+                               @onchange="@(e => newTag.Color = e.Value?.ToString()?.TrimStart('#') ?? newTag.Color)"/>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label" for="new-tag-order">Sort order</label>
+                        <input id="new-tag-order" type="number" class="form-control" @bind="newTag.SortOrder"/>
+                    </div>
+                    <div class="col-12">
+                        <div class="form-check">
+                            <input id="new-tag-selectable" type="checkbox" class="form-check-input"
+                                   @bind="newTag.UserSelectable"/>
+                            <label class="form-check-label" for="new-tag-selectable">User selectable</label>
+                        </div>
+                    </div>
+                </div>
+                <div class="mt-2">
+                    <Button ButtonStyle="primary" Enabled="@(!processingTag && !string.IsNullOrWhiteSpace(newTag.Name))"
+                            Spinner="@processingTag" OnPressed="@CreateTag">Create</Button>
+                    <Button ButtonStyle="secondary" Enabled="@(!processingTag)"
+                            OnPressed="@(() => newTag = null)">Cancel</Button>
+                </div>
+            </div>
+        }
+    }
+
+    <DevCenterTitle>Suggestions Configuration</DevCenterTitle>
+
+</AccessLimited>
+
+@code {
+    private SuggestionSettingsDTO? settings;
+    private bool savingSettings;
+    private string? settingsMessage;
+    private SiteNoticeType settingsMessageType = SiteNoticeType.Danger;
+
+    private List<SuggestionTagDTO>? tags;
+    private SuggestionTagDTO? editedTag;
+    private SuggestionTagDTO? newTag;
+    private bool processingTag;
+    private string? tagMessage;
+    private SiteNoticeType tagMessageType = SiteNoticeType.Danger;
+
+    [CascadingParameter]
+    public IModalService Modal { get; set; } = null!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await base.OnInitializedAsync();
+
+        try
+        {
+            settings = await Http.GetFromJsonAsync<SuggestionSettingsDTO>("api/v1/SuggestionConfiguration/settings");
+        }
+        catch (Exception e)
+        {
+            settingsMessage = $"Failed to load settings: {e.Message}";
+            settingsMessageType = SiteNoticeType.Danger;
+        }
+
+        await FetchTags();
+    }
+
+    private async Task FetchTags()
+    {
+        try
+        {
+            tags = await Http.GetFromJsonAsync<List<SuggestionTagDTO>>("api/v1/SuggestionConfiguration/tags");
+        }
+        catch (Exception e)
+        {
+            tagMessage = $"Failed to load tags: {e.Message}";
+            tagMessageType = SiteNoticeType.Danger;
+        }
+    }
+
+    private async Task SaveSettings()
+    {
+        if (settings == null)
+            return;
+
+        savingSettings = true;
+        settingsMessage = null;
+
+        try
+        {
+            using var response = await Http.PutAsJsonAsync("api/v1/SuggestionConfiguration/settings", settings);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                settingsMessage = $"Error, server responded with: {await response.Content.ReadAsStringAsync()}, " +
+                    response.StatusCode;
+                settingsMessageType = SiteNoticeType.Danger;
+                return;
+            }
+
+            settingsMessage = "Texts saved";
+            settingsMessageType = SiteNoticeType.Success;
+        }
+        catch (Exception e)
+        {
+            settingsMessage = $"Network request failed: {e.Message}";
+            settingsMessageType = SiteNoticeType.Danger;
+        }
+        finally
+        {
+            savingSettings = false;
+        }
+    }
+
+    private void StartNewTag()
+    {
+        tagMessage = null;
+        newTag = new SuggestionTagDTO
+        {
+            SortOrder = tags is { Count: > 0 } ? tags.Max(t => t.SortOrder) + 1 : 0,
+        };
+    }
+
+    private void StartEdit(SuggestionTagDTO tag)
+    {
+        tagMessage = null;
+
+        // Edit a copy so that cancelling doesn't leave changes behind
+        editedTag = new SuggestionTagDTO
+        {
+            Id = tag.Id,
+            Name = tag.Name,
+            Slug = tag.Slug,
+            Color = tag.Color,
+            SortOrder = tag.SortOrder,
+            UserSelectable = tag.UserSelectable,
+        };
+    }
+
+    private async Task CreateTag()
+    {
+        if (newTag == null)
+            return;
+
+        processingTag = true;
+        tagMessage = null;
+
+        try
+        {
+            using var response = await Http.PostAsJsonAsync("api/v1/SuggestionConfiguration/tags", newTag);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                tagMessage = $"Error, server responded with: {await response.Content.ReadAsStringAsync()}, " +
+                    response.StatusCode;
+                tagMessageType = SiteNoticeType.Danger;
+                return;
+            }
+
+            tagMessage = $"Tag \"{newTag.Name}\" created";
+            tagMessageType = SiteNoticeType.Success;
+            newTag = null;
+            await FetchTags();
+        }
+        catch (Exception e)
+        {
+            tagMessage = $"Network request failed: {e.Message}";
+            tagMessageType = SiteNoticeType.Danger;
+        }
+        finally
+        {
+            processingTag = false;
+        }
+    }
+
+    private async Task SaveEditedTag()
+    {
+        if (editedTag == null)
+            return;
+
+        processingTag = true;
+        tagMessage = null;
+
+        try
+        {
+            using var response = await Http.PutAsJsonAsync($"api/v1/SuggestionConfiguration/tags/{editedTag.Id}",
+                editedTag);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                tagMessage = $"Error, server responded with: {await response.Content.ReadAsStringAsync()}, " +
+                    response.StatusCode;
+                tagMessageType = SiteNoticeType.Danger;
+                return;
+            }
+
+            tagMessage = "Tag saved";
+            tagMessageType = SiteNoticeType.Success;
+            editedTag = null;
+            await FetchTags();
+        }
+        catch (Exception e)
+        {
+            tagMessage = $"Network request failed: {e.Message}";
+            tagMessageType = SiteNoticeType.Danger;
+        }
+        finally
+        {
+            processingTag = false;
+        }
+    }
+
+    private async Task VerifyDeleteTag(SuggestionTagDTO tag)
+    {
+        var parameters = new ModalParameters
+        {
+            { nameof(ConfirmDelete.Name), $"tag {tag.Name} (removed from {tag.UsageCount} suggestions)" },
+        };
+        var modal = Modal.Show<ConfirmDelete>("Delete tag?", parameters);
+        var result = await modal.Result;
+
+        if (!result.Cancelled)
+            await DeleteTag(tag);
+    }
+
+    private async Task DeleteTag(SuggestionTagDTO tag)
+    {
+        processingTag = true;
+        tagMessage = null;
+
+        try
+        {
+            using var response = await Http.DeleteAsync($"api/v1/SuggestionConfiguration/tags/{tag.Id}");
+
+            if (!response.IsSuccessStatusCode)
+            {
+                tagMessage = $"Error, server responded with: {await response.Content.ReadAsStringAsync()}, " +
+                    response.StatusCode;
+                tagMessageType = SiteNoticeType.Danger;
+                return;
+            }
+
+            tagMessage = $"Tag \"{tag.Name}\" deleted";
+            tagMessageType = SiteNoticeType.Success;
+            await FetchTags();
+        }
+        catch (Exception e)
+        {
+            tagMessage = $"Network request failed: {e.Message}";
+            tagMessageType = SiteNoticeType.Danger;
+        }
+        finally
+        {
+            processingTag = false;
+        }
+    }
+}

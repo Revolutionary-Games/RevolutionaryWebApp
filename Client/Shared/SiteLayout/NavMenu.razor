@@ -1,4 +1,7 @@
 ﻿@using RevolutionaryWebApp.Shared.Models.Enums
+@using RevolutionaryWebApp.Client.Services
+@implements IDisposable
+@inject SiteLinks SiteLinks
 <div class="top-row ps-3 navbar navbar-dark">
     <!-- TODO: make the site part name appear here -->
     <a class="navbar-brand" href="">RevolutionaryWebApp</a>
@@ -45,6 +48,12 @@
             <NavLink id="leftFilesButton" class="nav-link" href="files">
                 <i class="fa-solid fa-box-archive nav-icon"></i> Files
             </NavLink>
+        </li>
+        <li class="nav-item px-3">
+            @* The suggestions site is server rendered, so this always does a full page load *@
+            <a id="leftSuggestionsButton" class="nav-link" href="@SiteLinks.SuggestionsUrl">
+                <i class="fa-solid fa-lightbulb nav-icon"></i> Suggestions
+            </a>
         </li>
         <li class="nav-item px-3">
             <NavLink id="leftTranslationsButton" class="nav-link" href="translations">
@@ -171,9 +180,24 @@
 
     private string? NavMenuCssClass => collapseNavMenu ? "collapse" : null;
 
+    public void Dispose()
+    {
+        SiteLinks.OnLinksChanged -= OnLinksChanged;
+    }
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        SiteLinks.OnLinksChanged += OnLinksChanged;
+    }
+
     private void ToggleNavMenu()
     {
         collapseNavMenu = !collapseNavMenu;
     }
 
+    private void OnLinksChanged(object? sender, EventArgs e)
+    {
+        InvokeAsync(StateHasChanged);
+    }
 }

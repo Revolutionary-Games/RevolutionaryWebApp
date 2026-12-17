@@ -12,6 +12,7 @@ using DevCenterCommunication.Utilities;
 using Hangfire;
 using Jobs;
 using Jobs.Pages;
+using Jobs.Suggestions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Models;
@@ -348,6 +349,24 @@ public class ModerationService
                 .FirstOrDefaultAsync(item => item.Id == report.TargetId);
             comment?.Deleted = true;
         }
+        else if (report.Target == UserReportTarget.Suggestion)
+        {
+            var suggestion = await database.Suggestions.FirstOrDefaultAsync(item => item.Id == report.TargetId);
+            if (suggestion != null)
+            {
+                suggestion.Deleted = true;
+                QueueSuggestionRecount([suggestion.Id]);
+            }
+        }
+        else if (report.Target == UserReportTarget.SuggestionComment)
+        {
+            var comment = await database.SuggestionComments.FirstOrDefaultAsync(item => item.Id == report.TargetId);
+            if (comment != null)
+            {
+                comment.Deleted = true;
+                QueueSuggestionRecount([comment.SuggestionId]);
+            }
+        }
         else if (report.Target == UserReportTarget.TranslationChange)
         {
             var change = await database.TranslationChanges.IgnoreQueryFilters()
@@ -452,6 +471,48 @@ public class ModerationService
         return skipped;
     }
 
+    /// <summary>
+    ///   Removes suggestions, suggestion comments, votes and reactions made by a user after the cutoff
+    /// </summary>
+    private async Task PurgeSuggestionActivity(User target, DateTime cutoff)
+    {
+        var affected = new HashSet<long>();
+
+        foreach (var suggestion in await database.Suggestions
+                     .Where(item => item.AuthorId == target.Id && item.CreatedAt >= cutoff).ToListAsync())
+        {
+            suggestion.Deleted = true;
+            affected.Add(suggestion.Id);
+        }
+
+        foreach (var comment in await database.SuggestionComments
+                     .Where(item => item.AuthorId == target.Id && item.CreatedAt >= cutoff).ToListAsync())
+        {
+            comment.Deleted = true;
+            affected.Add(comment.SuggestionId);
+        }
+
+        var votes = await database.SuggestionVotes.Where(item => item.UserId == target.Id &&
+            item.CreatedAt >= cutoff).ToListAsync();
+        database.SuggestionVotes.RemoveRange(votes);
+        affected.UnionWith(votes.Select(vote => vote.SuggestionId));
+
+        database.SuggestionCommentReactions.RemoveRange(await database.SuggestionCommentReactions
+            .Where(item => item.UserId == target.Id && item.CreatedAt >= cutoff).ToListAsync());
+
+        QueueSuggestionRecount(affected.ToArray());
+    }
+
+    private void QueueSuggestionRecount(long[] suggestionIds)
+    {
+        if (suggestionIds.Length < 1)
+            return;
+
+        // The recount runs after this transaction (and recounting is safe to do even if this doesn't commit)
+        jobs.Schedule<RecountSuggestionCountersJob>(job => job.Execute(suggestionIds, CancellationToken.None),
+            TimeSpan.FromSeconds(30));
+    }
+
     private async Task<int> PurgeActivity(User? actor, User target, DateTime cutoff)
     {
         database.SuppressModerationJournal = true;
@@ -464,6 +525,8 @@ public class ModerationService
         {
             comment.Deleted = true;
         }
+
+        await PurgeSuggestionActivity(target, cutoff);
 
         foreach (var suggestion in await database.TranslationSuggestions.IgnoreQueryFilters()
                      .Where(item => item.AuthorUserId == target.Id && item.CreatedAt >= cutoff).ToListAsync())

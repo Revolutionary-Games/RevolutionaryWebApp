@@ -6,6 +6,9 @@
 #
 # The following environment variables are used (with the defaults after ":"):
 # - SITE_DOMAIN: the domain to serve the site on, for example "dev.example.com" (required)
+# - SUGGESTIONS_DOMAIN: optional separate domain for the suggestions site, for example
+#   "suggestions.example.com". It is served by the same backend (which routes requests based on the host), so this
+#   needs to match the Suggestions:Domain setting of the app. Leave empty when not used.
 # - WEB_ROOT: folder with the published client files (the server's wwwroot folder)
 # - BACKEND: address of the RevolutionaryWebApp server
 #
@@ -99,7 +102,7 @@
     header_down Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
 }
 
-{$SITE_DOMAIN} {
+{$SITE_DOMAIN} {$SUGGESTIONS_DOMAIN} {
     import body_limits
     import default_caching
 

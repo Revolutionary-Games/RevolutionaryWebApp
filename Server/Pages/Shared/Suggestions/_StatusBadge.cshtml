@@ -1,0 +1,3 @@
+@using RevolutionaryWebApp.Shared.Models.Enums
+@model RevolutionaryWebApp.Shared.Models.Enums.SuggestionStatus
+<span class="sg-status sg-status-@Model.GetSlug()">@Model.GetDisplayName()</span>

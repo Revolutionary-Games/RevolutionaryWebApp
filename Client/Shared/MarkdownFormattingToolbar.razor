@@ -1,0 +1,58 @@
+@using RevolutionaryWebApp.Shared.Utilities
+<div class="d-flex flex-wrap gap-1 mb-1" role="toolbar" aria-label="Formatting">
+    <div class="btn-group btn-group-sm" role="group" aria-label="Text style">
+        <Button ButtonStyle="outline-secondary" Small="@true" title="Bold" aria-label="Bold" Enabled="@Enabled"
+                OnPressed="@(() => OnFormat.InvokeAsync(MarkdownFormat.Bold))">
+            <span class="fa-solid fa-bold" aria-hidden="true"></span>
+        </Button>
+        <Button ButtonStyle="outline-secondary" Small="@true" title="Italic" aria-label="Italic" Enabled="@Enabled"
+                OnPressed="@(() => OnFormat.InvokeAsync(MarkdownFormat.Italic))">
+            <span class="fa-solid fa-italic" aria-hidden="true"></span>
+        </Button>
+        <Button ButtonStyle="outline-secondary" Small="@true" title="Strikethrough" aria-label="Strikethrough"
+                Enabled="@Enabled" OnPressed="@(() => OnFormat.InvokeAsync(MarkdownFormat.Strikethrough))">
+            <span class="fa-solid fa-strikethrough" aria-hidden="true"></span>
+        </Button>
+        <Button ButtonStyle="outline-secondary" Small="@true" title="Inline code or code block" aria-label="Code"
+                Enabled="@Enabled" OnPressed="@(() => OnFormat.InvokeAsync(MarkdownFormat.Code))">
+            <span class="fa-solid fa-code" aria-hidden="true"></span>
+        </Button>
+    </div>
+    <div class="btn-group btn-group-sm" role="group" aria-label="Blocks">
+        <Button ButtonStyle="outline-secondary" Small="@true" title="Heading" aria-label="Heading" Enabled="@Enabled"
+                OnPressed="@(() => OnFormat.InvokeAsync(MarkdownFormat.Heading))">
+            <span class="fa-solid fa-heading" aria-hidden="true"></span>
+        </Button>
+        <Button ButtonStyle="outline-secondary" Small="@true" title="Quote" aria-label="Quote" Enabled="@Enabled"
+                OnPressed="@(() => OnFormat.InvokeAsync(MarkdownFormat.Quote))">
+            <span class="fa-solid fa-quote-right" aria-hidden="true"></span>
+        </Button>
+        <Button ButtonStyle="outline-secondary" Small="@true" title="Bulleted list" aria-label="Bulleted list"
+                Enabled="@Enabled" OnPressed="@(() => OnFormat.InvokeAsync(MarkdownFormat.BulletList))">
+            <span class="fa-solid fa-list-ul" aria-hidden="true"></span>
+        </Button>
+        <Button ButtonStyle="outline-secondary" Small="@true" title="Numbered list" aria-label="Numbered list"
+                Enabled="@Enabled" OnPressed="@(() => OnFormat.InvokeAsync(MarkdownFormat.NumberedList))">
+            <span class="fa-solid fa-list-ol" aria-hidden="true"></span>
+        </Button>
+        <Button ButtonStyle="outline-secondary" Small="@true" title="Link" aria-label="Link" Enabled="@Enabled"
+                OnPressed="@(() => OnFormat.InvokeAsync(MarkdownFormat.Link))">
+            <span class="fa-solid fa-link" aria-hidden="true"></span>
+        </Button>
+    </div>
+    @ChildContent
+</div>
+
+@code {
+    [Parameter]
+    public EventCallback<MarkdownFormat> OnFormat { get; set; }
+
+    [Parameter]
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>
+    ///   Extra toolbar items (for example an image upload button)
+    /// </summary>
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+}

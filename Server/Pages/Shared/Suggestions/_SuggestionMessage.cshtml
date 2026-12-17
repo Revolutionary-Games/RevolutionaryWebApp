@@ -1,0 +1,9 @@
+@model RevolutionaryWebApp.Server.Controllers.Pages.Suggestions.SuggestionMessageModel
+@{
+    Layout = "Suggestions/_SuggestionsLayout";
+}
+<section class="sg-panel">
+    <h1>@Model.Heading</h1>
+    <p>@Model.Message</p>
+    <p><a href="@Model.SuggestionsBase">Back to all suggestions</a></p>
+</section>

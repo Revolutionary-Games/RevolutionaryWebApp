@@ -399,6 +399,7 @@ public class UserReportsControllerTests
             Substitute.For<IHubContext<NotificationsHub, INotifications>>());
         return new UserReportsController(database, new ModerationService(database, configuration, sessions,
                 Substitute.For<IBackgroundJobClient>()), sessions,
+            new UserReportCreator(database, NullLogger<UserReportCreator>.Instance),
             NullLogger<UserReportsController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = Context(actor) },

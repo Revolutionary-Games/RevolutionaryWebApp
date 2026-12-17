@@ -1,8 +1,7 @@
 namespace RevolutionaryWebApp.Server.Utilities;
 
 using System;
-using System.Security.Cryptography;
-using System.Text;
+using Shared.Utilities;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 
@@ -15,22 +14,8 @@ public static class ColourHelpers
     /// <returns>Random colour</returns>
     public static Color GenerateBackgroundColor(string seed)
     {
-        // Use a hash of the name as a deterministic seed
-        using var md5 = MD5.Create();
-        byte[] hashBytes = md5.ComputeHash(Encoding.UTF8.GetBytes(seed));
-
-        // Use the hash to derive HSL values
-        // Hue: 0-360
-        int hue = hashBytes[0] % 360;
-
-        // Saturation: 50-100%
-        int saturation = hashBytes[1] % 50 + 50;
-
-        // Lightness: 30-70%
-        int lightness = hashBytes[2] % 40 + 30;
-
-        // Convert the result
-        return FromHsl(hue, saturation / 100.0, lightness / 100.0);
+        var (hue, saturation, lightness) = LetterAvatar.GenerateBackgroundColour(seed);
+        return FromHsl(hue, saturation, lightness);
     }
 
     public static bool HasSufficientContrast(Color background, Color text, double threshold = 4.5)

@@ -350,6 +350,8 @@ public class Startup
         services.AddSingleton<SiteConfigForClientGenerator>();
         services.AddSingleton<HealthTracker>();
         services.AddSingleton<ImageGenerator>();
+        services.AddSingleton<SuggestionPageCache>();
+        services.AddSingleton<SuggestionLoginHandoff>();
 
         services.AddSingleton(TimeProvider.System);
 
@@ -357,6 +359,8 @@ public class Startup
         services.AddScoped<TwoFactorService>();
         services.AddScoped<SudoModeService>();
         services.AddScoped<SuggestionDailyLimits>();
+        services.AddScoped<SuggestionNotifier>();
+        services.AddScoped<UserReportCreator>();
         services.AddScoped<SuggestionService>();
         services.AddScoped<IGithubOAuthClient, GithubOAuthClient>();
         services.AddSingleton<IPatreonCreatorAPI, PatreonCreatorAPI>();
@@ -490,6 +494,10 @@ public class Startup
         }
 
         ApplyTranslationPageRemapping(app);
+
+        // Serves the suggestions site on its own domain (when configured). This rewrites paths, so this needs to
+        // be before routing and the path based authentication setup.
+        app.UseMiddleware<SuggestionsHostMiddleware>();
 
         // Routing has to be initialised before the rate limiter is invoked
         app.UseRouting();
@@ -750,6 +758,7 @@ public class Startup
         AddJobHelper<AggregateCDNDailyStatsJob>(configurationSection["AggregateCDNDailyStats"]);
         AddJobHelper<DeleteOldCDNStatisticsJob>(configurationSection["DeleteOldCDNStatistics"]);
         AddJobHelper<UpdateSuggestionTrendingJob>(configurationSection["UpdateSuggestionTrending"]);
+        AddJobHelper<DeleteOrphanedUserUploadsJob>(configurationSection["DeleteOrphanedUserUploads"]);
 
         BackgroundJob.Enqueue<CreateDefaultFoldersJob>(x => x.Execute(CancellationToken.None));
         BackgroundJob.Enqueue<RecountTranslationSuggestionScoresJob>(x => x.Execute(CancellationToken.None));

@@ -8,6 +8,7 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Shared;
+using Shared.Utilities;
 using SixLabors.Fonts;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Drawing.Processing;
@@ -52,18 +53,7 @@ public sealed class ImageGenerator : IDisposable
     /// <returns>Initials</returns>
     public static string GetInitials(string name)
     {
-        var parts = name.Trim().Split(new[] { ' ', '_', '-' }, StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length == 0)
-            return "?";
-
-        // Single name
-        if (parts.Length == 1)
-        {
-            return parts[0].Substring(0, Math.Min(2, parts[0].Length)).ToUpperInvariant();
-        }
-
-        // Use the first letter of the first two words
-        return (parts[0][0] + parts[1][0].ToString()).ToUpperInvariant();
+        return LetterAvatar.GetInitials(name);
     }
 
     public async Task<byte[]> GenerateProgressUpdateBanner(DateTime date)

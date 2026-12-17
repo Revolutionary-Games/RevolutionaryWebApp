@@ -26,17 +26,19 @@ public class CSRFTokenReader : ICSRFTokenReader
     private readonly IJSRuntime jsRuntime;
     private readonly CurrentUserInfo currentUserInfo;
     private readonly ClientMediaLinkConverter mediaLinkConverter;
+    private readonly SiteLinks siteLinks;
 
     private UserToken tokenAndUser = null!;
 
     private DateTime csrfTokenExpires;
 
     public CSRFTokenReader(IJSRuntime jsRuntime, CurrentUserInfo currentUserInfo,
-        ClientMediaLinkConverter mediaLinkConverter)
+        ClientMediaLinkConverter mediaLinkConverter, SiteLinks siteLinks)
     {
         this.jsRuntime = jsRuntime;
         this.currentUserInfo = currentUserInfo;
         this.mediaLinkConverter = mediaLinkConverter;
+        this.siteLinks = siteLinks;
     }
 
     public bool Valid => TimeRemaining > 0 && !string.IsNullOrEmpty(Token);
@@ -82,6 +84,7 @@ public class CSRFTokenReader : ICSRFTokenReader
                 throw new InvalidOperationException("The page we loaded from didn't contain site config info");
 
             mediaLinkConverter.OnReceiveBaseUrl(config.MediaBaseUrl);
+            siteLinks.OnReceiveSuggestionsUrl(config.SuggestionsUrl);
         }
         catch (Exception e)
         {

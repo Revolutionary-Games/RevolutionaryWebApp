@@ -1,0 +1,16 @@
+@model RevolutionaryWebApp.Server.Controllers.Pages.Suggestions.SuggestionAuthorView
+<span class="sg-author">
+    @await Html.PartialAsync("Suggestions/_Avatar", Model.Avatar)
+    @if (Model.ProfileUrl != null)
+    {
+        <a href="@Model.ProfileUrl">@Model.Name</a>
+    }
+    else
+    {
+        <span>@Model.Name</span>
+    }
+    @if (Model.Imported)
+    {
+        <span class="sg-muted">(imported)</span>
+    }
+</span>

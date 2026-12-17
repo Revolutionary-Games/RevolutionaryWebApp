@@ -52,6 +52,40 @@ public static class ConfigurationHelpers
         return uri;
     }
 
+    /// <summary>
+    ///   Gets the separate domain (host name, optionally with a port) the suggestions site is served on
+    /// </summary>
+    /// <returns>The domain or null if suggestions are served under the main site's <c>suggestions/</c> path</returns>
+    public static string? GetSuggestionsDomain(this IConfiguration configuration)
+    {
+        var value = configuration["Suggestions:Domain"];
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
+
+        value = value.Trim();
+
+        if (Uri.CheckHostName(value.Split(':')[0]) == UriHostNameType.Unknown || value.Contains('/'))
+            throw new InvalidOperationException("Suggestions:Domain must be a plain host name (without scheme)");
+
+        return value.ToLowerInvariant();
+    }
+
+    /// <summary>
+    ///   Gets the base URL of the suggestions site (ends with a slash). This is either the root of the configured
+    ///   suggestions domain (using the same scheme as the main site) or the <c>suggestions/</c> path on the main
+    ///   site.
+    /// </summary>
+    public static Uri GetSuggestionsBaseUrl(this IConfiguration configuration)
+    {
+        var baseUrl = configuration.GetBaseUrl();
+        var domain = configuration.GetSuggestionsDomain();
+
+        if (domain == null)
+            return new Uri(baseUrl, "suggestions/");
+
+        return new Uri($"{baseUrl.Scheme}://{domain}/");
+    }
+
     public static string GetCDNPrefixWWW(this IConfiguration configuration)
     {
         var value = configuration["CDN:ContentBase"];

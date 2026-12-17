@@ -2,15 +2,17 @@ namespace RevolutionaryWebApp.Server.Models.Suggestions;
 
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using Interfaces;
 using Microsoft.EntityFrameworkCore;
 using Shared;
+using Shared.Models.Suggestions;
 
 /// <summary>
 ///   A coloured tag that can be applied to suggestions for categorization and filtering
 /// </summary>
 [Index(nameof(Slug), IsUnique = true)]
 [Index(nameof(Name), IsUnique = true)]
-public class SuggestionTag : UpdateableModel
+public class SuggestionTag : UpdateableModel, IDTOCreator<SuggestionTagDTO>
 {
     [Required]
     [MaxLength(AppInfo.MaxSuggestionTagNameLength)]
@@ -35,4 +37,17 @@ public class SuggestionTag : UpdateableModel
     public bool UserSelectable { get; set; } = true;
 
     public ICollection<Suggestion> Suggestions { get; set; } = new HashSet<Suggestion>();
+
+    public SuggestionTagDTO GetDTO()
+    {
+        return new SuggestionTagDTO
+        {
+            Id = Id,
+            Name = Name,
+            Slug = Slug,
+            Color = Color,
+            SortOrder = SortOrder,
+            UserSelectable = UserSelectable,
+        };
+    }
 }

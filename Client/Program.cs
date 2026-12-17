@@ -32,10 +32,11 @@ public class Program
         builder.Services.AddSingleton(_ => new CurrentUserInfo());
 
         builder.Services.AddSingleton<ClientMediaLinkConverter>();
+        builder.Services.AddSingleton<SiteLinks>();
 
         builder.Services.AddSingleton<ICSRFTokenReader>(sp =>
             new CSRFTokenReader(sp.GetRequiredService<IJSRuntime>(), sp.GetRequiredService<CurrentUserInfo>(),
-                sp.GetRequiredService<ClientMediaLinkConverter>()));
+                sp.GetRequiredService<ClientMediaLinkConverter>(), sp.GetRequiredService<SiteLinks>()));
 
         builder.Services.AddSingleton<HtmlSanitizerService>();
         builder.Services.AddSingleton<IMarkdownBbCodeService>(sp =>

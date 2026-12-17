@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Authorization;
 using BlazorPagination;
 using Filters;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -27,15 +28,17 @@ public class UserReportsController : Controller
     private readonly NotificationsEnabledDb database;
     private readonly ModerationService moderation;
     private readonly ModerationSessionService sessions;
+    private readonly UserReportCreator reportCreator;
     private readonly ILogger<UserReportsController> logger;
 
     public UserReportsController(NotificationsEnabledDb database, ModerationService moderation,
-        ModerationSessionService sessions,
+        ModerationSessionService sessions, UserReportCreator reportCreator,
         ILogger<UserReportsController> logger)
     {
         this.database = database;
         this.moderation = moderation;
         this.sessions = sessions;
+        this.reportCreator = reportCreator;
         this.logger = logger;
     }
 
@@ -84,85 +87,21 @@ public class UserReportsController : Controller
     public async Task<ActionResult<UserReportDTO>> Create([FromBody] CreateUserReportRequest request)
     {
         var actor = HttpContext.AuthenticatedUserOrThrow();
-        if (!Enum.IsDefined(request.Target) || !Enum.IsDefined(request.Reason))
-            return BadRequest("Invalid report target or reason");
-        if (request.Reason == UserReportReason.Other && string.IsNullOrWhiteSpace(request.Details))
-            return BadRequest("Please describe the reason for this report");
+        var result = await reportCreator.Create(actor, request);
 
-        var report = new UserReport
+        if (result.Report == null)
         {
-            Target = request.Target, TargetId = request.TargetId, Reason = request.Reason,
-            ReporterUserId = actor.Id, Details = request.Details.Trim(),
-        };
-        TranslationComment? comment = null;
-        if (request.Target == UserReportTarget.User)
-        {
-            report.TargetUserId = request.TargetId;
+            return result.StatusCode switch
+            {
+                StatusCodes.Status400BadRequest => BadRequest(result.Error),
+                StatusCodes.Status404NotFound => NotFound(),
+                StatusCodes.Status409Conflict => Conflict(result.Error),
+                _ => StatusCode(result.StatusCode, result.Error),
+            };
         }
-        else if (request.Target == UserReportTarget.TranslationComment)
-        {
-            comment = await database.TranslationComments.FirstOrDefaultAsync(item => item.Id == request.TargetId &&
-                !item.Deleted && item.Value.Language.Project.Enabled);
-            if (comment == null)
-                return NotFound();
-
-            report.TargetUserId = comment.AuthorUserId;
-            report.ContentSnapshot = comment.RawMarkdown;
-            report.ContentPath = await TranslationContentPath(comment.ProjectId, comment.LanguageCode, comment.Key);
-        }
-        else
-        {
-            var change = await database.TranslationChanges.AsNoTracking().FirstOrDefaultAsync(item =>
-                item.Id == request.TargetId && item.Value.Language.Project.Enabled);
-            if (change == null)
-                return NotFound();
-
-            report.TargetUserId = change.ActorUserId;
-            report.ContentSnapshot = $"Explanation: {change.OldExplanation} → {change.NewExplanation}\n" +
-                $"{change.OldState} → {change.NewState}\n{change.OldText}\n→\n{change.NewText}";
-            report.ContentPath = await TranslationContentPath(change.ProjectId, change.LanguageCode, change.Key);
-        }
-
-        if (report.TargetUserId == null)
-            return BadRequest("This edit does not have a reportable author");
-
-        var target = await database.Users.AsNoTracking().SingleOrDefaultAsync(user => user.Id == report.TargetUserId);
-        if (target == null)
-            return NotFound();
-        if (target.Id == actor.Id)
-            return BadRequest("You cannot report yourself");
-
-        report.TargetUserName = target.UserName;
-
-        // Serialise report creation and resolution for the same target account.
-        await using var userLock = await UserAdvisoryLock.AcquireAsync(database, target.Id);
-        if (await database.UserReports.AnyAsync(item => item.ReporterUserId == actor.Id &&
-                item.Target == request.Target && item.TargetId == request.TargetId && item.ResolvedAt == null))
-        {
-            return Conflict("You have already reported this content; it is awaiting review");
-        }
-
-        // TODO: higher limit for older and more trusted users
-        var cutoff = DateTime.UtcNow.AddHours(-24);
-        if (await database.UserReports.CountAsync(item => item.ReporterUserId == actor.Id &&
-                item.CreatedAt >= cutoff) >= 20)
-        {
-            return StatusCode(429, "Daily report limit reached");
-        }
-
-        if (comment != null)
-        {
-            comment.Reported = true;
-            database.Entry(comment).Property(item => item.Reported).IsModified = true;
-        }
-
-        await database.UserReports.AddAsync(report);
-        await database.SaveChangesAsync();
-        logger.LogInformation("User report {ReportId} created by {ActorId} for {TargetId}",
-            report.Id, actor.Id, target.Id);
 
         // Report details and moderator notes are never returned to the reporter.
-        return Created($"/api/v1/UserReports/{report.Id}", report.GetDTO(false));
+        return Created($"/api/v1/UserReports/{result.Report.Id}", result.Report.GetDTO(false));
     }
 
     [HttpPost("{id:long}/notes")]
@@ -321,12 +260,5 @@ public class UserReportsController : Controller
 
             database.SuppressModerationJournal = false;
         }
-    }
-
-    private async Task<string> TranslationContentPath(long projectId, string language, string key)
-    {
-        var slug = await database.TranslationProjects.Where(project => project.Id == projectId)
-            .Select(project => project.Slug).SingleAsync();
-        return $"/translations/{slug}/{language}/edit?key={Uri.EscapeDataString(key)}";
     }
 }

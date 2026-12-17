@@ -1,0 +1,10 @@
+@model RevolutionaryWebApp.Shared.Models.UserAvatarInfo
+@if (Model.AvatarUrl != null)
+{
+    <img class="sg-avatar" src="@Model.AvatarUrl" alt="" loading="lazy" width="32" height="32"/>
+}
+else
+{
+    <span class="sg-avatar sg-avatar-letter" style="background-color: @Model.BackgroundCss"
+          aria-hidden="true">@Model.Initials</span>
+}

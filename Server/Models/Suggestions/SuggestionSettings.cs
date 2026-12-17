@@ -1,14 +1,16 @@
 namespace RevolutionaryWebApp.Server.Models.Suggestions;
 
 using System.ComponentModel.DataAnnotations;
+using Interfaces;
 using Shared;
+using Shared.Models.Suggestions;
 using Utilities;
 
 /// <summary>
 ///   Admin-configurable settings for the suggestions site. Only a single row (with ID
 ///   <see cref="SingletonId"/>) is used.
 /// </summary>
-public class SuggestionSettings : UpdateableModel
+public class SuggestionSettings : UpdateableModel, IDTOCreator<SuggestionSettingsDTO>
 {
     public const long SingletonId = 1;
 
@@ -32,4 +34,14 @@ public class SuggestionSettings : UpdateableModel
     [MaxLength(1000)]
     [UpdateFromClientRequest]
     public string NewSuggestionHint { get; set; } = string.Empty;
+
+    public SuggestionSettingsDTO GetDTO()
+    {
+        return new SuggestionSettingsDTO
+        {
+            SidebarMarkdown = SidebarMarkdown,
+            RoadmapIntroMarkdown = RoadmapIntroMarkdown,
+            NewSuggestionHint = NewSuggestionHint,
+        };
+    }
 }

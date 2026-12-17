@@ -115,6 +115,39 @@ internal static class MediaFileLifecycle
             }
         }
 
+        var suggestions = database.Suggestions.AsNoTracking().Where(suggestion => !suggestion.Deleted &&
+                (suggestion.RawMarkdown.Contains(dashedId) || suggestion.RawMarkdown.Contains(compactId) ||
+                    (suggestion.ResponseMarkdown != null && (suggestion.ResponseMarkdown.Contains(dashedId) ||
+                        suggestion.ResponseMarkdown.Contains(compactId)))))
+            .OrderBy(suggestion => suggestion.Id)
+            .Select(suggestion => new { suggestion.Id, suggestion.RawMarkdown, suggestion.ResponseMarkdown });
+
+        await foreach (var suggestion in suggestions.AsAsyncEnumerable().WithCancellation(cancellationToken))
+        {
+            if (ContainsMediaLink(suggestion.RawMarkdown, file.GlobalId) ||
+                (suggestion.ResponseMarkdown != null && ContainsMediaLink(suggestion.ResponseMarkdown, file.GlobalId)))
+            {
+                return $"suggestion {suggestion.Id}";
+            }
+        }
+
+        var comments = database.SuggestionComments.AsNoTracking().Where(comment => !comment.Deleted &&
+                (comment.RawMarkdown.Contains(dashedId) || comment.RawMarkdown.Contains(compactId)))
+            .OrderBy(comment => comment.Id)
+            .Select(comment => new { comment.Id, comment.SuggestionId, comment.RawMarkdown });
+
+        await foreach (var comment in comments.AsAsyncEnumerable().WithCancellation(cancellationToken))
+        {
+            if (ContainsMediaLink(comment.RawMarkdown, file.GlobalId))
+                return $"comment {comment.Id} on suggestion {comment.SuggestionId}";
+        }
+
         return null;
+    }
+
+    private static bool ContainsMediaLink(string content, Guid id)
+    {
+        return MediaLinkParser.FindDestinations(content)
+            .Any(link => Guid.TryParse(link.GlobalId, out var linkId) && linkId == id);
     }
 }

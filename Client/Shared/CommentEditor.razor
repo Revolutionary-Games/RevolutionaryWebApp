@@ -4,6 +4,16 @@
 @inject IJSRuntime JS
 @implements IAsyncDisposable
 
+@if (ShowToolbar)
+{
+    <MarkdownFormattingToolbar OnFormat="@ApplyFormat" Enabled="@(!Disabled && editor != null)">
+        @if (ImageFolderId != null)
+        {
+            <UserImageUploadButton FolderId="@ImageFolderId.Value" Enabled="@(!Disabled && editor != null)"
+                                   OnUploaded="@InsertBlock" OnError="@ShowError" />
+        }
+    </MarkdownFormattingToolbar>
+}
 <div @ref="root" class="comment-editor">
     <div class="editor-surface">
         <div class="mention-highlights" aria-hidden="true"></div>
@@ -44,6 +54,18 @@
 
     [Parameter]
     public bool Disabled { get; set; }
+
+    /// <summary>
+    ///   Shows a Markdown formatting toolbar above the editor
+    /// </summary>
+    [Parameter]
+    public bool ShowToolbar { get; set; }
+
+    /// <summary>
+    ///   When set (and the toolbar is shown), images can be uploaded to this media folder
+    /// </summary>
+    [Parameter]
+    public long? ImageFolderId { get; set; }
 
     [JSInvokable]
     public async Task EditorChanged(string text, string? query)
@@ -87,6 +109,22 @@
             await InvokeAsync(StateHasChanged);
     }
 
+    /// <summary>
+    ///   Applies a formatting operation to the current selection
+    /// </summary>
+    public async Task ApplyFormat(MarkdownFormat format)
+    {
+        await EditText((text, start, end) => MarkdownTextEditing.Apply(format, text, start, end));
+    }
+
+    /// <summary>
+    ///   Inserts a block (for example an image) at the caret on its own paragraph
+    /// </summary>
+    public async Task InsertBlock(string markdown)
+    {
+        await EditText((text, start, end) => MarkdownTextEditing.InsertBlock(text, start, end, markdown));
+    }
+
     public async ValueTask DisposeAsync()
     {
         disposed = true;
@@ -108,6 +146,30 @@
         }
 
         reference?.Dispose();
+    }
+
+    private void ShowError(string message)
+    {
+        error = message;
+    }
+
+    private async Task EditText(Func<string, int, int, MarkdownEditResult> edit)
+    {
+        if (editor == null)
+            return;
+
+        try
+        {
+            var selection = await editor.InvokeAsync<int[]>("getSelection");
+            var result = edit(Value, selection[0], selection[1]);
+
+            // The editor reports the change back through EditorChanged, which updates the bound value
+            await editor.InvokeVoidAsync("applyEdit", result.Text, result.SelectionStart, result.SelectionEnd);
+        }
+        catch (JSException e)
+        {
+            error = $"Formatting failed: {e.Message}";
+        }
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)

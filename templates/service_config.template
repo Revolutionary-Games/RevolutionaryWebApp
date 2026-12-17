@@ -58,6 +58,9 @@ CLA__Storage__S3SecretKey=secret
 CLA__Storage__S3Bucket=thrive-signatures
 CLA__Storage__VerifyChecksums=false
 CLA__SignatureEmailBCC=
+# Separate domain for the suggestions site, for example suggestions.example.com (optional, also needs to be in
+# AllowedHosts if that is restricted)
+Suggestions__Domain=
 # CDN in front of the site (optional)
 CDN__LiveUrl=
 CDN__ContentBase=
@@ -75,6 +78,9 @@ CI__StatusReporting__OAuthToken=
 Discord__CIBuildNotification=
 Discord__BOTDNotification=
 Discord__CrashReportNotification=
+# New suggestions only, and all suggestion events (new suggestions, comments, status changes)
+Discord__SuggestionCreated=
+Discord__SuggestionEvents=
 Crashes__Enabled=true
 Crashes__StackwalkService=http://localhost:3115
 Crashes__StackwalkSymbolFolder=/var/lib/revolutionarywebapp/symbols/production

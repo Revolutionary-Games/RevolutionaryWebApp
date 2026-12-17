@@ -1,0 +1,20 @@
+@model RevolutionaryWebApp.Server.Controllers.Pages.Suggestions.ReportFormView
+<details class="sg-inline-editor">
+    <summary class="sg-link-button">Report</summary>
+    <form method="post" action="@(Model.SuggestionsBase + "report")" class="sg-form">
+        <input type="hidden" name="csrf" value="@Model.Csrf"/>
+        <input type="hidden" name="target" value="@Model.Target"/>
+        <input type="hidden" name="targetId" value="@Model.TargetId"/>
+        <input type="hidden" name="suggestionId" value="@Model.SuggestionId"/>
+        <label for="sg-report-reason-@Model.Target-@Model.TargetId">Reason</label>
+        <select id="sg-report-reason-@Model.Target-@Model.TargetId" name="reason">
+            <option value="Spam">Spam</option>
+            <option value="InappropriateBehaviour">Inappropriate behaviour</option>
+            <option value="Other">Other</option>
+        </select>
+        <label for="sg-report-details-@Model.Target-@Model.TargetId">Details (required for "Other")</label>
+        <textarea id="sg-report-details-@Model.Target-@Model.TargetId" name="details" rows="3"
+                  maxlength="4000"></textarea>
+        <button type="submit" class="sg-button sg-button-danger">Send report to moderators</button>
+    </form>
+</details>

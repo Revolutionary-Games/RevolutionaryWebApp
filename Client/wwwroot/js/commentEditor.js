@@ -193,6 +193,19 @@ export function create(root, receiver, value, mentionPattern) {
             lastRequest = '';
             notify();
         },
+        getSelection() {
+            return [input.selectionStart, input.selectionEnd];
+        },
+        // Replaces the text (for example from a formatting toolbar) and selects the given range
+        applyEdit(text, selectionStart, selectionEnd) {
+            input.focus();
+
+            // Replacing through setRangeText keeps the browser's undo history working in most browsers
+            input.setRangeText(text, 0, input.value.length, 'preserve');
+            input.setSelectionRange(selectionStart, selectionEnd);
+            lastRequest = '';
+            notify();
+        },
         dispose() {
             disposed = true;
             resize.disconnect();
