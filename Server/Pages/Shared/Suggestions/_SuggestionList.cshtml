@@ -1,0 +1,157 @@
+@using RevolutionaryWebApp.Server.Controllers.Pages.Suggestions
+@using RevolutionaryWebApp.Shared.Models.Enums
+@model RevolutionaryWebApp.Server.Controllers.Pages.Suggestions.SuggestionListModel
+@{
+    Layout = "Suggestions/_SuggestionsLayout";
+    var viewer = Model.Viewer;
+    var csrf = viewer is { CanParticipate: true } ? viewer.Csrf : null;
+    var currentUrl = Model.ListUrl(page: Model.Page);
+    var activeFilters = Model.Statuses.Count + Model.TagSlugs.Count;
+}
+<h1 class="sg-visually-hidden">Suggestions</h1>
+<form class="sg-panel sg-search" action="@Model.SuggestionsBase" method="get" role="search">
+    <label class="sg-visually-hidden" for="sg-search-input">Search suggestions</label>
+    <input type="search" id="sg-search-input" name="q" value="@Model.SearchTerm" maxlength="120"
+           placeholder="Search existing suggestions or enter your idea…" autocomplete="off"/>
+    @if (Model.View != SuggestionListView.Trending)
+    {
+        <input type="hidden" name="view" value="@Model.View.GetSlug()"/>
+    }
+    <button type="submit" class="sg-button">Search</button>
+</form>
+@if (Model.SearchTerm != null)
+{
+    <div class="sg-search-info">
+        <span>
+            @SuggestionFormatting.Plural(Model.TotalCount, "result") for “@Model.SearchTerm”.
+        </span>
+        <a href="@Model.ListUrl(keepSearch: false)">Clear search</a>
+        <a class="sg-button sg-button-primary"
+           href="@(Model.SuggestionsBase + "new?title=" + Uri.EscapeDataString(Model.SearchTerm))">
+            Post “@Model.SearchTerm” as a new suggestion
+        </a>
+    </div>
+}
+<div class="sg-toolbar">
+    <nav class="sg-views" aria-label="Sort by">
+        @foreach (var view in Enum.GetValues<SuggestionListView>())
+        {
+            if (view == SuggestionListView.MyVotes && viewer == null)
+            {
+                continue;
+            }
+
+            <a href="@Model.ListUrl(view: view)"
+               aria-current="@(view == Model.View ? "page" : null)">@view.GetDisplayName()</a>
+        }
+    </nav>
+    <details class="sg-filter" open="@(activeFilters > 0 ? "open" : null)">
+        <summary class="sg-button">
+            Filter@(activeFilters > 0 ? $" ({activeFilters})" : string.Empty)
+        </summary>
+        <div class="sg-filter-panel">
+            <p class="sg-filter-heading">Status</p>
+            <ul class="sg-filter-options">
+                @foreach (var status in Enum.GetValues<SuggestionStatus>())
+                {
+                    var selected = Model.Statuses.Contains(status);
+                    <li>
+                        <a href="@Model.ToggleStatusUrl(status)" aria-pressed="@(selected ? "true" : "false")"
+                           class="sg-filter-option@(selected ? " sg-selected" : string.Empty)">
+                            @await Html.PartialAsync("Suggestions/_StatusBadge", status)
+                            <span class="sg-filter-count">@Model.StatusCounts.GetValueOrDefault(status)</span>
+                        </a>
+                    </li>
+                }
+            </ul>
+            @if (Model.AllTags.Count > 0)
+            {
+                <p class="sg-filter-heading">Tags</p>
+                <ul class="sg-filter-options sg-filter-tags">
+                    @foreach (var tag in Model.AllTags)
+                    {
+                        var selected = Model.TagSlugs.Contains(tag.Slug);
+                        <li>
+                            <a href="@Model.ToggleTagUrl(tag.Slug)" aria-pressed="@(selected ? "true" : "false")"
+                               class="sg-filter-option@(selected ? " sg-selected" : string.Empty)">
+                                @await Html.PartialAsync("Suggestions/_TagPill", tag)
+                            </a>
+                        </li>
+                    }
+                </ul>
+            }
+            @if (Model.HasFilters)
+            {
+                <a class="sg-filter-clear" href="@Model.ListUrl(statuses: [], tags: [])">Clear filters</a>
+            }
+            else
+            {
+                <p class="sg-muted">By default, completed, declined and duplicate suggestions are hidden.</p>
+            }
+        </div>
+    </details>
+</div>
+@if (Model.Items.Count < 1)
+{
+    <div class="sg-panel sg-empty">
+        @if (Model.View == SuggestionListView.MyVotes)
+        {
+            <p>You haven't voted on any suggestions matching these filters.</p>
+        }
+        else
+        {
+            <p>No suggestions found.</p>
+        }
+    </div>
+}
+else
+{
+    <ol class="sg-list">
+        @foreach (var item in Model.Items)
+        {
+            <li class="sg-item" id="suggestion-@item.Id">
+                @await Html.PartialAsync("Suggestions/_VoteBox", new VoteBoxView(
+                    Model.SuggestionsBase + item.Id + "/vote", item.TotalVotes, item.Voted, item.CanVote, csrf,
+                    viewer == null ? Model.SignInUrl : null, currentUrl + "#suggestion-" + item.Id, false))
+                <div class="sg-item-body">
+                    <a class="sg-item-title" href="@Model.SuggestionUrl(item)">@item.Title</a>
+                    @if (item.Excerpt.Length > 0)
+                    {
+                        <p class="sg-excerpt">@item.Excerpt</p>
+                    }
+                    <div class="sg-item-meta">
+                        @if (item.Status != SuggestionStatus.Open)
+                        {
+                            @await Html.PartialAsync("Suggestions/_StatusBadge", item.Status)
+                        }
+                        @foreach (var tag in item.Tags)
+                        {
+                            @await Html.PartialAsync("Suggestions/_TagPill", tag)
+                        }
+                        @if (item.CommentCount > 0)
+                        {
+                            <a class="sg-comment-count" href="@(Model.SuggestionUrl(item) + "#comments")">
+                                <span aria-hidden="true">💬</span>
+                                @SuggestionFormatting.Plural(item.CommentCount, "comment")
+                            </a>
+                        }
+                    </div>
+                </div>
+            </li>
+        }
+    </ol>
+}
+@if (Model.PageCount > 1)
+{
+    <nav class="sg-pagination" aria-label="Pages">
+        @if (Model.Page > 0)
+        {
+            <a class="sg-button" href="@Model.ListUrl(page: Model.Page - 1)" rel="prev">Previous</a>
+        }
+        <span>Page @(Model.Page + 1) of @Model.PageCount</span>
+        @if (Model.Page + 1 < Model.PageCount)
+        {
+            <a class="sg-button" href="@Model.ListUrl(page: Model.Page + 1)" rel="next">Next</a>
+        }
+    </nav>
+}

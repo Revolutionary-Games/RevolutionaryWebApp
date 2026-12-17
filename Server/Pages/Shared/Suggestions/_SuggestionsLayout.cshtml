@@ -1,0 +1,92 @@
+@using RevolutionaryWebApp.Server.Controllers.Pages.Suggestions
+@model RevolutionaryWebApp.Server.Controllers.Pages.Suggestions.SuggestionsLayoutModel
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <title>@Model.Title · Thrive Suggestions</title>
+    @if (Model.NoIndex)
+    {
+        <meta name="robots" content="noindex"/>
+    }
+    @if (Model.CanonicalUrl != null)
+    {
+        <link rel="canonical" href="@Model.CanonicalUrl"/>
+        <meta property="og:url" content="@Model.CanonicalUrl"/>
+    }
+    <meta property="og:title" content="@Model.Title"/>
+    <meta property="og:site_name" content="Thrive Suggestions"/>
+    @if (Model.Description != null)
+    {
+        <meta name="description" content="@Model.Description"/>
+        <meta property="og:description" content="@Model.Description"/>
+    }
+    <link rel="icon" type="image/png" href="@Model.AssetBase/page-favicon.png"/>
+    <link rel="stylesheet" href="@Model.AssetBase/css/suggestions.css"/>
+    <script defer src="@Model.AssetBase/js/suggestions.js"></script>
+</head>
+<body class="sg-site">
+<a class="sg-skip" href="#sg-main">Skip to content</a>
+<header class="sg-header">
+    <div class="sg-container sg-header-inner">
+        <a class="sg-brand" href="@Model.SuggestionsBase">
+            <img src="@Model.AssetBase/page-favicon.png" alt="" width="32" height="32"/>
+            <span>Thrive Suggestions</span>
+        </a>
+        <nav class="sg-nav" aria-label="Suggestions">
+            <a href="@Model.SuggestionsBase"
+               aria-current="@(Model.Section == SuggestionsSection.All ? "page" : null)">All Suggestions</a>
+            <a href="@(Model.SuggestionsBase + "roadmap")"
+               aria-current="@(Model.Section == SuggestionsSection.Roadmap ? "page" : null)">Roadmap</a>
+        </nav>
+        <div class="sg-account">
+            @if (Model.Viewer is { } viewer)
+            {
+                <a class="sg-account-link" href="@Model.MainSiteBase" title="Your account on the main site">
+                    @await Html.PartialAsync("Suggestions/_Avatar", viewer.Avatar)
+                    <span class="sg-account-name">@viewer.Avatar.DisplayName</span>
+                </a>
+                <form method="post" action="@(Model.SuggestionsBase + "auth/logout")">
+                    <input type="hidden" name="csrf" value="@viewer.Csrf"/>
+                    <button type="submit" class="sg-button">Sign out</button>
+                </form>
+            }
+            else
+            {
+                <a class="sg-button" href="@Model.SignInUrl">Sign in</a>
+            }
+        </div>
+    </div>
+</header>
+<div class="sg-container sg-shell">
+    <aside class="sg-sidebar" aria-label="About">
+        @if (!string.IsNullOrWhiteSpace(Model.SidebarHtml))
+        {
+            <div class="sg-panel sg-welcome sg-content">
+                @Html.Raw(Model.SidebarHtml)
+            </div>
+        }
+        <a class="sg-button sg-button-primary sg-button-block" href="@(Model.SuggestionsBase + "new")">
+            Post a new suggestion
+        </a>
+    </aside>
+    <main class="sg-main" id="sg-main">
+        @if (Model.StatusMessage != null)
+        {
+            <div class="sg-alert @(Model.StatusIsError ? "sg-alert-error" : "sg-alert-info")" role="alert">
+                @Model.StatusMessage
+            </div>
+        }
+        @RenderBody()
+    </main>
+</div>
+<footer class="sg-footer">
+    <div class="sg-container">
+        <a href="@Model.MainSiteBase">Revolutionary Games Studio</a>
+        <span aria-hidden="true">·</span>
+        <span>Website © @Model.RenderedAt.Year Revolutionary Games Studio</span>
+    </div>
+</footer>
+</body>
+</html>

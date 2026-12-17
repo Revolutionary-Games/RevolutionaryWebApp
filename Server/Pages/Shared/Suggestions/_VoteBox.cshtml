@@ -1,0 +1,36 @@
+@model RevolutionaryWebApp.Server.Controllers.Pages.Suggestions.VoteBoxView
+@{
+    var classes = "sg-vote" + (Model.Voted ? " sg-vote-voted" : string.Empty) + (Model.Large ? " sg-vote-large" : string.Empty);
+    var label = Model.Voted ? "Remove your vote" : "Vote for this suggestion";
+}
+@if (Model.Csrf != null && (Model.CanVote || Model.Voted))
+{
+    <form class="sg-vote-form" method="post" action="@Model.ActionUrl" data-sg-toggle="vote">
+        <input type="hidden" name="csrf" value="@Model.Csrf"/>
+        @if (Model.ReturnTo != null)
+        {
+            <input type="hidden" name="returnTo" value="@Model.ReturnTo"/>
+        }
+        <button type="submit" class="@classes" aria-pressed="@(Model.Voted ? "true" : "false")" title="@label">
+            <span class="sg-vote-arrow" aria-hidden="true"></span>
+            <span class="sg-vote-count" data-sg-count>@Model.Count</span>
+            <span class="sg-visually-hidden">votes. @label</span>
+        </button>
+    </form>
+}
+else if (Model.Csrf == null && Model.SignInUrl != null && Model.CanVote)
+{
+    <a class="@classes" href="@Model.SignInUrl" title="Sign in to vote">
+        <span class="sg-vote-arrow" aria-hidden="true"></span>
+        <span class="sg-vote-count">@Model.Count</span>
+        <span class="sg-visually-hidden">votes. Sign in to vote</span>
+    </a>
+}
+else
+{
+    <div class="@(classes) sg-vote-closed" title="Voting is closed">
+        <span class="sg-vote-arrow" aria-hidden="true"></span>
+        <span class="sg-vote-count">@Model.Count</span>
+        <span class="sg-visually-hidden">votes</span>
+    </div>
+}

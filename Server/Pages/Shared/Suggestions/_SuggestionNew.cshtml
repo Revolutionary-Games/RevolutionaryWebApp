@@ -1,0 +1,91 @@
+@using RevolutionaryWebApp.Server.Controllers.Pages.Suggestions
+@using RevolutionaryWebApp.Shared
+@using RevolutionaryWebApp.Shared.Models.Enums
+@model RevolutionaryWebApp.Server.Controllers.Pages.Suggestions.NewSuggestionModel
+@{
+    Layout = "Suggestions/_SuggestionsLayout";
+    var viewer = Model.Viewer!;
+}
+<section class="sg-panel">
+    <h1>Post a new suggestion</h1>
+    @if (!viewer.CanParticipate)
+    {
+        <p>Your account is currently not allowed to post suggestions.</p>
+    }
+    else
+    {
+        <p class="sg-muted">
+            Please check that your idea hasn't been suggested already. If it has, vote for the existing suggestion
+            instead. Only include a single idea per suggestion.
+        </p>
+        <form method="post" action="@(Model.SuggestionsBase + "new")" class="sg-form">
+            <input type="hidden" name="csrf" value="@viewer.Csrf"/>
+            <label for="sg-new-title">Title</label>
+            <input id="sg-new-title" name="title" value="@Model.SuggestionTitleValue" required autocomplete="off"
+                   minlength="@AppInfo.MinSuggestionTitleLength" maxlength="@AppInfo.MaxSuggestionTitleLength"
+                   placeholder="A short summary of your suggestion"/>
+
+            @if (Model.Similar.Count > 0)
+            {
+                <div class="sg-similar" aria-live="polite">
+                    <p><strong>Similar suggestions already exist.</strong> Is your idea one of these?</p>
+                    <ul>
+                        @foreach (var similar in Model.Similar)
+                        {
+                            <li>
+                                <a href="@(Model.SuggestionsBase + similar.Id + "/" + similar.Slug)"
+                                   target="_blank">@similar.Title</a>
+                                <span class="sg-muted">(@SuggestionFormatting.Plural(similar.TotalVotes, "vote"),
+                                    @similar.Status.GetDisplayName().ToLowerInvariant())</span>
+                            </li>
+                        }
+                    </ul>
+                </div>
+            }
+
+            <label for="sg-new-description">Description (Markdown formatting is supported)</label>
+            <textarea id="sg-new-description" name="description" rows="10" data-sg-editor
+                      maxlength="@AppInfo.MaxSuggestionTextLength"
+                      placeholder="@(Model.DescriptionHint ?? "Describe your suggestion in more detail")">@Model.DescriptionValue</textarea>
+
+            @if (Model.SelectableTags.Count > 0)
+            {
+                <fieldset class="sg-tag-picker">
+                    <legend>Tags (optional)</legend>
+                    @foreach (var tag in Model.SelectableTags)
+                    {
+                        <label>
+                            <input type="checkbox" name="tags" value="@tag.Id"
+                                   checked="@Model.SelectedTagIds.Contains(tag.Id)"/>
+                            @await Html.PartialAsync("Suggestions/_TagPill", tag)
+                        </label>
+                    }
+                </fieldset>
+            }
+
+            <div>
+                <button type="button" class="sg-button" hidden
+                        data-sg-full-editor="@(Model.MainSiteBase + "suggestions-editor/new")"
+                        data-sg-text-input="sg-new-description" data-sg-title-input="sg-new-title">
+                    Full editor (formatting and images)
+                </button>
+            </div>
+
+            @if (Model.Previewed)
+            {
+                <button type="submit" name="action" value="submit" class="sg-button sg-button-primary">
+                    Post suggestion
+                </button>
+                <button type="submit" name="action" value="preview" class="sg-button">
+                    Check for similar suggestions again
+                </button>
+            }
+            else
+            {
+                <button type="submit" name="action" value="preview" class="sg-button sg-button-primary">
+                    Continue
+                </button>
+            }
+        </form>
+    }
+</section>

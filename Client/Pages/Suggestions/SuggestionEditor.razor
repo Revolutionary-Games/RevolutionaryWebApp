@@ -1,0 +1,354 @@
+@page "/suggestions-editor/new"
+@page "/suggestions-editor/{SuggestionId:long}/edit"
+@page "/suggestions-editor/{SuggestionId:long}/comment"
+@page "/suggestions-editor/comment/{CommentId:long}/edit"
+@using System.Text
+@using RevolutionaryWebApp.Shared
+@using RevolutionaryWebApp.Shared.Models.Enums
+@using RevolutionaryWebApp.Shared.Models.Suggestions
+@inject HttpClient Http
+@inject NavigationManager NavManager
+@* Full (JavaScript) editor for suggestions and comments. The suggestions site itself is server rendered, this is
+   opened from there with the "Full editor" button and returns to the suggestions site after saving. *@
+
+<AccessLimited RequiredAccess="GroupType.RestrictedUser">
+    <h3>@Heading</h3>
+
+    <StatusMessageShower Message="@message" Type="@messageType" OnClosed="@(() => message = null)"/>
+
+    @if (loading)
+    {
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Loading...</span>
+        </div>
+    }
+    else if (info != null && !info.CanParticipate)
+    {
+        <p>Your account is currently not allowed to post suggestions or comments.</p>
+    }
+    else if (info != null)
+    {
+        @if (contextTitle != null)
+        {
+            <p class="text-muted">On suggestion: <a href="@contextUrl">@contextTitle</a></p>
+        }
+
+        <form @onsubmit="@Save" @onsubmit:preventDefault="@true">
+            @if (EditingSuggestion)
+            {
+                <div class="mb-3">
+                    <label class="form-label" for="suggestion-title">Title</label>
+                    <input id="suggestion-title" class="form-control" @bind="title" @bind:after="@FindSimilar"
+                           maxlength="@AppInfo.MaxSuggestionTitleLength" autocomplete="off"
+                           placeholder="A short summary of your suggestion"/>
+                </div>
+
+                @if (similar.Count > 0 && SuggestionId == null)
+                {
+                    <div class="alert alert-info">
+                        <strong>Similar suggestions already exist.</strong> If one of these is your idea, please vote
+                        for it instead of posting a new suggestion.
+                        <ul class="mb-0">
+                            @foreach (var item in similar)
+                            {
+                                <li>
+                                    <a href="@item.Url" target="_blank">@item.Title</a>
+                                    (@item.Votes votes, @item.Status.GetDisplayName().ToLowerInvariant())
+                                </li>
+                            }
+                        </ul>
+                    </div>
+                }
+            }
+
+            <div class="d-flex gap-2 mb-1">
+                <Button ButtonStyle="@(showPreview ? "outline-secondary" : "secondary")" Small="@true"
+                        OnPressed="@(() => showPreview = false)">Write</Button>
+                <Button ButtonStyle="@(showPreview ? "secondary" : "outline-secondary")" Small="@true"
+                        OnPressed="@(() => showPreview = true)">Preview</Button>
+            </div>
+
+            <div class="@(showPreview ? "d-none" : string.Empty)">
+                <CommentEditor Id="suggestion-text" Rows="12" @bind-Value="text" ShowToolbar="@true"
+                               ImageFolderId="@info.ImageFolderId" Disabled="@saving"
+                               Label="@(EditingSuggestion ? "Description" : "Comment")"
+                               Placeholder="@EditorPlaceholder"/>
+            </div>
+
+            @if (showPreview)
+            {
+                <div class="border rounded p-3 mb-2">
+                    @if (string.IsNullOrWhiteSpace(text))
+                    {
+                        <p class="text-muted mb-0">Nothing to preview</p>
+                    }
+                    else
+                    {
+                        <MarkdownRenderer MarkdownText="@text"/>
+                    }
+                </div>
+            }
+
+            @if (EditingSuggestion && SuggestionId == null && info.Tags.Count > 0)
+            {
+                <fieldset class="mb-3">
+                    <legend class="form-label fs-6">Tags (optional)</legend>
+                    @foreach (var tag in info.Tags)
+                    {
+                        <div class="form-check form-check-inline">
+                            <input class="form-check-input" type="checkbox" id="tag-@tag.Id"
+                                   checked="@selectedTags.Contains(tag.Id)" @onchange="@(() => ToggleTag(tag.Id))"/>
+                            <label class="form-check-label" for="tag-@tag.Id">
+                                <span class="d-inline-block rounded-circle me-1"
+                                      style="width: 0.6em; height: 0.6em; background-color: #@tag.Color"></span>
+                                @tag.Name
+                            </label>
+                        </div>
+                    }
+                </fieldset>
+            }
+
+            <div class="d-flex gap-2">
+                <Button type="submit" ButtonStyle="primary" Enabled="@CanSave" Spinner="@saving">
+                    @SaveLabel
+                </Button>
+                <a class="btn btn-outline-secondary" href="@CancelUrl">Cancel</a>
+            </div>
+        </form>
+    }
+</AccessLimited>
+
+@code {
+    private SuggestionEditorInfo? info;
+    private bool loading = true;
+    private bool saving;
+    private bool showPreview;
+    private string? message;
+    private SiteNoticeType messageType = SiteNoticeType.Danger;
+
+    private string title = string.Empty;
+    private string text = string.Empty;
+    private HashSet<long> selectedTags = new();
+    private List<SimilarSuggestionDTO> similar = new();
+    private string? lastSimilarQuery;
+
+    private long? commentSuggestionId;
+    private string? contextTitle;
+    private string? contextUrl;
+
+    [Parameter]
+    public long? SuggestionId { get; set; }
+
+    [Parameter]
+    public long? CommentId { get; set; }
+
+    private bool NewComment => SuggestionId != null &&
+        NavManager.ToBaseRelativePath(NavManager.Uri).Split('#', '?')[0].EndsWith("/comment");
+
+    private bool EditingSuggestion => CommentId == null && !NewComment;
+
+    private string Heading => CommentId != null ? "Edit comment" :
+        NewComment ? "Write a comment" :
+        SuggestionId != null ? "Edit suggestion" : "Post a new suggestion";
+
+    private string SaveLabel => CommentId != null || (SuggestionId != null && !NewComment) ? "Save changes" :
+        NewComment ? "Post comment" : "Post suggestion";
+
+    private bool CanSave => !saving && !string.IsNullOrWhiteSpace(EditingSuggestion ? title : text);
+
+    private string EditorPlaceholder => EditingSuggestion ?
+        info?.DescriptionHint ?? "Describe your suggestion in more detail (Markdown formatting is supported)" :
+        "Write your comment (Markdown formatting is supported)";
+
+    private string CancelUrl => contextUrl ?? info?.SuggestionsBaseUrl ?? "/suggestions";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await base.OnParametersSetAsync();
+
+        loading = true;
+        message = null;
+        ReadDraftFromFragment();
+
+        try
+        {
+            info = await Http.GetFromJsonAsync<SuggestionEditorInfo>("api/v1/Suggestions/editorInfo");
+
+            if (CommentId != null)
+            {
+                var comment = await Http.GetFromJsonAsync<SuggestionCommentTextDTO>(
+                    $"api/v1/Suggestions/comments/{CommentId}");
+                if (comment != null)
+                {
+                    // A draft from the server rendered page takes precedence
+                    text = string.IsNullOrEmpty(text) ? comment.RawMarkdown : text;
+                    commentSuggestionId = comment.SuggestionId;
+                    await LoadContext(comment.SuggestionId);
+                }
+            }
+            else if (SuggestionId != null && !NewComment)
+            {
+                var suggestion = await Http.GetFromJsonAsync<SuggestionTextDTO>(
+                    $"api/v1/Suggestions/{SuggestionId}");
+                if (suggestion != null)
+                {
+                    title = string.IsNullOrEmpty(title) ? suggestion.Title : title;
+                    text = string.IsNullOrEmpty(text) ? suggestion.RawMarkdown : text;
+                }
+
+                await LoadContext(SuggestionId.Value);
+            }
+            else if (SuggestionId != null)
+            {
+                await LoadContext(SuggestionId.Value);
+            }
+            else if (title.Length > 0)
+            {
+                await FindSimilar();
+            }
+        }
+        catch (Exception e)
+        {
+            message = $"Failed to load the editor data: {e.Message}";
+            messageType = SiteNoticeType.Danger;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    /// <summary>
+    ///   The server rendered page passes the current draft in the URL fragment (it's not sent to the server)
+    /// </summary>
+    private void ReadDraftFromFragment()
+    {
+        var uri = new Uri(NavManager.Uri);
+        if (uri.Fragment.Length < 2)
+            return;
+
+        var values = QueryHelpers.ParseQuery(uri.Fragment[1..]);
+
+        if (values.TryGetValue("draft", out var draft))
+            text = DecodeDraft(draft.ToString()) ?? text;
+
+        if (values.TryGetValue("title", out var draftTitle))
+            title = DecodeDraft(draftTitle.ToString()) ?? title;
+    }
+
+    private static string? DecodeDraft(string value)
+    {
+        try
+        {
+            return Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(value));
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
+    }
+
+    private async Task LoadContext(long suggestionId)
+    {
+        var basic = await Http.GetFromJsonAsync<SimilarSuggestionDTO>($"api/v1/Suggestions/{suggestionId}/title");
+        if (basic != null)
+        {
+            contextTitle = basic.Title;
+            contextUrl = basic.Url;
+        }
+    }
+
+    private void ToggleTag(long id)
+    {
+        if (!selectedTags.Remove(id))
+            selectedTags.Add(id);
+    }
+
+    private async Task FindSimilar()
+    {
+        if (SuggestionId != null || CommentId != null)
+            return;
+
+        var query = title.Trim();
+        if (query.Length < 3 || query == lastSimilarQuery)
+            return;
+
+        lastSimilarQuery = query;
+
+        try
+        {
+            similar = await Http.GetFromJsonAsync<List<SimilarSuggestionDTO>>(
+                $"api/v1/Suggestions/similar?title={Uri.EscapeDataString(query)}") ?? new List<SimilarSuggestionDTO>();
+        }
+        catch (Exception e)
+        {
+            // Not critical, so just log this
+            Console.WriteLine($"Failed to find similar suggestions: {e.Message}");
+        }
+    }
+
+    private async Task Save()
+    {
+        if (!CanSave)
+            return;
+
+        saving = true;
+        message = null;
+
+        try
+        {
+            HttpResponseMessage response;
+
+            if (CommentId != null)
+            {
+                response = await Http.PutAsJsonAsync($"api/v1/Suggestions/comments/{CommentId}",
+                    new SuggestionCommentTextDTO
+                    {
+                        Id = CommentId.Value, SuggestionId = commentSuggestionId ?? 0, RawMarkdown = text,
+                    });
+            }
+            else if (NewComment)
+            {
+                response = await Http.PostAsJsonAsync($"api/v1/Suggestions/{SuggestionId}/comments",
+                    new SuggestionCommentTextDTO { SuggestionId = SuggestionId!.Value, RawMarkdown = text });
+            }
+            else if (SuggestionId != null)
+            {
+                response = await Http.PutAsJsonAsync($"api/v1/Suggestions/{SuggestionId}",
+                    new SuggestionTextDTO { Id = SuggestionId.Value, Title = title, RawMarkdown = text });
+            }
+            else
+            {
+                response = await Http.PostAsJsonAsync("api/v1/Suggestions",
+                    new SuggestionTextDTO { Title = title, RawMarkdown = text, TagIds = selectedTags.ToList() });
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                message = $"Saving failed: {await response.Content.ReadAsStringAsync()}";
+                messageType = SiteNoticeType.Danger;
+                return;
+            }
+
+            var result = await response.Content.ReadFromJsonAsync<SuggestionSaveResult>();
+            if (result == null)
+            {
+                message = "Saved, but the server didn't return where to go next";
+                messageType = SiteNoticeType.Warning;
+                return;
+            }
+
+            // The suggestions site is server rendered (and possibly on a different domain)
+            NavManager.NavigateTo(result.Url, forceLoad: true);
+        }
+        catch (Exception e)
+        {
+            message = $"Saving failed: {e.Message}";
+            messageType = SiteNoticeType.Danger;
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+}

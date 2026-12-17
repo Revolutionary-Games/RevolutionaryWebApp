@@ -1,0 +1,382 @@
+@using RevolutionaryWebApp.Server.Controllers.Pages.Suggestions
+@using RevolutionaryWebApp.Shared
+@using RevolutionaryWebApp.Shared.Models.Enums
+@model RevolutionaryWebApp.Server.Controllers.Pages.Suggestions.SuggestionPageModel
+@{
+    Layout = "Suggestions/_SuggestionsLayout";
+    var viewer = Model.Viewer;
+    var participant = viewer is { CanParticipate: true };
+    var csrf = participant ? viewer!.Csrf : null;
+    var baseUrl = Model.SuggestionsBase + Model.Id + "/";
+    var now = Model.RenderedAt;
+}
+<article class="sg-panel sg-suggestion">
+    <div class="sg-suggestion-head">
+        @await Html.PartialAsync("Suggestions/_VoteBox", new VoteBoxView(baseUrl + "vote", Model.TotalVotes,
+            Model.Voted, Model.CanVote, csrf, viewer == null ? Model.SignInUrl : null, null, true))
+        <div class="sg-suggestion-title">
+            <h1>@Model.SuggestionTitle</h1>
+            <div class="sg-byline">
+                @if (Model.Author is { } author)
+                {
+                    @await Html.PartialAsync("Suggestions/_AuthorName", author)
+                }
+                <span aria-hidden="true">·</span>
+                <time datetime="@SuggestionFormatting.IsoTime(Model.CreatedAt)"
+                      title="@SuggestionFormatting.FullTime(Model.CreatedAt)">
+                    @SuggestionFormatting.RelativeTime(Model.CreatedAt, now)
+                </time>
+                @if (Model.EditedAt is { } edited)
+                {
+                    <span class="sg-muted" title="Edited @SuggestionFormatting.FullTime(edited)">(edited)</span>
+                }
+                <span class="sg-suggestion-number">#@Model.Id</span>
+            </div>
+        </div>
+    </div>
+
+    @if (Model.Hidden)
+    {
+        <div class="sg-alert sg-alert-error">This suggestion has been hidden by moderation and is only visible to
+            developers.</div>
+    }
+
+    <div class="sg-content sg-description">
+        @if (Model.DescriptionHtml.Length > 0)
+        {
+            @Html.Raw(Model.DescriptionHtml)
+        }
+        else
+        {
+            <p class="sg-muted">No description provided.</p>
+        }
+    </div>
+
+    <div class="sg-item-meta">
+        @await Html.PartialAsync("Suggestions/_StatusBadge", Model.Status)
+        @foreach (var tag in Model.Tags)
+        {
+            @await Html.PartialAsync("Suggestions/_TagPill", tag)
+        }
+    </div>
+
+    @if (Model.DuplicateOfUrl != null)
+    {
+        <p class="sg-duplicate">
+            This is a duplicate of <a href="@Model.DuplicateOfUrl">#@Model.DuplicateOfId @Model.DuplicateOfTitle</a>.
+            Votes on this suggestion have been added to the original.
+        </p>
+    }
+
+    @if (Model.ResponseHtml != null)
+    {
+        <section class="sg-response sg-response-@Model.Status.GetSlug()" aria-label="Official response">
+            <div class="sg-response-head">
+                @await Html.PartialAsync("Suggestions/_StatusBadge", Model.Status)
+                @if (Model.Responder is { } responder)
+                {
+                    @await Html.PartialAsync("Suggestions/_AuthorName", responder)
+                }
+                @if (Model.RespondedAt is { } respondedAt)
+                {
+                    <time datetime="@SuggestionFormatting.IsoTime(respondedAt)"
+                          title="@SuggestionFormatting.FullTime(respondedAt)">
+                        @SuggestionFormatting.RelativeTime(respondedAt, now)
+                    </time>
+                }
+            </div>
+            <div class="sg-content">@Html.Raw(Model.ResponseHtml)</div>
+        </section>
+    }
+
+    @if (Model.Voters.Count > 0)
+    {
+        <div class="sg-voters">
+            <span class="sg-muted">Voted by</span>
+            <ul>
+                @foreach (var voter in Model.Voters)
+                {
+                    <li title="@voter.Name">@await Html.PartialAsync("Suggestions/_Avatar", voter.Avatar)</li>
+                }
+            </ul>
+            @if (Model.TotalVotes > Model.Voters.Count)
+            {
+                <span class="sg-muted">and @(Model.TotalVotes - Model.Voters.Count) more</span>
+            }
+        </div>
+    }
+
+    @if (viewer != null)
+    {
+        <div class="sg-actions">
+            <form method="post" action="@(baseUrl + "subscribe")" data-sg-toggle="subscribe">
+                <input type="hidden" name="csrf" value="@viewer.Csrf"/>
+                <button type="submit" class="sg-button" aria-pressed="@(Model.Subscribed ? "true" : "false")"
+                        data-sg-on="Unsubscribe" data-sg-off="Subscribe to updates">
+                    @(Model.Subscribed ? "Unsubscribe" : "Subscribe to updates")
+                </button>
+            </form>
+            @if (Model.CanEdit && Model.RawMarkdown != null)
+            {
+                <details class="sg-inline-editor">
+                    <summary class="sg-button">Edit</summary>
+                    <form method="post" action="@(baseUrl + "edit")" class="sg-form">
+                        <input type="hidden" name="csrf" value="@viewer.Csrf"/>
+                        <label for="sg-edit-title">Title</label>
+                        <input id="sg-edit-title" name="title" value="@Model.SuggestionTitle" required
+                               minlength="@AppInfo.MinSuggestionTitleLength"
+                               maxlength="@AppInfo.MaxSuggestionTitleLength"/>
+                        <label for="sg-edit-description">Description (Markdown formatting is supported)</label>
+                        <textarea id="sg-edit-description" name="description" rows="8" data-sg-editor
+                                  maxlength="@AppInfo.MaxSuggestionTextLength">@Model.RawMarkdown</textarea>
+                        <div class="sg-form-buttons">
+                            <button type="submit" class="sg-button sg-button-primary">Save changes</button>
+                            <button type="button" class="sg-button" hidden
+                                    data-sg-full-editor="@(Model.MainSiteBase + "suggestions-editor/" + Model.Id + "/edit")"
+                                    data-sg-text-input="sg-edit-description" data-sg-title-input="sg-edit-title">
+                                Full editor (formatting and images)
+                            </button>
+                        </div>
+                    </form>
+                </details>
+            }
+            @if (Model.CanDelete)
+            {
+                <details class="sg-inline-editor">
+                    <summary class="sg-button sg-button-danger">Delete</summary>
+                    <form method="post" action="@(baseUrl + "delete")" class="sg-form">
+                        <input type="hidden" name="csrf" value="@viewer.Csrf"/>
+                        <p>Are you sure you want to delete this suggestion?</p>
+                        <button type="submit" class="sg-button sg-button-danger">Yes, delete it</button>
+                    </form>
+                </details>
+            }
+            @if (Model.Author is { Imported: false } && !Model.CanDelete)
+            {
+                @await Html.PartialAsync("Suggestions/_ReportForm", new ReportFormView(Model.SuggestionsBase,
+                    viewer.Csrf, "suggestion", Model.Id, Model.Id))
+            }
+            @if (viewer.CanManage)
+            {
+                <details class="sg-inline-editor sg-manage">
+                    <summary class="sg-button">Respond / manage</summary>
+                    <form method="post" action="@(baseUrl + "manage")" class="sg-form">
+                        <input type="hidden" name="csrf" value="@viewer.Csrf"/>
+                        <label for="sg-manage-status">Status</label>
+                        <select id="sg-manage-status" name="status">
+                            @foreach (var status in Enum.GetValues<SuggestionStatus>())
+                            {
+                                <option value="@status.GetSlug()" selected="@(status == Model.Status)">
+                                    @status.GetDisplayName()
+                                </option>
+                            }
+                        </select>
+                        <label for="sg-manage-duplicate">Original suggestion number (when duplicate)</label>
+                        <input id="sg-manage-duplicate" name="duplicateOf" type="number" min="1"
+                               value="@Model.DuplicateOfId"/>
+                        <label for="sg-manage-response">Response (Markdown)</label>
+                        <textarea id="sg-manage-response" name="response" rows="5" data-sg-editor
+                                  maxlength="@AppInfo.MaxSuggestionResponseLength">@Model.ResponseMarkdown</textarea>
+                        @if (Model.AllTags.Count > 0)
+                        {
+                            <fieldset class="sg-tag-picker">
+                                <legend>Tags</legend>
+                                @foreach (var tag in Model.AllTags)
+                                {
+                                    <label>
+                                        <input type="checkbox" name="tags" value="@tag.Id"
+                                               checked="@Model.Tags.Any(t => t.Id == tag.Id)"/>
+                                        @await Html.PartialAsync("Suggestions/_TagPill", tag)
+                                    </label>
+                                }
+                            </fieldset>
+                        }
+                        <button type="submit" class="sg-button sg-button-primary">Save</button>
+                    </form>
+                </details>
+            }
+        </div>
+    }
+</article>
+
+<section class="sg-comments" id="comments" aria-labelledby="sg-comments-heading">
+    <h2 id="sg-comments-heading">@SuggestionFormatting.Plural(Model.Comments.Count, "comment")</h2>
+    @foreach (var comment in Model.Comments)
+    {
+        var commentBase = Model.SuggestionsBase + "comments/" + comment.Id + "/";
+        <article class="sg-comment@(comment.Hidden ? " sg-comment-hidden" : string.Empty)" id="comment-@comment.Id">
+            <div class="sg-comment-avatar">
+                @if (comment.Author != null)
+                {
+                    @await Html.PartialAsync("Suggestions/_Avatar", comment.Author.Avatar)
+                }
+            </div>
+            <div class="sg-comment-body">
+                <div class="sg-byline">
+                    @if (comment.Author is { } commentAuthor)
+                    {
+                        <span class="sg-author">
+                            @if (commentAuthor.ProfileUrl != null)
+                            {
+                                <a href="@commentAuthor.ProfileUrl">@commentAuthor.Name</a>
+                            }
+                            else
+                            {
+                                <span>@commentAuthor.Name</span>
+                            }
+                            @if (commentAuthor.Imported)
+                            {
+                                <span class="sg-muted">(imported)</span>
+                            }
+                        </span>
+                    }
+                    else
+                    {
+                        <span class="sg-author sg-muted">Deleted user</span>
+                    }
+                    <span aria-hidden="true">·</span>
+                    <a class="sg-muted" href="#comment-@comment.Id">
+                        <time datetime="@SuggestionFormatting.IsoTime(comment.CreatedAt)"
+                              title="@SuggestionFormatting.FullTime(comment.CreatedAt)">
+                            @SuggestionFormatting.RelativeTime(comment.CreatedAt, now)
+                        </time>
+                    </a>
+                    @if (comment.EditedAt is { } commentEdited)
+                    {
+                        <span class="sg-muted" title="Edited @SuggestionFormatting.FullTime(commentEdited)">
+                            (edited)
+                        </span>
+                    }
+                    @if (comment.Hidden)
+                    {
+                        <span class="sg-status sg-status-declined">Hidden</span>
+                    }
+                </div>
+                <div class="sg-content">@Html.Raw(comment.Html)</div>
+                <div class="sg-reactions">
+                    @foreach (var reaction in comment.Reactions)
+                    {
+                        if (csrf != null)
+                        {
+                            <form method="post" action="@(commentBase + "react")" data-sg-toggle="reaction">
+                                <input type="hidden" name="csrf" value="@csrf"/>
+                                <input type="hidden" name="reaction" value="@reaction.Reaction"/>
+                                <button type="submit" class="sg-reaction"
+                                        aria-pressed="@(reaction.ReactedByViewer ? "true" : "false")"
+                                        title="@reaction.Reaction.GetLabel()">
+                                    <span aria-hidden="true">@reaction.Reaction.GetEmoji()</span>
+                                    <span data-sg-count>@reaction.Count</span>
+                                    <span class="sg-visually-hidden">@reaction.Reaction.GetLabel()</span>
+                                </button>
+                            </form>
+                        }
+                        else
+                        {
+                            <span class="sg-reaction" title="@reaction.Reaction.GetLabel()">
+                                <span aria-hidden="true">@reaction.Reaction.GetEmoji()</span>
+                                <span>@reaction.Count</span>
+                                <span class="sg-visually-hidden">@reaction.Reaction.GetLabel()</span>
+                            </span>
+                        }
+                    }
+                    @if (csrf != null)
+                    {
+                        <details class="sg-reaction-picker">
+                            <summary class="sg-reaction" title="Add a reaction">
+                                <span aria-hidden="true">☺+</span>
+                                <span class="sg-visually-hidden">Add a reaction</span>
+                            </summary>
+                            <div class="sg-reaction-options">
+                                @foreach (var option in CommentReactionExtensions.AllReactions)
+                                {
+                                    <form method="post" action="@(commentBase + "react")">
+                                        <input type="hidden" name="csrf" value="@csrf"/>
+                                        <input type="hidden" name="reaction" value="@option"/>
+                                        <button type="submit" class="sg-reaction-option"
+                                                title="@option.GetLabel()">
+                                            <span aria-hidden="true">@option.GetEmoji()</span>
+                                            <span class="sg-visually-hidden">@option.GetLabel()</span>
+                                        </button>
+                                    </form>
+                                }
+                            </div>
+                        </details>
+                    }
+                </div>
+                @if (viewer != null && !comment.CanEdit && comment.Author is { Imported: false })
+                {
+                    <div class="sg-comment-actions">
+                        @await Html.PartialAsync("Suggestions/_ReportForm", new ReportFormView(Model.SuggestionsBase,
+                            viewer.Csrf, "comment", comment.Id, Model.Id))
+                    </div>
+                }
+                @if (viewer != null && (comment.CanEdit || comment.CanDelete))
+                {
+                    <div class="sg-comment-actions">
+                        @if (comment.CanEdit && comment.RawMarkdown != null)
+                        {
+                            <details class="sg-inline-editor">
+                                <summary class="sg-link-button">Edit</summary>
+                                <form method="post" action="@(commentBase + "edit")" class="sg-form">
+                                    <input type="hidden" name="csrf" value="@viewer.Csrf"/>
+                                    <label class="sg-visually-hidden" for="sg-edit-comment-@comment.Id">
+                                        Comment text
+                                    </label>
+                                    <textarea id="sg-edit-comment-@comment.Id" name="text" rows="5" required
+                                              data-sg-editor
+                                              maxlength="@AppInfo.MaxSuggestionCommentLength">@comment.RawMarkdown</textarea>
+                                    <div class="sg-form-buttons">
+                                        <button type="submit" class="sg-button sg-button-primary">Save</button>
+                                        <button type="button" class="sg-button" hidden
+                                                data-sg-full-editor="@(Model.MainSiteBase + "suggestions-editor/comment/" + comment.Id + "/edit")"
+                                                data-sg-text-input="sg-edit-comment-@comment.Id">
+                                            Full editor
+                                        </button>
+                                    </div>
+                                </form>
+                            </details>
+                        }
+                        @if (comment.CanDelete)
+                        {
+                            <details class="sg-inline-editor">
+                                <summary class="sg-link-button">Delete</summary>
+                                <form method="post" action="@(commentBase + "delete")" class="sg-form">
+                                    <input type="hidden" name="csrf" value="@viewer.Csrf"/>
+                                    <button type="submit" class="sg-button sg-button-danger">
+                                        Yes, delete this comment
+                                    </button>
+                                </form>
+                            </details>
+                        }
+                    </div>
+                }
+            </div>
+        </article>
+    }
+
+    @if (csrf != null)
+    {
+        <form class="sg-panel sg-form sg-comment-form" method="post" action="@(baseUrl + "comments")">
+            <input type="hidden" name="csrf" value="@csrf"/>
+            <label for="sg-new-comment">Write a comment (Markdown formatting is supported)</label>
+            <textarea id="sg-new-comment" name="text" rows="5" required data-sg-editor
+                      maxlength="@AppInfo.MaxSuggestionCommentLength">@Model.CommentDraft</textarea>
+            <div class="sg-form-buttons">
+                <button type="submit" class="sg-button sg-button-primary">Post comment</button>
+                <button type="button" class="sg-button" hidden
+                        data-sg-full-editor="@(Model.MainSiteBase + "suggestions-editor/" + Model.Id + "/comment")"
+                        data-sg-text-input="sg-new-comment">
+                    Full editor (formatting and images)
+                </button>
+            </div>
+        </form>
+    }
+    else if (viewer != null)
+    {
+        <p class="sg-panel sg-muted">Your account is currently not allowed to comment.</p>
+    }
+    else
+    {
+        <p class="sg-panel"><a href="@Model.SignInUrl">Sign in</a> to vote and comment.</p>
+    }
+</section>

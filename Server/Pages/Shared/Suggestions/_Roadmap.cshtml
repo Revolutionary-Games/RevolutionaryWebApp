@@ -1,0 +1,39 @@
+@using RevolutionaryWebApp.Server.Controllers.Pages.Suggestions
+@using RevolutionaryWebApp.Shared.Models.Enums
+@model RevolutionaryWebApp.Server.Controllers.Pages.Suggestions.RoadmapModel
+@{
+    Layout = "Suggestions/_SuggestionsLayout";
+}
+<h1 class="sg-page-heading">Roadmap</h1>
+@if (Model.IntroHtml.Length > 0)
+{
+    <div class="sg-panel sg-content sg-roadmap-intro">@Html.Raw(Model.IntroHtml)</div>
+}
+<div class="sg-roadmap">
+    @foreach (var (status, items, total) in Model.Columns)
+    {
+        <section class="sg-panel sg-roadmap-column" aria-labelledby="sg-roadmap-@status.GetSlug()">
+            <h2 id="sg-roadmap-@status.GetSlug()">
+                @await Html.PartialAsync("Suggestions/_StatusBadge", status)
+                <span class="sg-muted">@total</span>
+            </h2>
+            @if (items.Count < 1)
+            {
+                <p class="sg-muted">Nothing here yet.</p>
+            }
+            <ul>
+                @foreach (var item in items)
+                {
+                    <li>
+                        <a href="@(Model.SuggestionsBase + item.Id + "/" + item.Slug)">@item.Title</a>
+                        <span class="sg-muted">@SuggestionFormatting.Plural(item.TotalVotes, "vote")</span>
+                    </li>
+                }
+            </ul>
+            @if (total > items.Count)
+            {
+                <a href="@(Model.SuggestionsBase + "?status=" + status.GetSlug())">See all @total</a>
+            }
+        </section>
+    }
+</div>

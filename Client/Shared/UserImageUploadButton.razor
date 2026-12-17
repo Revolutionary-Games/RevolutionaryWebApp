@@ -1,0 +1,151 @@
+@using System.IO
+@using System.Text.Json
+@using DevCenterCommunication.Models
+@using RevolutionaryWebApp.Client.Utilities
+@using RevolutionaryWebApp.Shared
+@using RevolutionaryWebApp.Shared.Models.Enums
+@using RevolutionaryWebApp.Shared.Models.Pages
+@using RevolutionaryWebApp.Shared.Utilities
+@using SharedBase.Utilities
+@inject HttpClient Http
+@inject IJSRuntime JS
+@* Uploads an image to a media folder and reports the Markdown to insert for it *@
+<div class="btn-group btn-group-sm" role="group" aria-label="Image">
+    <label class="btn btn-sm btn-outline-secondary mb-0 @(uploading || !Enabled ? "disabled" : string.Empty)"
+           title="Upload an image" for="@inputId">
+        @if (uploading)
+        {
+            <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+        }
+        else
+        {
+            <span class="fa-solid fa-image" aria-hidden="true"></span>
+        }
+        <span class="ms-1">Image</span>
+    </label>
+    <InputFile id="@inputId" class="d-none" accept="@string.Join(',', AppInfo.MediaFileTypes)"
+               OnChange="@OnFileSelected" disabled="@(uploading || !Enabled)" />
+</div>
+
+@code {
+    private readonly string inputId = "image-upload-" + Guid.NewGuid().ToString("N");
+
+    private bool uploading;
+
+    [Parameter]
+    [EditorRequired]
+    public long FolderId { get; set; }
+
+    [Parameter]
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>
+    ///   Called with the Markdown for the uploaded image
+    /// </summary>
+    [Parameter]
+    public EventCallback<string> OnUploaded { get; set; }
+
+    [Parameter]
+    public EventCallback<string> OnError { get; set; }
+
+    private static string CreateUploadName(string originalName)
+    {
+        var extension = Path.GetExtension(originalName).ToLowerInvariant();
+        var baseName = Path.GetFileNameWithoutExtension(originalName);
+
+        var safe = new string(baseName.Select(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' ? c : '_')
+            .ToArray()).Trim('_');
+
+        if (safe.Length > 50)
+            safe = safe[..50];
+
+        // Names must be unique within the folder, so prefix with a random part
+        var prefix = Guid.NewGuid().ToString("N")[..10];
+        return safe.Length > 0 ? $"{prefix}-{safe}{extension}" : $"{prefix}{extension}";
+    }
+
+    private async Task OnFileSelected(InputFileChangeEventArgs args)
+    {
+        var file = args.File;
+        var extension = Path.GetExtension(file.Name).ToLowerInvariant();
+
+        if (!AppInfo.MediaFileTypes.Contains(extension))
+        {
+            await OnError.InvokeAsync("Unsupported image type. Allowed types: " +
+                string.Join(", ", AppInfo.MediaFileTypes));
+            return;
+        }
+
+        if (file.Size > AppInfo.MaxMediaFileSize)
+        {
+            await OnError.InvokeAsync("The image is too large");
+            return;
+        }
+
+        uploading = true;
+
+        try
+        {
+            // The JS upload helper needs the file object from the input element
+            await JS.InvokeVoidAsync("storeFileInputFilesForLaterUse", inputId);
+
+            var mediaId = Guid.NewGuid();
+            using var start = await Http.PostAsJsonAsync("api/v1/MediaFile/startUpload",
+                new UploadMediaFileRequestForm
+                {
+                    MediaFileId = mediaId,
+                    Name = CreateUploadName(file.Name),
+                    Folder = FolderId,
+                    Size = file.Size,
+                    AllowLossyWebpPreviews = true,
+                    MetadataVisibility = GroupType.Developer,
+                    ModifyAccess = GroupType.Admin,
+                });
+
+            var content = await start.Content.ReadAsStringAsync();
+            if (!start.IsSuccessStatusCode)
+            {
+                await OnError.InvokeAsync($"Could not upload the image: {content}");
+                return;
+            }
+
+            var info = JsonSerializer.Deserialize<UploadRequestResponse>(content,
+                HttpClientHelpers.GetOptionsWithSerializers()) ?? throw new NullDecodedJsonException();
+
+            var uploadError = await JS.InvokeAsync<string?>("putFormFile", file.Name, info.UploadUrl);
+            if (!string.IsNullOrEmpty(uploadError))
+            {
+                await OnError.InvokeAsync($"Uploading the image failed: {uploadError}");
+                return;
+            }
+
+            using var finish = await Http.PostAsJsonAsync("api/v1/MediaFile/finishUpload", new TokenForm
+            {
+                Token = info.VerifyToken,
+            });
+
+            if (!finish.IsSuccessStatusCode)
+            {
+                await OnError.InvokeAsync(
+                    $"Could not finish the image upload: {await finish.Content.ReadAsStringAsync()}");
+                return;
+            }
+
+            var altText = Path.GetFileNameWithoutExtension(file.Name);
+            await OnUploaded.InvokeAsync(MarkdownTextEditing.ImageMarkdown(altText,
+                MediaLinkParser.FormatDestination(extension, mediaId)));
+        }
+        catch (JSException e)
+        {
+            await OnError.InvokeAsync($"Uploading the image failed: {e.Message}");
+        }
+        catch (Exception e)
+        {
+            await OnError.InvokeAsync($"Uploading the image failed: {e.Message}");
+        }
+        finally
+        {
+            uploading = false;
+        }
+    }
+}
