@@ -156,6 +156,15 @@ body.sg-site {
     color: var(--sg-text);
 }
 
+/* The underline would also be drawn under the avatar letters, so it's only applied to the name */
+.sg-site .sg-account-link:hover {
+    text-decoration: none;
+}
+
+.sg-site .sg-account-link:hover .sg-account-name {
+    text-decoration: underline;
+}
+
 /* Layout */
 
 .sg-shell {
