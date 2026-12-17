@@ -305,6 +305,34 @@ public sealed class SuggestionsControllerTests : IClassFixture<RealUnitTestDatab
     }
 
     [Fact]
+    public async Task EditorDataDoesNotRevealPrivateTagsToAuthor()
+    {
+        var (author, session) = await CreateUser(null);
+        var suggestion = await CreateSuggestion(author, "Private tag editing test suggestion");
+
+        var unique = Guid.NewGuid().ToString("N")[..20];
+        var publicTag = new SuggestionTag { Name = "public-" + unique, Slug = "public-" + unique };
+        var privateTag = new SuggestionTag { Name = "private-" + unique, Slug = "private-" + unique, IsPrivate = true };
+        suggestion.Tags.Add(publicTag);
+        suggestion.Tags.Add(privateTag);
+        await database.SaveChangesAsync();
+
+        try
+        {
+            using var client = CreateClient(author, session);
+            var data = await client.GetFromJsonAsync<SuggestionTextDTO>($"/api/v1/Suggestions/{suggestion.Id}");
+
+            Assert.NotNull(data);
+            Assert.Equal([publicTag.Id], data.TagIds);
+        }
+        finally
+        {
+            await database.SuggestionTags.Where(t => t.Id == publicTag.Id || t.Id == privateTag.Id)
+                .ExecuteDeleteAsync();
+        }
+    }
+
+    [Fact]
     public async Task CommentCanBeReported()
     {
         var (author, authorSession) = await CreateUser(null);

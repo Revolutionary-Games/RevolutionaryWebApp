@@ -79,7 +79,8 @@ public class SuggestionsApiController : Controller
         if (suggestion == null)
             return NotFound("Suggestion not found");
 
-        if (suggestion.AuthorId != user.Id && !SuggestionService.CanManage(user))
+        var manager = SuggestionService.CanManage(user);
+        if (suggestion.AuthorId != user.Id && !manager)
             return Forbid();
 
         return new SuggestionTextDTO
@@ -87,7 +88,9 @@ public class SuggestionsApiController : Controller
             Id = suggestion.Id,
             Title = suggestion.Title,
             RawMarkdown = suggestion.RawMarkdown,
-            TagIds = suggestion.Tags.Select(t => t.Id).ToList(),
+
+            // Private tags are only visible to developers
+            TagIds = suggestion.Tags.Where(t => manager || !t.IsPrivate).Select(t => t.Id).ToList(),
         };
     }
 
