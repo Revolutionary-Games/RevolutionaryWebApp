@@ -105,6 +105,13 @@ public class MediaFile : UpdateableModel, IMediaFileInfo, IMediaFileAccessData, 
 
     public bool PurgeStarted { get; set; }
 
+    /// <summary>
+    ///   For user uploaded media (that is tracked through <see cref="MediaFileUsage"/>), the time when this file
+    ///   stopped being used anywhere. Null if in use or never used (in which case the creation time is used to
+    ///   determine how long it has been unused).
+    /// </summary>
+    public DateTime? UnusedSince { get; set; }
+
     public ICollection<SiteLayoutPart> UsedInSiteParts { get; set; } = new HashSet<SiteLayoutPart>();
 
     /// <summary>

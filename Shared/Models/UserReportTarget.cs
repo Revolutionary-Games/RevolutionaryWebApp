@@ -5,4 +5,6 @@ public enum UserReportTarget
     User,
     TranslationComment,
     TranslationChange,
+    Suggestion,
+    SuggestionComment,
 }

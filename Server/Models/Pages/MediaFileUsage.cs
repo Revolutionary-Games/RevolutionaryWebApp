@@ -11,6 +11,8 @@ public class MediaFileUsage
     public enum UsageType
     {
         Page,
+        Suggestion,
+        SuggestionComment,
     }
 
     public long UsedByResource { get; set; }

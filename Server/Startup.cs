@@ -34,6 +34,7 @@ using Models;
 using Services;
 using Services.CdnStatistics;
 using Services.Mailboxes;
+using Services.Suggestions;
 using Shared.Services;
 using SharedBase.Utilities;
 using StackExchange.Redis;
@@ -355,6 +356,8 @@ public class Startup
         services.AddScoped<IPatreonAPI, PatreonAPI>();
         services.AddScoped<TwoFactorService>();
         services.AddScoped<SudoModeService>();
+        services.AddScoped<SuggestionDailyLimits>();
+        services.AddScoped<SuggestionService>();
         services.AddScoped<IGithubOAuthClient, GithubOAuthClient>();
         services.AddSingleton<IPatreonCreatorAPI, PatreonCreatorAPI>();
         services.AddScoped<LfsRemoteStorage>();
@@ -746,6 +749,7 @@ public class Startup
         AddJobHelper<FetchCDNLogsJob>(configurationSection["FetchCDNLogs"]);
         AddJobHelper<AggregateCDNDailyStatsJob>(configurationSection["AggregateCDNDailyStats"]);
         AddJobHelper<DeleteOldCDNStatisticsJob>(configurationSection["DeleteOldCDNStatistics"]);
+        AddJobHelper<UpdateSuggestionTrendingJob>(configurationSection["UpdateSuggestionTrending"]);
 
         BackgroundJob.Enqueue<CreateDefaultFoldersJob>(x => x.Execute(CancellationToken.None));
         BackgroundJob.Enqueue<RecountTranslationSuggestionScoresJob>(x => x.Execute(CancellationToken.None));

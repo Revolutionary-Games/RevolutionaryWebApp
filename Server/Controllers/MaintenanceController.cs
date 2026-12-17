@@ -175,6 +175,10 @@ public class MaintenanceController : Controller
             "Regenerate the full-text search text of all wiki pages (needed after search text extraction changes)",
             StartRefreshWikiSearchText);
 
+        yield return ("importFiderSuggestions",
+            "Import suggestions from the old Fider suggestions site (from a database dump in temp/fider-import). " +
+            "Already imported suggestions are skipped", StartFiderSuggestionsImport);
+
         // Import jobs turned off until we need them again (not yet)
         // yield return ("importMediaWiki",
         //     "Import the old MediaWiki wiki pages (from temp/mediawiki-import). Requires the wiki " +
@@ -201,6 +205,12 @@ public class MaintenanceController : Controller
     private static void StartWordPressImportPosts(IBackgroundJobClient jobClient, long operationId)
     {
         jobClient.Enqueue<ImportWordPressPosts>(x => x.Execute(operationId, CancellationToken.None));
+    }
+
+    [NonAction]
+    private static void StartFiderSuggestionsImport(IBackgroundJobClient jobClient, long operationId)
+    {
+        jobClient.Enqueue<ImportFiderSuggestions>(x => x.Execute(operationId, CancellationToken.None));
     }
 
     [NonAction]

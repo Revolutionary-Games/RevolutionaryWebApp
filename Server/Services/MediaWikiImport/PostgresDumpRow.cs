@@ -20,6 +20,27 @@ public readonly struct PostgresDumpRow
 
     public string? this[string column] => fields[columns[column]];
 
+    public bool HasColumn(string column)
+    {
+        return columns.ContainsKey(column);
+    }
+
+    /// <summary>
+    ///   Gets the value of the first of the given columns that exists in the table. Useful when reading dumps of
+    ///   different software versions that have renamed columns.
+    /// </summary>
+    /// <returns>The value or null if the value is null or none of the columns exist</returns>
+    public string? FirstExisting(params string[] candidates)
+    {
+        foreach (var column in candidates)
+        {
+            if (columns.TryGetValue(column, out var index))
+                return fields[index];
+        }
+
+        return null;
+    }
+
     public string Required(string column)
     {
         return this[column] ?? throw new FormatException($"Column {column} is unexpectedly null");

@@ -15,6 +15,7 @@ using Services;
 using Shared;
 using Shared.Models.Enums;
 using Shared.Notifications;
+using Suggestions;
 using Translations;
 using Utilities;
 
@@ -157,6 +158,14 @@ public class ApplicationDbContext : DbContext
     public DbSet<PageDailyViews> PageDailyViews { get; set; } = null!;
     public DbSet<DownloadAbuseAlert> DownloadAbuseAlerts { get; set; } = null!;
 
+    public DbSet<Suggestion> Suggestions { get; set; } = null!;
+    public DbSet<SuggestionVote> SuggestionVotes { get; set; } = null!;
+    public DbSet<SuggestionTag> SuggestionTags { get; set; } = null!;
+    public DbSet<SuggestionComment> SuggestionComments { get; set; } = null!;
+    public DbSet<SuggestionCommentReaction> SuggestionCommentReactions { get; set; } = null!;
+    public DbSet<SuggestionSubscription> SuggestionSubscriptions { get; set; } = null!;
+    public DbSet<SuggestionSettings> SuggestionSettings { get; set; } = null!;
+
     /// <summary>
     ///   If non-null, this will be used to send model update notifications on save
     /// </summary>
@@ -259,6 +268,7 @@ public class ApplicationDbContext : DbContext
     {
         base.OnModelCreating(modelBuilder);
         TranslationModelConfiguration.Configure(modelBuilder);
+        SuggestionModelConfiguration.Configure(modelBuilder, Database.IsNpgsql());
 
         modelBuilder.Entity<UserNotification>(entity =>
         {

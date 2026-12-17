@@ -33,4 +33,7 @@ public enum UserNotificationType
     MediaProcessingFailed,
     MailboxDeliveryFailed,
     MailboxNewMail,
+    SuggestionComment,
+    SuggestionStatusChanged,
+    SuggestionMention,
 }

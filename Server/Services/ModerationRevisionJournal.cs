@@ -62,7 +62,8 @@ public static class ModerationRevisionJournal
 
             // Deletion and permanent purge transitions belong to the media lifecycle.
             if (entry.Entity is MediaFile && changed.Any(property => property.Metadata.Name is
-                    nameof(MediaFile.Deleted) or nameof(MediaFile.DeletedAt) or nameof(MediaFile.PurgeStarted)))
+                    nameof(MediaFile.Deleted) or nameof(MediaFile.DeletedAt) or nameof(MediaFile.PurgeStarted) or
+                    nameof(MediaFile.UnusedSince)))
             {
                 continue;
             }

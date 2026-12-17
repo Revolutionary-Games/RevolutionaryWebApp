@@ -128,6 +128,36 @@ public static class AppInfo
     public const long QuotaDeveloper = 10 * (long)GlobalConstants.GIBIBYTE;
     public const long QuotaAdmin = 500 * (long)GlobalConstants.GIBIBYTE;
 
+    public const int MaxSuggestionTitleLength = 200;
+    public const int MinSuggestionTitleLength = 10;
+    public const int MaxSuggestionSlugLength = 100;
+    public const int MaxSuggestionTextLength = 10000;
+    public const int MaxSuggestionCommentLength = 10000;
+    public const int MaxSuggestionResponseLength = 5000;
+    public const int MaxSuggestionImportedAuthorNameLength = 200;
+    public const int MaxSuggestionTagNameLength = 50;
+    public const int MaxSuggestionTagsPerSuggestion = 10;
+    public const int MaxSuggestionSettingsTextLength = 20000;
+    public const int MaxSuggestionMentionsPerMessage = 10;
+
+    /// <summary>
+    ///   Max number of suggestions a single user can create per (UTC) day
+    /// </summary>
+    public const int MaxSuggestionsPerDay = 20;
+
+    /// <summary>
+    ///   Max number of votes a single user can cast per (UTC) day. Removing a vote doesn't refund it.
+    /// </summary>
+    public const int MaxSuggestionVotesPerDay = 50;
+
+    // Amounts of daily contribution budget (see UserContributionCount) consumed by suggestion actions. These are
+    // aligned with the translation system costs.
+    public const int SuggestionCreateContribution = 100;
+    public const int SuggestionCommentContribution = 100;
+    public const int SuggestionVoteContribution = 1;
+    public const int SuggestionReactionContribution = 1;
+    public const int SuggestionEditContribution = 10;
+
     public const int MaxBuildOutputLineLength = 4000;
 
     public const int MaxBulkEmailsPerInterval = 4;
