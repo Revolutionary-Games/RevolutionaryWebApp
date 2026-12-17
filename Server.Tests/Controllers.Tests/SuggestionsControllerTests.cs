@@ -242,6 +242,26 @@ public sealed class SuggestionsControllerTests : IClassFixture<RealUnitTestDatab
     }
 
     [Fact]
+    public async Task MentionsLinkToMainSiteOnSuggestionsDomain()
+    {
+        const string domain = "suggestions.test";
+        await using var domainApp = await CreateApp(domain, null);
+
+        var (author, _) = await CreateUser(null);
+        var suggestion = await CreateSuggestion(author, "Mention rendering test suggestion");
+        suggestion.RawMarkdown = "Thanks @SomeDeveloper for the idea";
+        await database.SaveChangesAsync();
+
+        using var client = domainApp.GetTestClient();
+        var page = await client.GetAsync($"http://{domain}/{suggestion.Id}/{suggestion.Slug}");
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+
+        var html = await page.Content.ReadAsStringAsync();
+        Assert.Contains("href=\"http://localhost/profiles/SomeDeveloper\"", html);
+        Assert.DoesNotContain("href=\"/profiles/", html);
+    }
+
+    [Fact]
     public async Task FullEditorApiCreatesAndEdits()
     {
         var (user, session) = await CreateUser(null);

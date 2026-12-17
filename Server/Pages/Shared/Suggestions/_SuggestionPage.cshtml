@@ -146,6 +146,25 @@
                     <summary class="sg-button sg-button-danger">Delete</summary>
                     <form method="post" action="@(baseUrl + "delete")" class="sg-form">
                         <input type="hidden" name="csrf" value="@viewer.Csrf"/>
+                        <p class="sg-warning">
+                            @if (viewer.CanManage)
+                            {
+                                <text>
+                                    Deleting removes this suggestion along with its votes and comments. Unless this
+                                    is spam or otherwise unacceptable content, please change its status to
+                                    <strong>Declined</strong> (or mark it as a duplicate) instead so that the
+                                    discussion stays available.
+                                </text>
+                            }
+                            else
+                            {
+                                <text>
+                                    Deleting removes this suggestion along with its votes and comments from everyone.
+                                    Suggestions that are no longer relevant are normally just declined by the
+                                    developers instead, so that the discussion stays available.
+                                </text>
+                            }
+                        </p>
                         <p>Are you sure you want to delete this suggestion?</p>
                         <button type="submit" class="sg-button sg-button-danger">Yes, delete it</button>
                     </form>

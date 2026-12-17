@@ -24,7 +24,7 @@ using Utilities;
 ///   server rendered pages (<see cref="Pages.SuggestionsController"/>). This shares all logic with those through
 ///   <see cref="SuggestionService"/>.
 /// </summary>
-[APIKeyScope(APIKeyScope.Comments)]
+[APIKeyScope(APIKeyScope.Suggestions)]
 [ApiController]
 [Route("api/v1/Suggestions")]
 public class SuggestionsApiController : Controller

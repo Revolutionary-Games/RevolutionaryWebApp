@@ -32,4 +32,5 @@ public enum APIKeyScope
     Media = 23,
     PrecompiledObjects = 24,
     Wiki = 25,
+    Suggestions = 26,
 }

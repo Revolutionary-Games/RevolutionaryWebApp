@@ -564,7 +564,16 @@ public partial class SuggestionsController : Controller
         if (string.IsNullOrWhiteSpace(markdown))
             return string.Empty;
 
-        return markdownService.MarkdownToHtmlLimited(markdown);
+        var html = markdownService.MarkdownToHtmlLimited(markdown);
+
+        // User mentions are rendered as site relative profile links, which don't exist on the suggestions domain
+        if (configuration.GetSuggestionsDomain() != null)
+        {
+            html = html.Replace("href=\"/profiles/", "href=\"" + configuration.GetBaseUrl() + "profiles/",
+                StringComparison.Ordinal);
+        }
+
+        return html;
     }
 
     private string CreateSignInUrl(string returnTo)

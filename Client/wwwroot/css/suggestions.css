@@ -1045,3 +1045,13 @@ span.sg-reaction {
 .sg-roadmap-column li .sg-muted {
     font-size: 0.8rem;
 }
+
+.sg-warning {
+    border-left: 3px solid var(--sg-danger);
+    padding: 0.4rem 0.6rem;
+    background: rgba(220, 38, 38, 0.08);
+}
+
+.sg-content a[href*="/profiles/"] {
+    font-weight: 600;
+}

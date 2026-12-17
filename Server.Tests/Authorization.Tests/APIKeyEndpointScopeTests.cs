@@ -98,6 +98,8 @@ public class APIKeyEndpointScopeTests
     [InlineData("WikiPages", "GetSingle", APIKeyScope.Wiki)]
     [InlineData("WikiPages", "UpdatePage", APIKeyScope.Wiki)]
     [InlineData("Pages", "GetSingle", APIKeyScope.Pages)]
+    [InlineData("SuggestionsApi", "Create", APIKeyScope.Suggestions)]
+    [InlineData("SuggestionsApi", "EditComment", APIKeyScope.Suggestions)]
     public async Task RoutingUsesExpectedScope(string controller, string action, APIKeyScope expectedScope)
     {
         using var host = await new HostBuilder().ConfigureWebHost(web => web.UseTestServer()
