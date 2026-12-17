@@ -442,6 +442,22 @@ public sealed class SuggestionServiceTests : IClassFixture<RealUnitTestDatabaseF
         Assert.Equal("abcde…", SuggestionExcerpts.Create("abcdefgh", null, 5));
     }
 
+    [Theory]
+    [InlineData(nameof(SuggestionTag.Name))]
+    [InlineData(nameof(SuggestionTag.Slug))]
+    [InlineData(nameof(SuggestionTag.SortOrder))]
+    public void TagsCanBeSortedByAdminListColumns(string column)
+    {
+        var tags = new List<SuggestionTag>
+        {
+            new() { Name = "b", Slug = "b", SortOrder = 2 },
+            new() { Name = "a", Slug = "a", SortOrder = 1 },
+        }.AsQueryable();
+
+        Assert.Equal("a", tags.OrderBy(column, SortDirection.Ascending).First().Name);
+        Assert.Throws<ArgumentException>(() => tags.OrderBy(nameof(SuggestionTag.Color), SortDirection.Ascending));
+    }
+
     [Fact]
     public void DiscordTextCannotPing()
     {

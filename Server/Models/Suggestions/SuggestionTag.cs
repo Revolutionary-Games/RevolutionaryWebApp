@@ -14,10 +14,12 @@ using Shared.Models.Suggestions;
 [Index(nameof(Name), IsUnique = true)]
 public class SuggestionTag : UpdateableModel, IDTOCreator<SuggestionTagDTO>
 {
+    [AllowSortingBy]
     [Required]
     [MaxLength(AppInfo.MaxSuggestionTagNameLength)]
     public string Name { get; set; } = string.Empty;
 
+    [AllowSortingBy]
     [Required]
     [MaxLength(AppInfo.MaxSuggestionTagNameLength)]
     public string Slug { get; set; } = string.Empty;
@@ -29,6 +31,7 @@ public class SuggestionTag : UpdateableModel, IDTOCreator<SuggestionTagDTO>
     [MaxLength(6)]
     public string Color { get; set; } = "808080";
 
+    [AllowSortingBy]
     public int SortOrder { get; set; }
 
     /// <summary>

@@ -28,11 +28,6 @@ using Utilities;
 [AuthorizeBasicAccessLevelFilter(RequiredAccess = GroupType.Admin)]
 public class SuggestionConfigurationController : Controller
 {
-    private static readonly string[] TagSortColumns =
-    [
-        nameof(SuggestionTag.Name), nameof(SuggestionTag.Slug), nameof(SuggestionTag.SortOrder),
-    ];
-
     private readonly ILogger<SuggestionConfigurationController> logger;
     private readonly NotificationsEnabledDb database;
     private readonly SuggestionService suggestionService;
@@ -89,11 +84,16 @@ public class SuggestionConfigurationController : Controller
     public async Task<ActionResult<List<SuggestionTagDTO>>> GetTags([Required] string sortColumn,
         [Required] SortDirection sortDirection, CancellationToken cancellationToken)
     {
-        if (!TagSortColumns.Contains(sortColumn))
+        IOrderedQueryable<SuggestionTag> ordered;
+        try
+        {
+            ordered = (IOrderedQueryable<SuggestionTag>)database.SuggestionTags.AsNoTracking()
+                .OrderBy(sortColumn, sortDirection);
+        }
+        catch (ArgumentException)
+        {
             return BadRequest("Invalid sort column");
-
-        var ordered = (IOrderedQueryable<SuggestionTag>)database.SuggestionTags.AsNoTracking()
-            .OrderBy(sortColumn, sortDirection);
+        }
 
         var tags = await ordered.ThenBy(t => t.Id)
             .Select(t => new { Tag = t, Count = t.Suggestions.Count(s => !s.Deleted) })
