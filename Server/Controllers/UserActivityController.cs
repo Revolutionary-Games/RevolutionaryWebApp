@@ -12,6 +12,7 @@ using Models;
 using Services;
 using Shared.Models;
 using Shared.Models.Enums;
+using Shared.Models.Suggestions;
 
 [ApiController]
 [Route("api/v1/[controller]")]
@@ -127,14 +128,67 @@ public class UserActivityController : Controller
         {
             CreatedAt = item.UpdatedAt, Description = $"Edited page {item.Title}", Path = $"/{item.Permalink}",
         }));
+        await AddSuggestionActivity(userId, result);
+
         var ordered = result.OrderByDescending(item => item.CreatedAt).Take(100).ToArray();
         cache.Cache.Set(key, ordered, new MemoryCacheEntryOptions().SetSize(ordered.Length * 1000 + 1)
             .SetAbsoluteExpiration(TimeSpan.FromSeconds(30)));
         return ordered;
     }
 
+    private static string SuggestionStateSuffix(bool deleted, bool hidden)
+    {
+        if (deleted)
+            return " (deleted)";
+
+        return hidden ? " (hidden)" : string.Empty;
+    }
+
     private static string TranslationPath(string slug, string language, string key)
     {
         return $"/translations/{slug}/{language}/edit?key={Uri.EscapeDataString(key)}";
+    }
+
+    private async Task AddSuggestionActivity(long userId, List<UserRecentActivityDTO> result)
+    {
+        // The main site redirects these paths to the suggestions domain when one is configured
+        const string suggestionsBase = "/suggestions/";
+
+        var suggestions = await database.Suggestions.AsNoTracking().Where(item => item.AuthorId == userId)
+            .OrderByDescending(item => item.CreatedAt).Take(100)
+            .Select(item => new { item.Id, item.Slug, item.Title, item.CreatedAt, item.Deleted, item.Hidden })
+            .ToListAsync();
+        result.AddRange(suggestions.Select(item => new UserRecentActivityDTO
+        {
+            CreatedAt = item.CreatedAt,
+            Description = $"Posted suggestion {item.Title}" + SuggestionStateSuffix(item.Deleted, item.Hidden),
+            Path = suggestionsBase + SuggestionRoutes.Suggestion(item.Id, item.Slug),
+        }));
+
+        var comments = await database.SuggestionComments.AsNoTracking().Where(item => item.AuthorId == userId)
+            .OrderByDescending(item => item.CreatedAt).Take(100)
+            .Select(item => new
+            {
+                item.Id, item.SuggestionId, item.Suggestion.Slug, item.Suggestion.Title, item.CreatedAt,
+                item.Deleted, item.Hidden,
+            }).ToListAsync();
+        result.AddRange(comments.Select(item => new UserRecentActivityDTO
+        {
+            CreatedAt = item.CreatedAt,
+            Description = $"Commented on suggestion {item.Title}" + SuggestionStateSuffix(item.Deleted, item.Hidden),
+            Path = suggestionsBase + SuggestionRoutes.Comment(item.SuggestionId, item.Slug, item.Id),
+        }));
+
+        var responses = await database.Suggestions.AsNoTracking()
+            .Where(item => item.RespondedById == userId && item.RespondedAt != null)
+            .OrderByDescending(item => item.RespondedAt).Take(100)
+            .Select(item => new { item.Id, item.Slug, item.Title, item.RespondedAt, item.Deleted, item.Hidden })
+            .ToListAsync();
+        result.AddRange(responses.Select(item => new UserRecentActivityDTO
+        {
+            CreatedAt = item.RespondedAt!.Value,
+            Description = $"Responded to suggestion {item.Title}" + SuggestionStateSuffix(item.Deleted, item.Hidden),
+            Path = suggestionsBase + SuggestionRoutes.Suggestion(item.Id, item.Slug),
+        }));
     }
 }

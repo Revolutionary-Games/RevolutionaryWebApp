@@ -16,6 +16,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Server.Controllers;
 using Server.Models;
+using Server.Models.Suggestions;
 using Server.Models.Translations;
 using Server.Services;
 using Shared;
@@ -350,6 +351,37 @@ public class UserReportsControllerTests
         var first = (await controller.Get(owner.Id)).Value;
         Assert.NotEmpty(first!);
         Assert.Same(first, (await controller.Get(owner.Id)).Value);
+    }
+
+    [Fact]
+    public async Task RecentActivityIncludesSuggestionsAndComments()
+    {
+        await using var database = CreateDatabase();
+        var owner = AddUser(database, 1);
+        var suggestion = new Suggestion
+        {
+            Id = 5, Title = "Better membranes", Slug = "better-membranes", AuthorId = owner.Id,
+        };
+        suggestion.Comments.Add(new SuggestionComment { Id = 7, AuthorId = owner.Id, RawMarkdown = "More info" });
+        suggestion.Comments.Add(new SuggestionComment
+        {
+            Id = 8, AuthorId = owner.Id, RawMarkdown = "Removed", Deleted = true,
+        });
+        database.Suggestions.Add(suggestion);
+        await database.SaveChangesAsync();
+
+        var controller = new UserActivityController(database, new CustomMemoryCache())
+        {
+            ControllerContext = new ControllerContext { HttpContext = Context(owner) },
+        };
+
+        var activity = (await controller.Get(owner.Id)).Value!;
+
+        Assert.Contains(activity, item => item.Description == "Posted suggestion Better membranes" &&
+            item.Path == "/suggestions/5/better-membranes");
+        Assert.Contains(activity, item => item.Description == "Commented on suggestion Better membranes" &&
+            item.Path == "/suggestions/5/better-membranes#comment-7");
+        Assert.Contains(activity, item => item.Description == "Commented on suggestion Better membranes (deleted)");
     }
 
     private static NotificationsEnabledDb CreateDatabase()
