@@ -226,6 +226,7 @@ public class Startup
             CustomRateLimiter.CreateStackwalkLimiter(limiterOptions, limitOptions);
             CustomRateLimiter.CreateUploadLimiter(limiterOptions, limitOptions);
             CustomRateLimiter.CreatePasswordResetLimiter(limiterOptions, limitOptions);
+            CustomRateLimiter.CreateSuggestionPostLimiter(limiterOptions, limitOptions);
         });
 
         services.AddDbContextPool<ApplicationDbContext>(opts =>

@@ -165,6 +165,17 @@ public class CustomRateLimiter
             limitOptions.ShortWindowQueueLimit);
     }
 
+    public static void CreateSuggestionPostLimiter(RateLimiterOptions limiterOptions,
+        MyRateLimitOptions limitOptions)
+    {
+        CreateAreaRelatedFixedLimiter(
+            limiterOptions,
+            RateLimitCategories.SuggestionPost,
+            limitOptions.SuggestionPostLimit,
+            limitOptions.SuggestionPostWindowSeconds,
+            limitOptions.ShortWindowQueueLimit);
+    }
+
     public static void CreatePasswordResetLimiter(RateLimiterOptions limiterOptions, MyRateLimitOptions limitOptions)
     {
         CreateAreaRelatedTokenLimiter(

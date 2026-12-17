@@ -53,4 +53,11 @@ public class MyRateLimitOptions
 
     public int UploadLimit { get; set; } = 30;
     public int UploadWindowSeconds { get; set; } = 60;
+
+    /// <summary>
+    ///   Limit for posting suggestions and suggestion comments (in addition to the daily limits)
+    /// </summary>
+    public int SuggestionPostLimit { get; set; } = 10;
+
+    public int SuggestionPostWindowSeconds { get; set; } = 60;
 }
