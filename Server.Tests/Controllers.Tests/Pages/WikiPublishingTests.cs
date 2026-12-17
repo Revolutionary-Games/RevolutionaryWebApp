@@ -517,6 +517,36 @@ public class WikiPublishingTests
         Assert.Equal("Intro text.\n\n[b][u]Cloud Compounds[/u][/b]\n\nSome text.\n\n[b]Minor[/b]\n\nMore.", text);
     }
 
+    [Fact]
+    public void ExportSplitsNestedListsIntoSeparateLists()
+    {
+        var categories = new[]
+        {
+            new WikiCategory
+            {
+                Id = 2,
+                Name = "Organelles",
+                Permalink = "Organelles",
+                ThriveopediaSection = ThriveopediaSection.Organelles,
+            },
+        };
+        var page = MakeArticle("Compounds", """
+            - First
+            - Compounds exist in several states:
+              - Compound clouds
+              - In the storage of microbes
+            - No compounds enter or leave.
+            - Last
+            """);
+
+        var exported = new WikiExportService(content).Export(categories, [page], LinkTargets(categories, [page]));
+        var text = exported.English[Assert.Single(exported.Wiki.Organelles).Sections[0].SectionBody];
+
+        Assert.Equal("[ul]First\nCompounds exist in several states:[/ul]\n\n" +
+            "[ul]Compound clouds\nIn the storage of microbes[/ul]\n\n" +
+            "[ul]No compounds enter or leave.\nLast[/ul]", text);
+    }
+
     private static WikiLinkTargets LinkTargets(WikiCategory[] categories, VersionedPage[] articles)
     {
         return new WikiLinkTargets(articles.Where(a => a.Visibility == PageVisibility.Public)

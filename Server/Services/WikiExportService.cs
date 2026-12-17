@@ -196,19 +196,16 @@ public sealed partial class WikiExportService(WikiContentService content)
         if (element.GetAttribute("data-wiki-icon") is { } icon && WikiRoutes.IsValidSlug(icon))
             return $"[thrive:icon]{icon}[/thrive:icon]";
 
-        if (element.LocalName is "ul" or "ol")
+        if (element.LocalName == "ol")
         {
-            var tag = element.LocalName;
+            // Ordered lists must stay together to keep the numbering
             var items = element.Children.Where(li => li.LocalName == "li")
-                .Select(li => ConvertNode(li, links).Trim()).ToList();
-
-            // Loose unordered lists (items separated by blank lines in markdown) are written as separate lists,
-            // matching the old wiki export format. Ordered lists must stay together to keep the numbering.
-            if (tag == "ul" && element.Children.Any(li => li.Children.Any(c => c.LocalName == "p")))
-                return string.Join("\n\n", items.Select(item => $"[ul]{item}[/ul]"));
-
-            return $"[{tag}]{string.Join('\n', items)}[/{tag}]";
+                .Select(li => ConvertNode(li, links).Trim());
+            return $"[ol]{string.Join('\n', items)}[/ol]";
         }
+
+        if (element.LocalName == "ul")
+            return ConvertUnorderedList(element, links);
 
         if (element.LocalName == "tr")
         {
@@ -245,6 +242,54 @@ public sealed partial class WikiExportService(WikiContentService content)
             default:
                 return children;
         }
+    }
+
+    /// <summary>
+    ///   Converts an unordered list in the old wiki export format. Loose lists (items separated by blank lines in
+    ///   markdown) are written as one list per item. Nested lists are not supported by the game, so the outer list is
+    ///   closed before a nested list, which is written as its own list, and then the outer list continues as a new
+    ///   list.
+    /// </summary>
+    private static string ConvertUnorderedList(IElement list, LinkContext links)
+    {
+        var listItems = list.Children.Where(li => li.LocalName == "li").ToList();
+        var loose = listItems.Any(li => li.Children.Any(c => c.LocalName == "p"));
+
+        var blocks = new List<string>();
+        var pendingItems = new List<string>();
+
+        void FlushItems()
+        {
+            if (pendingItems.Count == 0)
+                return;
+
+            blocks.Add($"[ul]{string.Join('\n', pendingItems)}[/ul]");
+            pendingItems.Clear();
+        }
+
+        foreach (var item in listItems)
+        {
+            var text = string.Concat(item.ChildNodes.Where(c => c is not IElement { LocalName: "ul" or "ol" })
+                .Select(c => ConvertNode(c, links))).Trim();
+
+            if (text.Length > 0)
+                pendingItems.Add(text);
+
+            if (loose)
+                FlushItems();
+
+            foreach (var nested in item.Children.Where(c => c.LocalName is "ul" or "ol"))
+            {
+                FlushItems();
+
+                var nestedText = ConvertNode(nested, links).Trim();
+                if (nestedText.Length > 0)
+                    blocks.Add(nestedText);
+            }
+        }
+
+        FlushItems();
+        return string.Join("\n\n", blocks);
     }
 
     private static string ConvertLink(string? target, string label, LinkContext links)
