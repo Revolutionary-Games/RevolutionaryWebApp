@@ -98,6 +98,10 @@ body.sg-site {
     flex-wrap: wrap;
     gap: 8px 24px;
     min-height: 64px;
+
+    /* When wrapped onto multiple lines (on narrow screens) the minimum height doesn't leave space at the edges */
+    padding-top: 4px;
+    padding-bottom: 4px;
 }
 
 .sg-site .sg-brand {
