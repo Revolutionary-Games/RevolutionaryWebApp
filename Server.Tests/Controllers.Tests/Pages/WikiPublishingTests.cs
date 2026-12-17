@@ -496,6 +496,27 @@ public class WikiPublishingTests
         Assert.Equal("18H₂S + 6CO₂ + 3O₂ → C₆H₁₂O₆ (carbohydrate) + 12H₂O + 18S\n\nFe²⁺, 10⁻³ and xmax", text);
     }
 
+    [Fact]
+    public void ExportUnderlinesThirdLevelHeadings()
+    {
+        var categories = new[]
+        {
+            new WikiCategory
+            {
+                Id = 2,
+                Name = "Organelles",
+                Permalink = "Organelles",
+                ThriveopediaSection = ThriveopediaSection.Organelles,
+            },
+        };
+        var page = MakeArticle("Chemoplast", "Intro text.\n\n### Cloud Compounds\n\nSome text.\n\n#### Minor\n\nMore.");
+
+        var exported = new WikiExportService(content).Export(categories, [page], LinkTargets(categories, [page]));
+        var text = exported.English[Assert.Single(exported.Wiki.Organelles).Sections[0].SectionBody];
+
+        Assert.Equal("Intro text.\n\n[b][u]Cloud Compounds[/u][/b]\n\nSome text.\n\n[b]Minor[/b]\n\nMore.", text);
+    }
+
     private static WikiLinkTargets LinkTargets(WikiCategory[] categories, VersionedPage[] articles)
     {
         return new WikiLinkTargets(articles.Where(a => a.Visibility == PageVisibility.Public)

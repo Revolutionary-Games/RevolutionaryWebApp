@@ -221,7 +221,9 @@ public sealed partial class WikiExportService(WikiContentService content)
             ConvertNode(child, links)));
         switch (element.LocalName)
         {
-            case "b" or "strong" or "h3" or "h4" or "h5" or "h6":
+            case "h3":
+                return $"[b][u]{children}[/u][/b]";
+            case "b" or "strong" or "h4" or "h5" or "h6":
                 return $"[b]{children}[/b]";
             case "i" or "em":
                 return $"[i]{children}[/i]";
