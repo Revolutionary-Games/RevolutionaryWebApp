@@ -144,7 +144,8 @@ else
                     InboxState.MarkRead();
                 }
 
-                NavManager.NavigateTo(item.TargetPath);
+                // The suggestions site is server rendered (and possibly on another domain)
+                NavManager.NavigateTo(item.TargetPath, forceLoad: item.Type.TargetsServerRenderedPage());
             }
             else
             {

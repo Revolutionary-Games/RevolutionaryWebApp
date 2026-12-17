@@ -15,7 +15,9 @@
             {
                 <li>
                     <RecentTimeShortener Time="@item.CreatedAt"/>
-                    — <a href="@item.Path">@item.Description</a></li>
+                    @* Blazor doesn't intercept links with a target, which is needed for server rendered pages *@
+                    — <a href="@item.Path" target="@(item.ServerRendered ? "_top" : null)">@item.Description</a>
+                </li>
             }
         </ul>
     }

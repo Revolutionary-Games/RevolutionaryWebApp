@@ -41,7 +41,10 @@
             <p>@report.Details</p>
             @if (report.ContentPath != null)
             {
-                <p><a href="@report.ContentPath">Open reported content</a></p>
+                @* Suggestions are server rendered pages, and Blazor doesn't intercept links with a target *@
+                var serverRendered = report.Target is UserReportTarget.Suggestion or
+                    UserReportTarget.SuggestionComment;
+                <p><a href="@report.ContentPath" target="@(serverRendered ? "_top" : null)">Open reported content</a></p>
             }
 
             @if (!string.IsNullOrEmpty(report.ContentSnapshot))

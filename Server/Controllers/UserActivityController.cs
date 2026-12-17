@@ -163,6 +163,7 @@ public class UserActivityController : Controller
             CreatedAt = item.CreatedAt,
             Description = $"Posted suggestion {item.Title}" + SuggestionStateSuffix(item.Deleted, item.Hidden),
             Path = suggestionsBase + SuggestionRoutes.Suggestion(item.Id, item.Slug),
+            ServerRendered = true,
         }));
 
         var comments = await database.SuggestionComments.AsNoTracking().Where(item => item.AuthorId == userId)
@@ -177,6 +178,7 @@ public class UserActivityController : Controller
             CreatedAt = item.CreatedAt,
             Description = $"Commented on suggestion {item.Title}" + SuggestionStateSuffix(item.Deleted, item.Hidden),
             Path = suggestionsBase + SuggestionRoutes.Comment(item.SuggestionId, item.Slug, item.Id),
+            ServerRendered = true,
         }));
 
         var responses = await database.Suggestions.AsNoTracking()
@@ -189,6 +191,7 @@ public class UserActivityController : Controller
             CreatedAt = item.RespondedAt!.Value,
             Description = $"Responded to suggestion {item.Title}" + SuggestionStateSuffix(item.Deleted, item.Hidden),
             Path = suggestionsBase + SuggestionRoutes.Suggestion(item.Id, item.Slug),
+            ServerRendered = true,
         }));
     }
 }

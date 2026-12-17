@@ -380,7 +380,7 @@ public class UserReportsControllerTests
         Assert.Contains(activity, item => item.Description == "Posted suggestion Better membranes" &&
             item.Path == "/suggestions/5/better-membranes");
         Assert.Contains(activity, item => item.Description == "Commented on suggestion Better membranes" &&
-            item.Path == "/suggestions/5/better-membranes#comment-7");
+            item.Path == "/suggestions/5/better-membranes#comment-7" && item.ServerRendered);
         Assert.Contains(activity, item => item.Description == "Commented on suggestion Better membranes (deleted)");
     }
 
