@@ -63,6 +63,10 @@ public class CleanStaticCDNJob : MaintenanceJobBase
             targets.Add(new Uri(wikiAssetBase, "interop.js"));
             targets.Add(new Uri(wikiAssetBase, "page.js"));
             targets.Add(new Uri(wikiAssetBase, "images/wiki/*"));
+
+            // Suggestions site assets (served through the www CDN prefix)
+            targets.Add(new Uri(wikiAssetBase, "css/suggestions.css"));
+            targets.Add(new Uri(wikiAssetBase, "js/suggestions.js"));
         }
 
         foreach (var target in targets)
