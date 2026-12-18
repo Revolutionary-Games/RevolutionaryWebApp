@@ -184,6 +184,13 @@ body.sg-site {
     gap: 16px;
     position: sticky;
     top: 16px;
+    /* A sticky sidebar taller than the viewport could never show its end, so it scrolls on its own instead */
+    max-height: calc(100vh - 32px);
+    max-height: calc(100dvh - 32px);
+    overflow-y: auto;
+    scrollbar-width: thin;
+    /* Keeps the last panel's shadow from being clipped by the scroll container */
+    padding-bottom: 2px;
 }
 
 .sg-main {
@@ -201,6 +208,8 @@ body.sg-site {
     .sg-sidebar {
         position: static;
         order: 2;
+        max-height: none;
+        overflow-y: visible;
     }
 
     .sg-account-name {
