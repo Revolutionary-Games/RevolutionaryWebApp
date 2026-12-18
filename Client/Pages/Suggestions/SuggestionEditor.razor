@@ -38,7 +38,8 @@
             {
                 <div class="mb-3">
                     <label class="form-label" for="suggestion-title">Title</label>
-                    <input id="suggestion-title" class="form-control" @bind="title" @bind:after="@FindSimilar"
+                    <input id="suggestion-title" class="form-control" @bind="title" @bind:event="oninput"
+                           @bind:after="@ScheduleSimilarRefresh"
                            maxlength="@AppInfo.MaxSuggestionTitleLength" autocomplete="off"
                            placeholder="A short summary of your suggestion"/>
                 </div>
@@ -119,6 +120,11 @@
 </AccessLimited>
 
 @code {
+    /// <summary>
+    ///   Similar suggestions are refreshed while typing the title, but at most this often
+    /// </summary>
+    private static readonly TimeSpan SimilarRefreshInterval = TimeSpan.FromSeconds(1);
+
     private SuggestionEditorInfo? info;
     private bool loading = true;
     private bool saving;
@@ -131,6 +137,8 @@
     private HashSet<long> selectedTags = new();
     private List<SimilarSuggestionDTO> similar = new();
     private string? lastSimilarQuery;
+    private bool similarRefreshScheduled;
+    private DateTime lastSimilarRefresh = DateTime.MinValue;
 
     private long? commentSuggestionId;
     private string? contextTitle;
@@ -274,21 +282,58 @@
             selectedTags.Add(id);
     }
 
+    /// <summary>
+    ///   Rate limited refresh of the similar suggestions while the title is being typed. The refresh reads the title
+    ///   only once it runs, so the latest text is always checked even if typing stops before the interval passes.
+    /// </summary>
+    private async Task ScheduleSimilarRefresh()
+    {
+        if (similarRefreshScheduled)
+            return;
+
+        similarRefreshScheduled = true;
+
+        try
+        {
+            var timeLeft = SimilarRefreshInterval - (DateTime.UtcNow - lastSimilarRefresh);
+            if (timeLeft > TimeSpan.Zero)
+                await Task.Delay(timeLeft);
+        }
+        finally
+        {
+            // Cleared before the request so that typing during it schedules another refresh
+            similarRefreshScheduled = false;
+        }
+
+        lastSimilarRefresh = DateTime.UtcNow;
+        await FindSimilar();
+    }
+
     private async Task FindSimilar()
     {
         if (SuggestionId != null || CommentId != null)
             return;
 
         var query = title.Trim();
-        if (query.Length < 3 || query == lastSimilarQuery)
+        if (query == lastSimilarQuery)
             return;
 
         lastSimilarQuery = query;
 
+        if (query.Length < 3)
+        {
+            similar = new List<SimilarSuggestionDTO>();
+            return;
+        }
+
         try
         {
-            similar = await Http.GetFromJsonAsync<List<SimilarSuggestionDTO>>(
+            var result = await Http.GetFromJsonAsync<List<SimilarSuggestionDTO>>(
                 $"api/v1/Suggestions/similar?title={Uri.EscapeDataString(query)}") ?? new List<SimilarSuggestionDTO>();
+
+            // Requests can overlap while typing, so only the newest one is shown
+            if (query == lastSimilarQuery)
+                similar = result;
         }
         catch (Exception e)
         {
