@@ -189,8 +189,18 @@ body.sg-site {
     max-height: calc(100dvh - 32px);
     overflow-y: auto;
     scrollbar-width: thin;
-    /* Keeps the last panel's shadow from being clipped by the scroll container */
-    padding-bottom: 2px;
+}
+
+/* Stays visible at the bottom of the sidebar when long sidebar content needs scrolling. The background covers the
+   flex gap so scrolled content doesn't show right against the button. */
+.sg-sidebar-actions {
+    position: sticky;
+    bottom: 0;
+    margin-top: -16px;
+    padding-top: 16px;
+    background: var(--sg-bg);
+    /* With fractional zoom the sticky position can round to leave a sliver of scrolled content below the button */
+    box-shadow: 0 3px 0 var(--sg-bg);
 }
 
 .sg-main {
@@ -210,6 +220,10 @@ body.sg-site {
         order: 2;
         max-height: none;
         overflow-y: visible;
+    }
+
+    .sg-sidebar-actions {
+        position: static;
     }
 
     .sg-account-name {

@@ -67,9 +67,11 @@
                 @Html.Raw(Model.SidebarHtml)
             </div>
         }
-        <a class="sg-button sg-button-primary sg-button-block" href="@(Model.SuggestionsBase + "new")">
-            Post a new suggestion
-        </a>
+        <div class="sg-sidebar-actions">
+            <a class="sg-button sg-button-primary sg-button-block" href="@(Model.SuggestionsBase + "new")">
+                Post a new suggestion
+            </a>
+        </div>
     </aside>
     <main class="sg-main" id="sg-main">
         @if (Model.StatusMessage != null)
