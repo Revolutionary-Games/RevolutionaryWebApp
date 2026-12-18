@@ -60,7 +60,7 @@ public partial class SuggestionsHostMiddleware
         return next(context);
     }
 
-    [GeneratedRegex(@"^/(\d+(/.*)?|new|roadmap|report|robots\.txt|auth/.*|comments/.*)?$",
+    [GeneratedRegex(@"^/(\d+(/.*)?|new(/similar)?|roadmap|report|robots\.txt|auth/.*|comments/.*)?$",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex SuggestionsPath();
 

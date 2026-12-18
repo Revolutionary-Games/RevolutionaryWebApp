@@ -223,7 +223,7 @@ public partial class SuggestionsController : Controller
             return Redirect(CreateSignInUrl(SuggestionsBase + "new"));
 
         var model = await BuildNewSuggestionPage(user, cancellationToken);
-        model.SuggestionTitleValue = title?.Trim().Truncate(AppInfo.MaxSuggestionTitleLength) ?? string.Empty;
+        model.SuggestionTitleValue = NormalizeQueryTitle(title);
 
         if (model.SuggestionTitleValue.Length > 0)
             model.Similar = await FindSimilar(model.SuggestionTitleValue, user, cancellationToken);
@@ -272,6 +272,25 @@ public partial class SuggestionsController : Controller
             SuggestionRoutes.FallbackSlug;
 
         return SeeOther(SuggestionsBase + SuggestionRoutes.Suggestion(createdId, slug));
+    }
+
+    /// <summary>
+    ///   Renders just the similar suggestions part of the new suggestion page, used by the script to refresh it
+    ///   when the title is changed
+    /// </summary>
+    [HttpGet("new/similar")]
+    public async Task<IActionResult> SimilarToNew([FromQuery] string? title, CancellationToken cancellationToken)
+    {
+        var user = HttpContext.AuthenticatedUser();
+        if (user == null)
+            return Unauthorized();
+
+        var trimmedTitle = NormalizeQueryTitle(title);
+        var similar = await FindSimilar(trimmedTitle, user, cancellationToken);
+
+        var html = await this.RenderViewToString(ViewPrefix + "_SimilarSuggestions",
+            new SimilarSuggestionsView(SuggestionsBase, similar));
+        return HtmlResult(html, StatusCodes.Status200OK, true);
     }
 
     [HttpPost("{id:long}/vote")]
@@ -540,6 +559,15 @@ public partial class SuggestionsController : Controller
         return trimmed.Length > SuggestionQueries.MaxSearchLength ?
             trimmed[..SuggestionQueries.MaxSearchLength] :
             trimmed;
+    }
+
+    /// <summary>
+    ///   Cleans up a new suggestion title from the query string. Posted titles are not truncated, as those should
+    ///   fail validation instead of being silently cut.
+    /// </summary>
+    private static string NormalizeQueryTitle(string? title)
+    {
+        return title?.Trim().Truncate(AppInfo.MaxSuggestionTitleLength) ?? string.Empty;
     }
 
     private static int StatusCodeFor(SuggestionOperationResult result)

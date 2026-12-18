@@ -936,6 +936,11 @@ summary::-webkit-details-marker {
     margin: 4px 0;
 }
 
+/* The region is kept even when empty so that the script can fill it, this cancels out the form gap it adds */
+.sg-similar-region:not(:has(.sg-similar)) {
+    margin-top: -8px;
+}
+
 /* Comments */
 
 .sg-comments {

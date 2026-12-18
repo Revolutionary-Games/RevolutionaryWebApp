@@ -1,0 +1,21 @@
+@using RevolutionaryWebApp.Server.Controllers.Pages.Suggestions
+@using RevolutionaryWebApp.Shared.Models.Enums
+@using RevolutionaryWebApp.Shared.Models.Suggestions
+@model RevolutionaryWebApp.Server.Controllers.Pages.Suggestions.SimilarSuggestionsView
+@if (Model.Items.Count > 0)
+{
+    <div class="sg-similar">
+        <p><strong>Similar suggestions already exist.</strong> Is your idea one of these?</p>
+        <ul>
+            @foreach (var similar in Model.Items)
+            {
+                <li>
+                    <a href="@(Model.SuggestionsBase + SuggestionRoutes.Suggestion(similar.Id, similar.Slug))"
+                       target="_blank">@similar.Title</a>
+                    <span class="sg-muted">(@SuggestionFormatting.Plural(similar.TotalVotes, "vote"),
+                        @similar.Status.GetDisplayName().ToLowerInvariant())</span>
+                </li>
+            }
+        </ul>
+    </div>
+}

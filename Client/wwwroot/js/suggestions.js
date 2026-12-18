@@ -110,6 +110,45 @@
         });
     }
 
+    // Refresh the similar suggestions when the title is changed (the change event fires when the input loses focus
+    // after being edited). Without the script, similar suggestions are shown after submitting the form.
+    for (const region of document.querySelectorAll("[data-sg-similar]")) {
+        const title = document.getElementById(region.dataset.sgTitleInput ?? "");
+        if (!title)
+            continue;
+
+        let activeController = null;
+
+        title.addEventListener("change", async () => {
+            activeController?.abort();
+            const controller = new AbortController();
+            activeController = controller;
+
+            try {
+                const response = await fetch(region.dataset.sgSimilar + "?title=" +
+                    encodeURIComponent(title.value.trim()), {
+                    headers: { "Accept": "text/html" },
+                    credentials: "same-origin",
+                    signal: controller.signal,
+                });
+
+                if (!response.ok) {
+                    console.error(`Failed to refresh similar suggestions (${response.status})`);
+                    return;
+                }
+
+                const html = await response.text();
+
+                // A newer request may have started while reading the response
+                if (!controller.signal.aborted)
+                    region.innerHTML = html;
+            } catch (e) {
+                if (e.name !== "AbortError")
+                    console.error("Failed to refresh similar suggestions", e);
+            }
+        });
+    }
+
     // Close open dropdowns (implemented with details elements) when clicking elsewhere
     document.addEventListener("click", (event) => {
         for (const details of document.querySelectorAll(".sg-filter[open], .sg-reaction-picker[open]")) {

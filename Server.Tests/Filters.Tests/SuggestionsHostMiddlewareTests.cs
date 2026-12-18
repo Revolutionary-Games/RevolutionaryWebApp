@@ -18,6 +18,7 @@ public class SuggestionsHostMiddlewareTests
     [InlineData("/", "/suggestions")]
     [InlineData("/123/some-slug", "/suggestions/123/some-slug")]
     [InlineData("/new", "/suggestions/new")]
+    [InlineData("/new/similar", "/suggestions/new/similar")]
     [InlineData("/roadmap", "/suggestions/roadmap")]
     [InlineData("/comments/5/react", "/suggestions/comments/5/react")]
     [InlineData("/auth/callback", "/suggestions/auth/callback")]

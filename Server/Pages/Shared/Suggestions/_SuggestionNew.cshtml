@@ -1,6 +1,5 @@
 @using RevolutionaryWebApp.Server.Controllers.Pages.Suggestions
 @using RevolutionaryWebApp.Shared
-@using RevolutionaryWebApp.Shared.Models.Enums
 @model RevolutionaryWebApp.Server.Controllers.Pages.Suggestions.NewSuggestionModel
 @{
     Layout = "Suggestions/_SuggestionsLayout";
@@ -25,23 +24,12 @@
                    minlength="@AppInfo.MinSuggestionTitleLength" maxlength="@AppInfo.MaxSuggestionTitleLength"
                    placeholder="A short summary of your suggestion"/>
 
-            @if (Model.Similar.Count > 0)
-            {
-                <div class="sg-similar" aria-live="polite">
-                    <p><strong>Similar suggestions already exist.</strong> Is your idea one of these?</p>
-                    <ul>
-                        @foreach (var similar in Model.Similar)
-                        {
-                            <li>
-                                <a href="@(Model.SuggestionsBase + similar.Id + "/" + similar.Slug)"
-                                   target="_blank">@similar.Title</a>
-                                <span class="sg-muted">(@SuggestionFormatting.Plural(similar.TotalVotes, "vote"),
-                                    @similar.Status.GetDisplayName().ToLowerInvariant())</span>
-                            </li>
-                        }
-                    </ul>
-                </div>
-            }
+            @* The script refreshes this when the title is changed *@
+            <div class="sg-similar-region" aria-live="polite"
+                 data-sg-similar="@(Model.SuggestionsBase + "new/similar")" data-sg-title-input="sg-new-title">
+                @await Html.PartialAsync("Suggestions/_SimilarSuggestions",
+                    new SimilarSuggestionsView(Model.SuggestionsBase, Model.Similar))
+            </div>
 
             <label for="sg-new-description">Description (Markdown formatting is supported)</label>
             <textarea id="sg-new-description" name="description" rows="10" data-sg-editor

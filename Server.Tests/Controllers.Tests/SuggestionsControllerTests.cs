@@ -216,6 +216,30 @@ public sealed class SuggestionsControllerTests : IClassFixture<RealUnitTestDatab
     }
 
     [Fact]
+    public async Task SimilarSuggestionsFragmentRefreshes()
+    {
+        var (author, session) = await CreateUser(null);
+        var unique = $"zqx{Guid.NewGuid():N}"[..14];
+        await CreateSuggestion(author, $"Existing {unique} suggestion");
+
+        using (var anonymous = app.GetTestClient())
+        {
+            var response = await anonymous.GetAsync($"/suggestions/new/similar?title={unique}");
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        }
+
+        using var client = CreateClient(author, session);
+
+        var html = await client.GetStringAsync($"/suggestions/new/similar?title=My%20{unique}%20idea");
+        Assert.Contains("Similar suggestions already exist", html);
+        Assert.Contains($"Existing {unique} suggestion", html);
+        Assert.DoesNotContain("<html", html);
+
+        var noMatches = await client.GetStringAsync("/suggestions/new/similar?title=");
+        Assert.DoesNotContain("Similar suggestions already exist", noMatches);
+    }
+
+    [Fact]
     public async Task LoginHandoffToSuggestionsDomain()
     {
         const string domain = "suggestions.test";
