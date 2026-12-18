@@ -532,13 +532,11 @@ public class ImportFiderSuggestions : MaintenanceJobBase
                 continue;
             }
 
-            var tempFile = Path.Combine(tempFileLocks.GetTempFilePath(ImportFolder), "upload-" + name);
-            await File.WriteAllBytesAsync(tempFile, blob.Data, cancellationToken);
-
             try
             {
+                // Uploaded directly from memory as the import folder may not be writable by the server
                 var mediaFile = await LocalMediaImport.UploadImage(Database, jobClient, fileStorage, Logger,
-                    tempFile, name, folder, GroupType.Developer);
+                    blob.Data, name, folder, GroupType.Developer);
 
                 result[key] = MediaLinkParser.FormatDestination(extension, mediaFile.GlobalId);
                 ++stats.UploadedImages;
@@ -546,10 +544,6 @@ public class ImportFiderSuggestions : MaintenanceJobBase
             catch (Exception e)
             {
                 Logger.LogError(e, "Failed to upload Fider image {Key}", key);
-            }
-            finally
-            {
-                File.Delete(tempFile);
             }
         }
 

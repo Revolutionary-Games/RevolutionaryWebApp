@@ -30,11 +30,39 @@ internal static class LocalMediaImport
         IUploadFileStorage fileStorage, ILogger logger, string sourceFile, string name, MediaFolder folder,
         GroupType modifyAccess)
     {
+        // Open a stream here to make sure the file is readable
+        await using var uploadStream = File.OpenRead(sourceFile);
+
+        return await UploadImage(database, jobClient, fileStorage, logger, uploadStream,
+            MimeTypes.GetMimeType(sourceFile), name, folder, modifyAccess);
+    }
+
+    /// <summary>
+    ///   Uploads in-memory image data to the media storage and queues it for processing. This doesn't need any
+    ///   write access to the local file system.
+    /// </summary>
+    /// <returns>The created media file (not yet processed)</returns>
+    public static async Task<MediaFile> UploadImage(ApplicationDbContext database, IBackgroundJobClient jobClient,
+        IUploadFileStorage fileStorage, ILogger logger, byte[] data, string name, MediaFolder folder,
+        GroupType modifyAccess)
+    {
+        await using var uploadStream = new MemoryStream(data, false);
+
+        return await UploadImage(database, jobClient, fileStorage, logger, uploadStream,
+            MimeTypes.GetMimeType(name), name, folder, modifyAccess);
+    }
+
+    private static async Task<MediaFile> UploadImage(ApplicationDbContext database, IBackgroundJobClient jobClient,
+        IUploadFileStorage fileStorage, ILogger logger, Stream uploadStream, string mimeType, string name,
+        MediaFolder folder, GroupType modifyAccess)
+    {
+        var expectedSize = uploadStream.Length;
+
         var databaseImage = new MediaFile(name, Guid.NewGuid(), folder.Id, null)
         {
             MetadataVisibility = GroupType.Developer,
             ModifyAccess = modifyAccess,
-            OriginalFileSize = new FileInfo(sourceFile).Length,
+            OriginalFileSize = expectedSize,
         };
 
         if (databaseImage.OriginalFileSize < MinimumImageSize)
@@ -42,9 +70,6 @@ internal static class LocalMediaImport
 
         if (await database.MediaFiles.AnyAsync(m => m.GlobalId == databaseImage.GlobalId))
             throw new Exception("Conflicting UUID, please retry");
-
-        // Open a stream here to make sure the file is readable
-        await using var uploadStream = File.OpenRead(sourceFile);
 
         await database.MediaFiles.AddAsync(databaseImage);
 
@@ -60,12 +85,11 @@ internal static class LocalMediaImport
             AppInfo.RemoteStorageUploadExpireTime * 4);
         try
         {
-            await fileStorage.UploadFile(savePath, uploadStream, MimeTypes.GetMimeType(sourceFile), true,
-                CancellationToken.None);
+            await fileStorage.UploadFile(savePath, uploadStream, mimeType, true, CancellationToken.None);
 
             var uploadedSize = await fileStorage.GetObjectSize(savePath);
 
-            if (uploadedSize != new FileInfo(sourceFile).Length)
+            if (uploadedSize != expectedSize)
             {
                 await fileStorage.DeleteObject(savePath);
                 throw new Exception("Size mismatch on image upload");
