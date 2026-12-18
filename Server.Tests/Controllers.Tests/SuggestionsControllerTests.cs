@@ -64,7 +64,11 @@ public sealed class SuggestionsControllerTests : IClassFixture<RealUnitTestDatab
 
         using var client = app.GetTestClient();
 
-        var list = await client.GetAsync("/suggestions?view=recent");
+        // Other test classes create suggestions in parallel in the same database, so a plain recent list can push
+        // this suggestion off the first page. Searching for the title keeps the list deterministic.
+        const string search = "q=Anonymous+rendering";
+
+        var list = await client.GetAsync($"/suggestions?view=recent&{search}");
         Assert.Equal(HttpStatusCode.OK, list.StatusCode);
         var html = await list.Content.ReadAsStringAsync();
         Assert.Contains("Anonymous rendering test suggestion", html);
@@ -89,7 +93,7 @@ public sealed class SuggestionsControllerTests : IClassFixture<RealUnitTestDatab
         Assert.DoesNotContain("junkParameter", junkPage);
 
         // Unknown tags are ignored
-        var unknownTag = await client.GetAsync("/suggestions?view=recent&tags=madeUpTagSlug");
+        var unknownTag = await client.GetAsync($"/suggestions?view=recent&tags=madeUpTagSlug&{search}");
         Assert.Equal(HttpStatusCode.OK, unknownTag.StatusCode);
         var unknownTagHtml = await unknownTag.Content.ReadAsStringAsync();
         Assert.DoesNotContain("madeUpTagSlug", unknownTagHtml);
