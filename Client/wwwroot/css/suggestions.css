@@ -79,7 +79,7 @@ body.sg-site {
 }
 
 .sg-container {
-    max-width: 1140px;
+    max-width: 1200px;
     margin: 0 auto;
     padding: 0 16px;
 }
@@ -173,7 +173,7 @@ body.sg-site {
 
 .sg-shell {
     display: grid;
-    grid-template-columns: 300px minmax(0, 1fr);
+    grid-template-columns: 345px minmax(0, 1fr);
     gap: 24px;
     align-items: start;
 }
