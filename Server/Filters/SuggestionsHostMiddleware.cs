@@ -105,8 +105,9 @@ public partial class SuggestionsHostMiddleware
         if (!IsSuggestionsPath(path))
         {
             // Anything else belongs to the main site (for example user profile links in mentions). Only the
-            // suggestions site is served on this domain.
-            context.Response.Redirect(new Uri(mainBase, path.TrimStart('/')) + request.QueryString.ToString());
+            // suggestions site is served on this domain. The path is appended as a string (instead of resolved as
+            // a relative Uri) so that a path that looks like an absolute URL can't redirect to another site.
+            context.Response.Redirect(mainBase + path.TrimStart('/') + request.QueryString);
             return Task.CompletedTask;
         }
 

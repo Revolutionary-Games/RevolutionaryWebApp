@@ -37,6 +37,11 @@ public class SuggestionsHostMiddlewareTests
     [InlineData("/suggestions/12/x", "https://suggestions.example.com/12/x", 301)]
     [InlineData("/profiles/someone", "https://www.example.com/profiles/someone", 302)]
     [InlineData("/api/v1/something", "https://www.example.com/api/v1/something", 302)]
+
+    // Paths that look like absolute URLs must stay on the main site
+    [InlineData("/https://evil.example.org", "https://www.example.com/https://evil.example.org", 302)]
+    [InlineData("//evil.example.org/x", "https://www.example.com/evil.example.org/x", 302)]
+    [InlineData("/http:/evil.example.org/x", "https://www.example.com/http:/evil.example.org/x", 302)]
     public async Task SuggestionsDomainRedirects(string path, string location, int status)
     {
         var (context, nextCalled) = await Run("suggestions.example.com", path);

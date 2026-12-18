@@ -76,8 +76,9 @@ public class UserReportCreator
 
             case UserReportTarget.Suggestion:
             {
+                // Hidden content can't be reported so that reports don't reveal which hidden IDs exist
                 var suggestion = await database.Suggestions.AsNoTracking().FirstOrDefaultAsync(item =>
-                    item.Id == request.TargetId && !item.Deleted);
+                    item.Id == request.TargetId && !item.Deleted && !item.Hidden);
                 if (suggestion == null)
                     return Error(404, "Not found");
 
@@ -90,7 +91,8 @@ public class UserReportCreator
             case UserReportTarget.SuggestionComment:
             {
                 var suggestionComment = await database.SuggestionComments.AsNoTracking().Include(c => c.Suggestion)
-                    .FirstOrDefaultAsync(item => item.Id == request.TargetId && !item.Deleted);
+                    .FirstOrDefaultAsync(item => item.Id == request.TargetId && !item.Deleted && !item.Hidden &&
+                        !item.Suggestion.Deleted && !item.Suggestion.Hidden);
                 if (suggestionComment == null)
                     return Error(404, "Not found");
 

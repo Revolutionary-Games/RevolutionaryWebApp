@@ -4,4 +4,5 @@ public enum SuggestionLimitKind
 {
     Suggestion,
     Vote,
+    Comment,
 }

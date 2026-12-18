@@ -39,6 +39,12 @@ public partial class SuggestionsController : Controller
     private const int SimilarSuggestionsShown = 6;
     private const int MaxPageNumber = 1000;
 
+    /// <summary>
+    ///   List pages after this (zero based) page index are not cached for anonymous visitors, as caching them would
+    ///   allow filling the cache with rarely viewed pages
+    /// </summary>
+    private const int MaxCachedListPageIndex = 4;
+
     private readonly NotificationsEnabledDb database;
     private readonly SuggestionService suggestionService;
     private readonly SuggestionPageCache pageCache;
@@ -82,11 +88,23 @@ public partial class SuggestionsController : Controller
 
         var user = HttpContext.AuthenticatedUser();
 
-        // My votes require login, so it's never cached
-        var variant = string.Join('|', parsedView.GetSlug(), string.Join(',', statuses), string.Join(',', tagSlugs),
-            search ?? string.Empty, pageIndex.ToString(CultureInfo.InvariantCulture));
+        // Unknown tags are removed so that made-up tag slugs can't be used to create an unlimited number of
+        // different cached pages. The tags are only loaded here when needed to keep cache hits cheap.
+        List<SuggestionTagView>? allTags = null;
+        if (tagSlugs.Count > 0)
+        {
+            allTags = await GetVisibleTags(user, cancellationToken);
+            tagSlugs = tagSlugs.Where(t => allTags.Any(tag => tag.Slug == t)).ToList();
+        }
 
-        return await ServePage(SuggestionPageKind.List, variant, user, async () =>
+        // Searches and far away pages are not cached as there are too many of them to be worth it. My votes
+        // requires login, so it's never cached.
+        var cacheable = search == null && pageIndex <= MaxCachedListPageIndex;
+
+        var variant = string.Join('|', parsedView.GetSlug(), string.Join(',', statuses), string.Join(',', tagSlugs),
+            pageIndex.ToString(CultureInfo.InvariantCulture));
+
+        return await ServePage(cacheable ? new PageCacheKey(SuggestionPageKind.List, variant) : null, user, async () =>
         {
             var result = await SuggestionQueries.List(database, new SuggestionListQuery
             {
@@ -99,7 +117,7 @@ public partial class SuggestionsController : Controller
 
             var voted = await SuggestionQueries.GetVotedSuggestions(database, user, result.Items.Select(s => s.Id),
                 cancellationToken);
-            var allTags = await GetVisibleTags(user, cancellationToken);
+            allTags ??= await GetVisibleTags(user, cancellationToken);
 
             var model = new SuggestionListModel
             {
@@ -119,6 +137,9 @@ public partial class SuggestionsController : Controller
 
             await PrepareLayout(model, user, "Suggestions", cancellationToken);
             model.CanonicalUrl = model.NoIndex ? null : SuggestionsBase;
+
+            // The page may be cached, so the sign-in link must not contain unnormalized query parameters
+            model.SignInUrl = CreateSignInUrl(model.ListUrl(page: model.Page));
             return model;
         }, "_SuggestionList");
     }
@@ -129,14 +150,22 @@ public partial class SuggestionsController : Controller
         var user = HttpContext.AuthenticatedUser();
 
         // The slug is part of the variant so a cached page is only returned for the canonical URL
-        return await ServePage(SuggestionPageKind.Suggestion,
-            id.ToString(CultureInfo.InvariantCulture) + "/" + slug, user,
-            async () => await BuildSuggestionPage(id, user, cancellationToken), "_SuggestionPage", model =>
+        var cacheKey = new PageCacheKey(SuggestionPageKind.Suggestion,
+            id.ToString(CultureInfo.InvariantCulture) + "/" + slug, id);
+
+        return await ServePage(cacheKey, user,
+            async () => await BuildSuggestionPage(id, user, cancellationToken), "_SuggestionPage", async () =>
             {
-                // Redirect to the canonical URL when the slug doesn't match
-                var page = (SuggestionPageModel)model;
-                if (page.Slug != slug)
-                    return RedirectPermanent(page.PageUrl);
+                // Redirect to the canonical URL when the slug doesn't match. This is checked before building the
+                // page as only the canonical URL is cached, so building the full page for any wrong slug would be
+                // a cheap way to cause a lot of work.
+                var canonicalSlug = await SuggestionQueries.GetVisibleSlug(database, id, user, cancellationToken);
+
+                if (canonicalSlug == null)
+                    return await RenderNotFound(user);
+
+                if (canonicalSlug != slug)
+                    return RedirectPermanent(SuggestionsBase + SuggestionRoutes.Suggestion(id, canonicalSlug));
 
                 return null;
             });
@@ -147,7 +176,7 @@ public partial class SuggestionsController : Controller
     {
         var user = HttpContext.AuthenticatedUser();
 
-        return await ServePage(SuggestionPageKind.Roadmap, "roadmap", user, async () =>
+        return await ServePage(new PageCacheKey(SuggestionPageKind.Roadmap, "roadmap"), user, async () =>
         {
             var settings = await suggestionService.GetSettings(cancellationToken);
             var columns = new List<(SuggestionStatus Status, IReadOnlyList<SuggestionListItemView> Items,
@@ -181,6 +210,7 @@ public partial class SuggestionsController : Controller
 
             await PrepareLayout(model, user, "Roadmap", cancellationToken);
             model.CanonicalUrl = SuggestionsBase + "roadmap";
+            model.SignInUrl = CreateSignInUrl(model.CanonicalUrl);
             return model;
         }, "_Roadmap");
     }
@@ -629,35 +659,51 @@ public partial class SuggestionsController : Controller
     ///   Serves a page from the cache for visitors that are not logged in, otherwise renders it (and caches it if
     ///   the visitor is not logged in)
     /// </summary>
-    private async Task<IActionResult> ServePage(SuggestionPageKind kind, string variant, User? user,
+    /// <param name="cacheKey">Identifies the page in the cache, null if the page shouldn't be cached</param>
+    /// <param name="user">The current user</param>
+    /// <param name="build">Builds the page model, returns null if not found</param>
+    /// <param name="viewName">View to render the model with</param>
+    /// <param name="beforeBuild">
+    ///   Optional check that runs (after a cache miss) before building the page. If it returns a result, that is
+    ///   returned instead of the page.
+    /// </param>
+    private async Task<IActionResult> ServePage(PageCacheKey? cacheKey, User? user,
         Func<Task<SuggestionsLayoutModel?>> build, string viewName,
-        Func<SuggestionsLayoutModel, IActionResult?>? check = null)
+        Func<Task<IActionResult?>>? beforeBuild = null)
     {
-        if (user == null)
+        SuggestionPageCacheEntry? cacheEntry = null;
+
+        if (user == null && cacheKey != null)
         {
-            var cached = await pageCache.Get(kind, variant);
-            if (cached != null)
-                return HtmlResult(cached, StatusCodes.Status200OK, false);
+            var (kind, variant, suggestionId) = cacheKey.Value;
+            cacheEntry = await pageCache.Get(kind, variant, suggestionId);
+            if (cacheEntry.Value.Html != null)
+                return HtmlResult(cacheEntry.Value.Html, StatusCodes.Status200OK, false);
+        }
+
+        if (beforeBuild != null)
+        {
+            var alternative = await beforeBuild();
+            if (alternative != null)
+                return alternative;
         }
 
         var model = await build();
         if (model == null)
-        {
-            return await RenderMessage(user, "Suggestion not found",
-                "This suggestion doesn't exist or it has been removed.", StatusCodes.Status404NotFound,
-                HttpContext.RequestAborted);
-        }
-
-        var alternative = check?.Invoke(model);
-        if (alternative != null)
-            return alternative;
+            return await RenderNotFound(user);
 
         var html = await this.RenderViewToString(ViewPrefix + viewName, model);
 
-        if (user == null)
-            await pageCache.Set(kind, variant, html);
+        if (cacheEntry != null)
+            await pageCache.Set(cacheEntry.Value, html);
 
         return HtmlResult(html, StatusCodes.Status200OK, user != null);
+    }
+
+    private Task<IActionResult> RenderNotFound(User? user)
+    {
+        return RenderMessage(user, "Suggestion not found", "This suggestion doesn't exist or it has been removed.",
+            StatusCodes.Status404NotFound, HttpContext.RequestAborted);
     }
 
     private async Task<IActionResult> RenderPage(SuggestionsLayoutModel model, string viewName,
@@ -924,6 +970,14 @@ public partial class SuggestionsController : Controller
         model.Description = SuggestionExcerpts.Create(suggestion.RawMarkdown, suggestion.ImportedAuthorName);
         model.CanonicalUrl = model.PageUrl;
         model.NoIndex = suggestion.Hidden;
+
+        // The page may be cached, so the sign-in link is based on the canonical URL rather than the request URL
+        model.SignInUrl = CreateSignInUrl(model.PageUrl);
         return model;
     }
+
+    /// <summary>
+    ///   Identifies a page in <see cref="SuggestionPageCache"/>
+    /// </summary>
+    private readonly record struct PageCacheKey(SuggestionPageKind Kind, string Variant, long? SuggestionId = null);
 }

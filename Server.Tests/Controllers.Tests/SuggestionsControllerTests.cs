@@ -81,6 +81,43 @@ public sealed class SuggestionsControllerTests : IClassFixture<RealUnitTestDatab
 
         var missing = await client.GetAsync("/suggestions/999999999");
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+
+        // Pages can be cached, so the sign-in link must not contain the raw query string of the request
+        var junk = await client.GetStringAsync("/suggestions?view=recent&junkParameter=1");
+        Assert.DoesNotContain("junkParameter", junk);
+        var junkPage = await client.GetStringAsync($"/suggestions/{suggestion.Id}/{suggestion.Slug}?junkParameter=1");
+        Assert.DoesNotContain("junkParameter", junkPage);
+
+        // Unknown tags are ignored
+        var unknownTag = await client.GetAsync("/suggestions?view=recent&tags=madeUpTagSlug");
+        Assert.Equal(HttpStatusCode.OK, unknownTag.StatusCode);
+        var unknownTagHtml = await unknownTag.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("madeUpTagSlug", unknownTagHtml);
+        Assert.Contains("Anonymous rendering test suggestion", unknownTagHtml);
+    }
+
+    [Fact]
+    public async Task HiddenSuggestionIsNotRevealedOrReportable()
+    {
+        var (author, _) = await CreateUser(null);
+        var (reporter, reporterSession) = await CreateUser(null);
+        var suggestion = await CreateSuggestion(author, "Secret hidden test suggestion");
+        suggestion.Hidden = true;
+        await database.SaveChangesAsync();
+
+        using var anonymous = app.GetTestClient();
+
+        // A wrong slug must not redirect to the real slug (which would reveal the title)
+        var wrongSlug = await anonymous.GetAsync($"/suggestions/{suggestion.Id}/wrong");
+        Assert.Equal(HttpStatusCode.NotFound, wrongSlug.StatusCode);
+        Assert.DoesNotContain(suggestion.Slug, await wrongSlug.Content.ReadAsStringAsync());
+
+        using var client = CreateClient(reporter, reporterSession);
+        var response = await client.PostAsync("/suggestions/report", Form(("csrf", Csrf),
+            ("target", nameof(UserReportTarget.Suggestion)), ("targetId", suggestion.Id.ToString()),
+            ("suggestionId", suggestion.Id.ToString()), ("reason", "Spam")));
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.False(await database.UserReports.AnyAsync(r => r.ReporterUserId == reporter.Id));
     }
 
     [Fact]

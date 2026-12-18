@@ -161,6 +161,17 @@ public static partial class SuggestionQueries
     }
 
     /// <summary>
+    ///   Gets the slug of a suggestion if the viewer can see it
+    /// </summary>
+    /// <returns>The slug or null if the suggestion doesn't exist or is not visible to the viewer</returns>
+    public static async Task<string?> GetVisibleSlug(ApplicationDbContext database, long suggestionId, User? viewer,
+        CancellationToken cancellationToken)
+    {
+        return await Visible(database, viewer).Where(s => s.Id == suggestionId).Select(s => s.Slug)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    /// <summary>
     ///   Gets the suggestion a comment is on
     /// </summary>
     /// <returns>The ID of the suggestion the comment is on or null if the comment doesn't exist</returns>

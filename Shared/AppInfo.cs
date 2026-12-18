@@ -150,6 +150,12 @@ public static class AppInfo
     /// </summary>
     public const int MaxSuggestionVotesPerDay = 50;
 
+    /// <summary>
+    ///   Max number of suggestion comments a single user can post per (UTC) day. This is a hard cap on top of the
+    ///   contribution budget. Deleting a comment doesn't refund it.
+    /// </summary>
+    public const int MaxSuggestionCommentsPerDay = 50;
+
     // Amounts of daily contribution budget (see UserContributionCount) consumed by suggestion actions. These are
     // aligned with the translation system costs.
     public const int SuggestionCreateContribution = 100;

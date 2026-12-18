@@ -142,6 +142,24 @@ public sealed class SuggestionServiceTests : IClassFixture<RealUnitTestDatabaseF
     }
 
     [Fact]
+    public async Task DailyCommentLimitIsEnforced()
+    {
+        var user = await CreateUser(GroupType.User);
+        var suggestionId = await CreateSuggestion(user);
+
+        for (int i = 0; i < AppInfo.MaxSuggestionCommentsPerDay; ++i)
+        {
+            var result = await service.AddComment(user, suggestionId, $"Comment {i}", CancellationToken.None);
+            Assert.True(result.Succeeded, result.Message);
+        }
+
+        var limited = await service.AddComment(user, suggestionId, "One comment too many", CancellationToken.None);
+        Assert.Equal(SuggestionOperationStatus.LimitReached, limited.Status);
+        Assert.Contains("come back tomorrow", limited.Message);
+        Assert.Equal(AppInfo.MaxSuggestionCommentsPerDay, await CommentCount(suggestionId));
+    }
+
+    [Fact]
     public async Task ExhaustedContributionBudgetBlocksComments()
     {
         var user = await CreateUser(GroupType.User);

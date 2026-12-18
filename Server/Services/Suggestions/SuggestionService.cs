@@ -381,6 +381,12 @@ public class SuggestionService
         if (!await UserContributionBudget.CanContribute(database, user, cancellationToken))
             return SuggestionOperationResult.LimitReached(UserContributionBudget.LimitReachedMessage);
 
+        if (!await dailyLimits.TryReserve(SuggestionLimitKind.Comment, user.Id, cancellationToken))
+        {
+            return SuggestionOperationResult.LimitReached(
+                SuggestionDailyLimits.GetLimitReachedMessage(SuggestionLimitKind.Comment));
+        }
+
         var now = GetCurrentTime();
         var comment = new SuggestionComment
         {
@@ -390,27 +396,37 @@ public class SuggestionService
             CreatedAt = now,
         };
 
-        await database.SuggestionComments.AddAsync(comment, cancellationToken);
-
-        // Commenting automatically subscribes to further comments
-        if (!await database.SuggestionSubscriptions.AnyAsync(s => s.SuggestionId == suggestionId &&
-                s.UserId == user.Id, cancellationToken))
+        try
         {
-            await database.SuggestionSubscriptions.AddAsync(new SuggestionSubscription
-            {
-                SuggestionId = suggestionId,
-                UserId = user.Id,
-                CreatedAt = now,
-            }, cancellationToken);
-        }
+            await database.SuggestionComments.AddAsync(comment, cancellationToken);
 
-        await database.SaveChangesAsync(cancellationToken);
+            // Commenting automatically subscribes to further comments
+            if (!await database.SuggestionSubscriptions.AnyAsync(s => s.SuggestionId == suggestionId &&
+                    s.UserId == user.Id, cancellationToken))
+            {
+                await database.SuggestionSubscriptions.AddAsync(new SuggestionSubscription
+                {
+                    SuggestionId = suggestionId,
+                    UserId = user.Id,
+                    CreatedAt = now,
+                }, cancellationToken);
+            }
+
+            await database.SaveChangesAsync(cancellationToken);
+        }
+        catch
+        {
+            await dailyLimits.Release(SuggestionLimitKind.Comment, user.Id);
+            throw;
+        }
 
         await RecountComments(suggestionId, true);
         await RunNotification(() => notifier.OnCommentAdded(suggestion, comment, user, cancellationToken));
         await UserContributionBudget.Charge(database, user, AppInfo.SuggestionCommentContribution);
 
-        await pageCache.InvalidateAll();
+        // Comments only change the suggestion's own page. Clearing all cached pages for every comment would allow
+        // a single user to keep the cache empty, so list pages show slightly outdated comment counts instead.
+        await pageCache.InvalidateSuggestion(suggestionId);
         QueueMediaUsageUpdate(MediaFileUsage.UsageType.SuggestionComment, comment.Id);
 
         logger.LogInformation("New comment {Id} on suggestion {SuggestionId} by user {UserId}", comment.Id,
@@ -459,7 +475,7 @@ public class SuggestionService
         await database.SaveChangesAsync(cancellationToken);
         await UserContributionBudget.Charge(database, user, AppInfo.SuggestionEditContribution);
 
-        await pageCache.InvalidateAll();
+        await pageCache.InvalidateSuggestion(comment.SuggestionId);
         QueueMediaUsageUpdate(MediaFileUsage.UsageType.SuggestionComment, comment.Id);
 
         logger.LogInformation("Suggestion comment {Id} edited by user {UserId}", comment.Id, user.Id);
@@ -492,7 +508,7 @@ public class SuggestionService
         await database.SaveChangesAsync(cancellationToken);
         await RecountComments(comment.SuggestionId, false);
 
-        await pageCache.InvalidateAll();
+        await pageCache.InvalidateSuggestion(comment.SuggestionId);
         QueueMediaUsageUpdate(MediaFileUsage.UsageType.SuggestionComment, comment.Id);
 
         logger.LogInformation("Suggestion comment {Id} deleted by user {UserId}", comment.Id, user.Id);

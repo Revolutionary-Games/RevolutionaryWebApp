@@ -11,8 +11,8 @@ using Shared;
 using StackExchange.Redis;
 
 /// <summary>
-///   Hard per-user daily caps on suggestion creation and voting. The counters are kept in Redis (per UTC day) when
-///   available, otherwise today's database rows are counted.
+///   Hard per-user daily caps on suggestion creation, voting and commenting. The counters are kept in Redis (per
+///   UTC day) when available, otherwise today's database rows are counted.
 /// </summary>
 public class SuggestionDailyLimits
 {
@@ -38,6 +38,7 @@ public class SuggestionDailyLimits
         {
             SuggestionLimitKind.Suggestion => AppInfo.MaxSuggestionsPerDay,
             SuggestionLimitKind.Vote => AppInfo.MaxSuggestionVotesPerDay,
+            SuggestionLimitKind.Comment => AppInfo.MaxSuggestionCommentsPerDay,
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
         };
     }
@@ -52,6 +53,9 @@ public class SuggestionDailyLimits
             SuggestionLimitKind.Vote =>
                 $"You have reached the daily limit of {AppInfo.MaxSuggestionVotesPerDay} votes. " +
                 "Please come back tomorrow to vote again.",
+            SuggestionLimitKind.Comment =>
+                $"You have reached the daily limit of {AppInfo.MaxSuggestionCommentsPerDay} comments. " +
+                "Please come back tomorrow to comment more.",
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
         };
     }
@@ -127,6 +131,8 @@ public class SuggestionDailyLimits
                 .CountAsync(s => s.AuthorId == userId && s.CreatedAt >= startOfDay, cancellationToken),
             SuggestionLimitKind.Vote => await database.SuggestionVotes
                 .CountAsync(v => v.UserId == userId && v.CreatedAt >= startOfDay, cancellationToken),
+            SuggestionLimitKind.Comment => await database.SuggestionComments
+                .CountAsync(c => c.AuthorId == userId && c.CreatedAt >= startOfDay, cancellationToken),
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
         };
     }
