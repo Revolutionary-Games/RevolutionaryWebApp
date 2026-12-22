@@ -59,7 +59,7 @@
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.25.0" />
     <PackageReference Include="System.Interactive.Async" Version="7.0.1" />
     <PackageReference Include="System.ServiceModel.Syndication" Version="11.0.1" />
-    <PackageReference Include="YamlDotNet" Version="18.1.1" />
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
     <PackageReference Update="Microsoft.CodeAnalysis.NetAnalyzers" Version="11.0.101" />
   </ItemGroup>
 
