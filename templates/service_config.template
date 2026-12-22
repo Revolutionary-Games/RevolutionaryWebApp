@@ -16,6 +16,7 @@ DataProtection__Certificate="-----BEGIN CERTIFICATE-----
 DataProtection__KeyPEM="-----BEGIN PRIVATE KEY-----
 ...
 -----END PRIVATE KEY-----"
+Registration__Enabled=true
 Email__FromAddress=devcenter@your.domain
 Email__Password=password
 Email__Host=mail.your.domain
